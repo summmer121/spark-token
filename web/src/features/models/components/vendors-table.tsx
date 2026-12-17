@@ -24,11 +24,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
+  ColumnHeaderGlobalSearch,
   DataTablePage,
   DataTableBulkActions,
   useDataTable,
 } from '@/components/data-table'
-import { ColumnHeaderGlobalSearch } from '@/components/data-table'
 import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'

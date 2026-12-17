@@ -79,7 +79,7 @@ export function ContextDistribution({
     staleTime: 30_000,
   })
 
-  const buckets = data ?? []
+  const buckets = useMemo(() => data ?? [], [data])
   // 图例保持原始分档顺序；扇形单独按调用次数从小到大排列
   const originalSlices = useMemo(() => {
     return buckets

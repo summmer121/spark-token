@@ -135,7 +135,6 @@ func ensureAutoTokenGroups(c *gin.Context, token *model.Token) bool {
 	}
 	common.ApiErrorT(c, "多分组密钥至少选择一个分组")
 	return false
-	return true
 }
 
 func GetAllTokens(c *gin.Context) {

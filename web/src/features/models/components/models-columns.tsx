@@ -20,10 +20,12 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { ColumnHeaderGlobalSearch } from '@/components/data-table'
-
 import { CopyButton } from '@/components/copy-button'
-import { BadgeListCell, TruncatedCell } from '@/components/data-table'
+import {
+  BadgeListCell,
+  ColumnHeaderGlobalSearch,
+  TruncatedCell,
+} from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'

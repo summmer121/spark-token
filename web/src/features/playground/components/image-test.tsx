@@ -357,7 +357,7 @@ export function ImageTest() {
     setImages([])
   }, [])
 
-  const useTask = useCallback(async (task: TaskRow) => {
+  const viewTask = useCallback(async (task: TaskRow) => {
     const files = parseFiles(task.files)
     const sources = await Promise.all(
       files.map((file) => fetchTaskFile(task.id, file).catch(() => ''))
@@ -790,7 +790,7 @@ export function ImageTest() {
                         size='sm'
                         variant='ghost'
                         className='h-7 gap-1 px-2 text-xs'
-                        onClick={() => useTask(task)}
+                        onClick={() => viewTask(task)}
                       >
                         <Eye className='size-3.5' />
                         {t('View')}
