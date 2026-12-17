@@ -394,7 +394,6 @@ func lockNormalizedEmail(tx *gorm.DB, email string) error {
 	return nil
 }
 
-
 func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (users []*User, total int64, err error) {
 	// Start transaction
 	tx := DB.Begin()
@@ -535,7 +534,6 @@ func GetSelfUserById(id int) (*User, error) {
 	return &profile.User, err
 }
 
-
 // DeleteUserById soft-deletes a user and returns how many scoped access tokens
 // were deleted with it.
 func DeleteUserById(id int) (int64, error) {
@@ -570,7 +568,6 @@ func inviteUser(inviterId int) error {
 	}
 	return nil
 }
-
 
 func (user *User) prepareForInsert(tx *gorm.DB) error {
 	user.Email = NormalizeEmail(user.Email)
@@ -680,7 +677,6 @@ func (user *User) finishInsert(inviterId int) {
 		}
 	}
 }
-
 
 // InsertWithTx inserts a new user within an existing transaction.
 // This is used for OAuth registration where user creation and binding need to be atomic.
@@ -849,7 +845,6 @@ func (user *User) EditWithTx(tx *gorm.DB, updatePassword bool) error {
 	return tx.First(user, user.Id).Error
 }
 
-
 func (user *User) Delete() (int64, error) {
 	return user.delete(nil)
 }
@@ -989,7 +984,6 @@ func (user *User) ValidateAndFill() (err error) {
 	return nil
 }
 
-
 func (user *User) FillUserByEmail() error {
 	if user.Email == "" {
 		return common.NewMessage("Email is empty!")
@@ -1001,11 +995,6 @@ func (user *User) FillUserByEmail() error {
 	*user = *matched
 	return nil
 }
-
-
-
-
-
 
 func IsEmailAlreadyTaken(email string) bool {
 	count, err := CountUsersByEmail(email)
@@ -1038,11 +1027,6 @@ func GetUniqueUserByEmail(email string) (*User, error) {
 	}
 	return matched, nil
 }
-
-
-
-
-
 
 func ResetUserPasswordByEmail(email string, password string) error {
 	if email == "" || password == "" {
@@ -1115,7 +1099,6 @@ func GetUserQuota(id int, fromDB bool) (quota int, err error) {
 func GetUserUsedQuota(id int) (quota int, err error) {
 	return 0, nil
 }
-
 
 // GetUserGroup gets group from Redis first, falls back to DB if needed
 func GetUserGroup(id int, fromDB bool) (group string, err error) {
@@ -1192,8 +1175,6 @@ func increaseUserQuota(id int, quota int) (err error) {
 	return nil
 }
 
-var ErrWalletQuotaLimitExceeded = common.NewMessage("Wallet quota limit exceeded")
-
 func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 	// key-as-user: no wallet ledger.
 	return nil
@@ -1257,8 +1238,6 @@ func GetUsernameById(id int, fromDB bool) (username string, err error) {
 
 	return username, nil
 }
-
-
 
 func RootUserExists() bool {
 	var user User
