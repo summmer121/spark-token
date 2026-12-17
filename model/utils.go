@@ -13,12 +13,8 @@ import (
 )
 
 const (
-	BatchUpdateTypeUserQuota = iota
-	BatchUpdateTypeTokenQuota
-	BatchUpdateTypeUsedQuota
-	BatchUpdateTypeChannelUsedQuota
-	BatchUpdateTypeRequestCount
-	BatchUpdateTypeCount // if you add a new type, you need to add a new map and a new lock
+	BatchUpdateTypeChannelUsedQuota = iota
+	BatchUpdateTypeCount            // if you add a new type, you need to add a new map and a new lock
 )
 
 var batchUpdateStores []map[int]int

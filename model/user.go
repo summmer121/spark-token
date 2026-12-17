@@ -1085,15 +1085,6 @@ func ValidateAccessToken(token string) (*User, error) {
 	return user, nil
 }
 
-// GetUserQuota is kept only for legacy callers; key-as-user mode has no wallet.
-func GetUserQuota(id int, fromDB bool) (quota int, err error) {
-	return 0, nil
-}
-
-func GetUserUsedQuota(id int) (quota int, err error) {
-	return 0, nil
-}
-
 // GetUserGroup gets group from Redis first, falls back to DB if needed
 func GetUserGroup(id int, fromDB bool) (group string, err error) {
 	defer func() {
@@ -1165,16 +1156,8 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 	return nil
 }
 
-func increaseUserQuota(id int, quota int) (err error) {
-	return nil
-}
-
 func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 	// key-as-user: no wallet ledger.
-	return nil
-}
-
-func decreaseUserQuota(id int, quota int) (err error) {
 	return nil
 }
 
@@ -1187,22 +1170,6 @@ func UpdateUserLastLoginAt(id int) {
 	if err := DB.Model(&User{}).Where("id = ?", id).Update("last_login_at", common.GetTimestamp()).Error; err != nil {
 		common.SysLog(common.LogText("failed to update user last_login_at: %s", err.Error()))
 	}
-}
-
-func UpdateUserUsedQuotaAndRequestCount(id int, quota int) {
-	// key-as-user: no wallet ledger on the login account.
-}
-
-func UpdateUserUsedQuota(id int, quota int) {
-	// key-as-user: no wallet ledger on the login account.
-}
-
-func updateUserUsedQuotaAndRequestCount(id int, quota int, count int) {
-	// key-as-user: no wallet ledger.
-}
-
-func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, usedQuota int, requestCount int) {
-	// key-as-user: no wallet ledger on the login account.
 }
 
 // GetUsernameById gets username from Redis first, falls back to DB if needed

@@ -127,9 +127,6 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 		return false
 	}
 
-	if !common.FreeBillingEnabled() {
-		model.UpdateUserUsedQuotaAndRequestCount(relayInfo.UserId, feeQuota)
-	}
 	model.UpdateChannelUsedQuota(relayInfo.ChannelId, feeQuota)
 
 	useTimeSeconds := time.Now().Unix() - relayInfo.StartTime.Unix()

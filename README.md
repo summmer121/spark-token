@@ -6,7 +6,7 @@
 
 `Go + Gin + React` · 单二进制 · SQLite · 单管理员
 
-> **spark-token 定制版** · 生产部署分支 `main` · 当前线上版本 `593c627-lite266`
+> **spark-token 定制版** · 生产部署分支 `main` · 当前线上版本 `593c627-lite267`
 > 仓库地址：https://github.com/summmer121/spark-token
 
 </div>
@@ -123,6 +123,7 @@ M1–M5 之后陆续完成：品牌与会话持久化、健康检查、自动备
 ## 变更记录
 
 ### 2026-12-17
+- **全量检查清理**：移除渠道操作中的调试 `console.log`，清理多余的用户额度 no-op 函数与批量更新类型。
 - **无钱包残留清理**：移除 `Token`/`User` 的 `remain_quota`/`used_quota`/`request_count` 等兼容字段、`/api/usage/token/` 的 `total_*` 兼容字段、令牌审计中的剩余额度/无限额度字段、token/user Redis 缓存中的额度字段与钱包配额缓存 helper；同步清理旧钱包/用户口径的 Go 与前端单测。
 
 - **彻底移除用户/钱包概念**：日志、请求记录、图片/视频任务、配额数据不再写入或依赖 `user_id`/`username`；生产库删除历史列及引用索引（含 `logs.user_id/username`、`quota_data.user_id/username`、`users.quota/used_quota/request_count`、`tokens.remain_quota/used_quota/allow_user_quota_query` 等），迁移前备份并校验数据库完整性。
