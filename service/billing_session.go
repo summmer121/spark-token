@@ -318,22 +318,8 @@ func (s *BillingSession) shouldTrust(c *gin.Context) bool {
 		return false
 	}
 
-	// 检查令牌是否充足
-	tokenTrusted := s.relayInfo.TokenUnlimited
-	if !tokenTrusted {
-		tokenQuota := c.GetInt("token_quota")
-		tokenTrusted = float64(tokenQuota) > trustQuota
-	}
-	if !tokenTrusted {
-		return false
-	}
-
-	switch s.funding.Source() {
-	case BillingSourceWallet:
-		return float64(s.relayInfo.UserQuota) > trustQuota
-	default:
-		return false
-	}
+	// 无钱包模式：不存在可信任的余额旁路
+	return false
 }
 
 // syncRelayInfo 将 BillingSession 的状态同步到 RelayInfo 的兼容字段上。
@@ -347,9 +333,7 @@ func (s *BillingSession) syncRelayInfo() {
 // NewBillingSession 工厂
 // ---------------------------------------------------------------------------
 
-// NewBillingSession 创建计费会话。key 即用户模式下，key 自己的额度就是
-// 唯一资金来源：非无限额度的 key 从其 remain_quota 预扣，无限额度的 key
-// 不做余额检查（仍累计 used_quota）。用户钱包不再是 gating 条件。
+// NewBillingSession 创建计费会话。无钱包模式下不做额度预扣，额度只由套餐控制。
 func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preConsumedQuota int) (*BillingSession, *types.NewAPIError) {
 	if relayInfo == nil {
 		return nil, types.NewError(fmt.Errorf("relayInfo is nil"), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())

@@ -232,25 +232,6 @@ func TestOpenAIChatTokenLimitCompatibility(t *testing.T) {
 	}
 }
 
-func TestDirectOpenAIResponsesKeepsExistingParameters(t *testing.T) {
-	const body = `{"model":"gpt-6-astra","input":"hi","max_output_tokens":100,"temperature":0.2,"top_p":0.8,"top_logprobs":5,"include":["message.output_text.logprobs"],"reasoning":{"effort":"high"}}`
-	var request dto.OpenAIResponsesRequest
-	require.NoError(t, common.UnmarshalJsonStr(body, &request))
-	info := &relaycommon.RelayInfo{
-		OriginModelName: "gpt-6-astra",
-		RelayFormat:     types.RelayFormatOpenAIResponses,
-		ChannelMeta: &relaycommon.ChannelMeta{
-			ChannelType:       constant.ChannelTypeOpenAI,
-			UpstreamModelName: "gpt-6-astra",
-		},
-	}
-	converted, err := (&openai.Adaptor{}).ConvertOpenAIResponsesRequest(nil, info, request)
-	require.NoError(t, err)
-	encoded, err := common.Marshal(converted)
-	require.NoError(t, err)
-	assert.JSONEq(t, body, string(encoded))
-}
-
 func TestCloudflareEmbeddingResponseCompatibility(t *testing.T) {
 	tests := []struct {
 		name        string

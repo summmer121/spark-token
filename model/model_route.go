@@ -132,6 +132,9 @@ func GetModelRouteByName(name string) (*ModelRoute, error) {
 	if name == "" {
 		return nil, errors.New("模型名为空")
 	}
+	if DB == nil {
+		return nil, gorm.ErrRecordNotFound
+	}
 	now := time.Now()
 	routeCacheMu.RLock()
 	if entry, ok := routeCache[name]; ok && entry.expires.After(now) {
@@ -598,7 +601,7 @@ var (
 // ResolveModelAlias 把别名改写成正式模型名；没有别名时原样返回。
 func ResolveModelAlias(name string) string {
 	name = strings.TrimSpace(name)
-	if name == "" {
+	if name == "" || DB == nil {
 		return name
 	}
 	now := time.Now()

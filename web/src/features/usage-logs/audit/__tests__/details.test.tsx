@@ -140,10 +140,9 @@ it.each([
 it.each([
   [[], 'No changes'],
   [
-    ['remain_quota', 'auto_groups', 'cross_group_retry'],
-    'Remaining quota, Auto Group Chain, Cross-group retry',
+    ['auto_groups', 'cross_group_retry'],
+    'Auto Group Chain, Cross-group retry',
   ],
-  [['allow_user_quota_query'], 'Allow querying user quota'],
 ])(
   'describes token configuration changes %j',
   async (changedFields, expected) => {
@@ -283,7 +282,7 @@ it('does not present recorded changes as completed when the operation failed', a
         params: {
           id: 11,
           name: 'production',
-          changed_fields: ['remain_quota'],
+          changed_fields: ['auto_groups'],
         },
       },
     },

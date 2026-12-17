@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -28,10 +28,10 @@ import (
 
 const (
 	modelTestTimeout   = 180 * time.Second
-	modelTestMaxBody   = 1 << 20      // 1 MB of JSON in either direction
-	modelTestMaxImages = 8            // per request
-	modelTestMaxBase   = 512          // base URL length
-	modelTestMaxKey    = 512          // key length
+	modelTestMaxBody   = 1 << 20 // 1 MB of JSON in either direction
+	modelTestMaxImages = 8       // per request
+	modelTestMaxBase   = 512     // base URL length
+	modelTestMaxKey    = 512     // key length
 )
 
 type modelTestImageRequest struct {

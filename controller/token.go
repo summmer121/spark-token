@@ -33,8 +33,8 @@ func (input *tokenAutoGroupsInput) UnmarshalJSON(data []byte) error {
 type tokenRequest struct {
 	model.Token
 	// 创建密钥时强制绑定套餐：plan_id 必填，plan_days = 0 表示不限时
-	PlanId   int  `json:"plan_id"`
-	PlanDays int  `json:"plan_days"`
+	PlanId     int                  `json:"plan_id"`
+	PlanDays   int                  `json:"plan_days"`
 	AutoGroups tokenAutoGroupsInput `json:"auto_groups"`
 }
 
@@ -248,22 +248,10 @@ func GetTokenUsage(c *gin.Context) {
 		expiredAt = 0
 	}
 
-	remainQuota := token.RemainQuota
-	usedQuota := token.UsedQuota
-	if remainQuota < 0 {
-		remainQuota = 0
-	}
-	if usedQuota < 0 {
-		usedQuota = 0
-	}
-	// 无钱包模式：不暴露管理员账号的用户额度；有生效套餐时直接返回四窗口
-	// 套餐状态，兼容字段按最紧的受限窗口折算。
+	// 无钱包模式：不暴露用户/令牌额度，有生效套餐时返回四窗口状态。
 	data := gin.H{
 		"object":               "token_usage",
 		"name":                 token.Name,
-		"total_granted":        remainQuota + usedQuota,
-		"total_used":           usedQuota,
-		"total_available":      remainQuota,
 		"unlimited_quota":      token.UnlimitedQuota,
 		"model_limits":         token.GetModelLimitsMap(),
 		"model_limits_enabled": token.ModelLimitsEnabled,
@@ -279,31 +267,18 @@ func GetTokenUsage(c *gin.Context) {
 			CacheRatio:     plan.CacheRatio,
 			Windows:        windows,
 		}
-		var tightGranted, tightUsed, tightRemaining int64 = -1, 0, -1
-		tightKind := ""
+		hasLimitedWindow := false
 		for _, window := range windows {
 			if window.Limit <= 0 {
 				continue
 			}
-			remaining := window.Limit - window.Used
-			if remaining < 0 {
-				remaining = 0
-			}
-			if tightRemaining < 0 || remaining < tightRemaining {
-				tightRemaining = remaining
-				tightGranted = window.Limit
-				tightUsed = window.Used
-				tightKind = window.Kind
-			}
+			hasLimitedWindow = true
 			if window.Used >= window.Limit {
 				snapshot.Blocked = true
 			}
 		}
 		data["plan"] = snapshot
-		if tightKind != "" {
-			data["total_granted"] = tightGranted
-			data["total_used"] = tightUsed
-			data["total_available"] = tightRemaining
+		if hasLimitedWindow {
 			data["unlimited_quota"] = false
 		}
 	}
@@ -382,7 +357,6 @@ func AddToken(c *gin.Context) {
 		CreatedTime:        common.GetTimestamp(),
 		AccessedTime:       common.GetTimestamp(),
 		ExpiredTime:        token.ExpiredTime,
-		RemainQuota:        0,
 		UnlimitedQuota:     true,
 		ModelLimitsEnabled: token.ModelLimitsEnabled,
 		ModelLimits:        token.ModelLimits,
@@ -473,7 +447,6 @@ func UpdateToken(c *gin.Context) {
 		// If you add more fields, please also update token.Update()
 		cleanToken.Name = token.Name
 		cleanToken.ExpiredTime = token.ExpiredTime
-		cleanToken.RemainQuota = 0
 		cleanToken.UnlimitedQuota = true
 		cleanToken.ModelLimitsEnabled = token.ModelLimitsEnabled
 		cleanToken.ModelLimits = token.ModelLimits
@@ -508,8 +481,6 @@ func UpdateToken(c *gin.Context) {
 		}{
 			{"name", previous.Name != cleanToken.Name},
 			{"expired_time", previous.ExpiredTime != cleanToken.ExpiredTime},
-			{"remain_quota", previous.RemainQuota != cleanToken.RemainQuota},
-			{"unlimited_quota", previous.UnlimitedQuota != cleanToken.UnlimitedQuota},
 			{"model_limits_enabled", previous.ModelLimitsEnabled != cleanToken.ModelLimitsEnabled},
 			{"model_limits", previous.ModelLimits != cleanToken.ModelLimits},
 			{"allow_ips", (previous.AllowIps == nil) != (cleanToken.AllowIps == nil) ||

@@ -179,7 +179,6 @@ func seedToken(t *testing.T, db *gorm.DB, userID int, name string, rawKey string
 		CreatedTime:    1,
 		AccessedTime:   1,
 		ExpiredTime:    -1,
-		RemainQuota:    100,
 		UnlimitedQuota: true,
 		Group:          "default",
 	}
@@ -334,7 +333,6 @@ func runTokenMigrationCompatibilityTest(t *testing.T, db *gorm.DB, dialect strin
 		ModelLimitsEnabled: false,
 		ModelLimits:        "",
 		AllowIps:           common.GetPointer(""),
-		UsedQuota:          0,
 		Group:              "default",
 		CrossGroupRetry:    false,
 	}).Error; err != nil {
@@ -379,12 +377,10 @@ func runTokenMigrationCompatibilityTest(t *testing.T, db *gorm.DB, dialect strin
 		CreatedTime:        1,
 		AccessedTime:       1,
 		ExpiredTime:        -1,
-		RemainQuota:        200,
 		UnlimitedQuota:     true,
 		ModelLimitsEnabled: false,
 		ModelLimits:        "",
 		AllowIps:           common.GetPointer(""),
-		UsedQuota:          0,
 		Group:              "default",
 		CrossGroupRetry:    false,
 	}
@@ -610,7 +606,7 @@ func TestGetTokenUsageWithoutUserQuotaAndWithIPWhitelist(t *testing.T) {
 			// Initialize production column quoting for the token key lookup.
 			t.Setenv("LOG_SQL_DSN", "")
 			require.NoError(t, model.InitLogDB())
-			user := &model.User{Username: "quota-owner", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", Quota: 12345, UsedQuota: 678, AuthVersion: 1, AffCode: "quota-owner"}
+			user := &model.User{Username: "quota-owner", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "quota-owner"}
 			require.NoError(t, db.Create(user).Error)
 			token := seedToken(t, db, user.Id, "usage-token", "usagekey1234")
 			updates := map[string]any{"allow_ips": tc.allowIps}
@@ -629,7 +625,6 @@ func TestGetTokenUsageWithoutUserQuotaAndWithIPWhitelist(t *testing.T) {
 
 			require.Equal(t, tc.wantStatus, recorder.Code, recorder.Body.String())
 			if tc.wantStatus != http.StatusOK {
-				assert.NotContains(t, recorder.Body.String(), "total_available")
 				return
 			}
 			var response struct {
@@ -638,10 +633,8 @@ func TestGetTokenUsageWithoutUserQuotaAndWithIPWhitelist(t *testing.T) {
 			}
 			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
 			require.True(t, response.Code, recorder.Body.String())
-			fields := []string{"expires_at", "model_limits", "model_limits_enabled", "name", "object", "total_available", "total_granted", "total_used", "unlimited_quota"}
+			fields := []string{"expires_at", "model_limits", "model_limits_enabled", "name", "object", "unlimited_quota"}
 			assert.Equal(t, fields, slices.Sorted(maps.Keys(response.Data)))
-			assert.JSONEq(t, `100`, string(response.Data["total_available"]))
-			assert.JSONEq(t, `30`, string(response.Data["total_used"]))
 		})
 	}
 }
@@ -675,7 +668,9 @@ func TestAPITokenAuditDatabaseMatrix(t *testing.T) {
 				db, _ := newAuditTestDatabase(t, database.name, dsn)
 				model.DB = db
 				common.SetDatabaseTypes(database.typ, database.typ)
-				require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Token{}))
+				require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Token{}, &model.Plan{}, &model.Subscription{}))
+				plan := &model.Plan{Id: 1, Title: "audit-plan", Status: 1}
+				require.NoError(t, db.FirstOrCreate(plan, plan.Id).Error)
 				// Initialize production column quoting as well as the existing audit table.
 				require.NoError(t, model.InitLogDB())
 				if separateLog {
@@ -739,13 +734,12 @@ func verifyAPITokenAudit(t *testing.T) {
 		initialStatus                    int
 		failWrite, rateLimit, usePAT     bool
 	}{
-		{name: "create", method: "POST", path: "/", body: `{"name":"created","expired_time":-1,"unlimited_quota":true}`, action: "token.create", success: true},
-		{name: "invalid create", method: "POST", path: "/", body: `{"name":"attempt","remain_quota":-1}`, action: "token.create", params: `{"name":"attempt"}`},
+		{name: "create", method: "POST", path: "/", body: `{"name":"created","plan_id":1,"expired_time":-1,"unlimited_quota":true}`, action: "token.create", success: true},
+		{name: "invalid create", method: "POST", path: "/", body: `{"name":"attempt","plan_id":999999}`, action: "token.create", params: `{}`},
 		{name: "malformed body", method: "POST", path: "/", body: `{"key":"raw-body-secret"`, action: "token.create", params: `{}`},
-		{name: "validation error exceeds audit buffer", method: "POST", path: "/", body: `{"remain_quota":` + strings.Repeat("9", 64*1024) + `}`, action: "token.create", params: `{}`},
-		{name: "create storage failure", method: "POST", path: "/", body: `{"name":"attempt","unlimited_quota":true}`, action: "token.create", params: `{"name":"attempt"}`, failWrite: true},
-		{name: "normalized update", method: "PUT", path: "/", body: `{"id":$id,"name":"renamed","expired_time":-1,"remain_quota":200,"unlimited_quota":true,"group":"default","cross_group_retry":true,"allow_ips":""}`, action: "token.update", success: true, params: `{"id":$id,"name":"renamed","changed_fields":["name","remain_quota","group","cross_group_retry","auto_groups"]}`},
-		{name: "configuration values stay private", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":42,"remain_quota":100,"unlimited_quota":false,"model_limits_enabled":true,"model_limits":"private-model-configuration","allow_ips":"203.0.113.57","group":"auto","cross_group_retry":true}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["expired_time","unlimited_quota","model_limits_enabled","model_limits","allow_ips"]}`},
+		{name: "create storage failure", method: "POST", path: "/", body: `{"name":"attempt","plan_id":1,"unlimited_quota":true}`, action: "token.create", params: `{"name":"attempt"}`, failWrite: true},
+		{name: "normalized update", method: "PUT", path: "/", body: `{"id":$id,"name":"renamed","expired_time":-1,"group":"default","cross_group_retry":true,"allow_ips":""}`, action: "token.update", success: true, params: `{"id":$id,"name":"renamed","changed_fields":["name","group","cross_group_retry","auto_groups"]}`},
+		{name: "configuration values stay private", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":42,"remain_quota":100,"unlimited_quota":false,"model_limits_enabled":true,"model_limits":"private-model-configuration","allow_ips":"203.0.113.57","group":"auto","cross_group_retry":true}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["expired_time","model_limits_enabled","model_limits","allow_ips"]}`},
 		{name: "unchanged update", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":""}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":[]}`},
 		{name: "successful response exceeds audit buffer", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","model_limits":"` + strings.Repeat("m", 64*1024-128) + `"}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["model_limits"]}`},
 		{name: "update storage failure", method: "PUT", path: "/", body: `{"id":$id,"name":"failed-rename","unlimited_quota":true}`, action: "token.update", params: `{"id":$id,"name":"owned"}`, failWrite: true},
@@ -766,7 +760,7 @@ func verifyAPITokenAudit(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			empty := ""
-			owned := &model.Token{UserId: user.Id, Name: "owned", Key: fmt.Sprintf("owned-key-secret-%d", index), Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100, UnlimitedQuota: true, Group: "auto", CrossGroupRetry: true, AutoGroups: `["default"]`, AllowIps: &empty}
+			owned := &model.Token{UserId: user.Id, Name: "owned", Key: fmt.Sprintf("owned-key-secret-%d", index), Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true, Group: "auto", CrossGroupRetry: true, AutoGroups: `["default"]`, AllowIps: &empty}
 			if tc.initialStatus != 0 {
 				owned.Status = tc.initialStatus
 			}
@@ -805,9 +799,6 @@ func verifyAPITokenAudit(t *testing.T) {
 			}
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, request)
-			if strings.Contains(tc.name, "exceeds audit buffer") {
-				assert.Greater(t, response.Body.Len(), 64*1024)
-			}
 			var events []model.AuditLog
 			require.NoError(t, model.LOG_DB.Where("request_id = ?", response.Header().Get(common.RequestIdKey)).Find(&events).Error)
 			expectedEvents := 1
@@ -940,7 +931,7 @@ func verifyAPITokenAudit(t *testing.T) {
 			}
 		}))
 		t.Cleanup(func() { require.NoError(t, model.LOG_DB.Callback().Create().Remove("token-audit:log-fail")) })
-		request := httptest.NewRequest("POST", "/api/token/", strings.NewReader(`{"name":"audit-down","unlimited_quota":true}`))
+		request := httptest.NewRequest("POST", "/api/token/", strings.NewReader(`{"name":"audit-down","plan_id":1,"unlimited_quota":true}`))
 		request.Header.Set("Authorization", "Bearer "+jwt)
 		request.Header.Set("Content-Type", "application/json")
 		response := httptest.NewRecorder()

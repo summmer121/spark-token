@@ -143,10 +143,10 @@ func SaveQuotaDataCache() {
 // QuotaKey identifies one dashboard bucket: who, which key, which model,
 // which channel, in which hour.
 type QuotaKey struct {
-	ModelName string
-	CreatedAt int64
-	UseGroup  string
-	TokenID   int
+	ModelName    string
+	CreatedAt    int64
+	UseGroup     string
+	TokenID      int
 	ChannelID    int
 	ModelRouteId int
 	NodeName     string
@@ -202,9 +202,9 @@ func RecomputeQuotaDataRange(start, end int64) (int64, error) {
 		}
 
 		key := QuotaKey{
-			ModelName: modelName,
-			CreatedAt: createdAt - createdAt%3600,
-			UseGroup:  useGroup,
+			ModelName:    modelName,
+			CreatedAt:    createdAt - createdAt%3600,
+			UseGroup:     useGroup,
 			TokenID:      tokenID,
 			ChannelID:    channelID,
 			ModelRouteId: modelRouteID,
@@ -212,9 +212,9 @@ func RecomputeQuotaDataRange(start, end int64) (int64, error) {
 		bucket, ok := buckets[key]
 		if !ok {
 			bucket = &QuotaData{
-				ModelName: key.ModelName,
-				CreatedAt: key.CreatedAt,
-				UseGroup:  key.UseGroup,
+				ModelName:    key.ModelName,
+				CreatedAt:    key.CreatedAt,
+				UseGroup:     key.UseGroup,
 				TokenID:      key.TokenID,
 				ChannelID:    key.ChannelID,
 				ModelRouteId: key.ModelRouteId,

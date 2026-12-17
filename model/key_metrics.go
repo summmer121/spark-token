@@ -3,7 +3,6 @@ package model
 import (
 	"time"
 
-
 	"gorm.io/gorm"
 )
 
@@ -26,15 +25,15 @@ type TokenMetric struct {
 // KeyDimensionOverview is the top-level summary of the key dashboard: the
 // window's totals plus the busiest keys.
 type KeyDimensionOverview struct {
-	StartTs          int64         `json:"start_ts"`
-	EndTs            int64         `json:"end_ts"`
-	ActiveKeys       int64         `json:"active_keys"`
-	TotalRequests    int64         `json:"total_requests"`
-	TotalTokens      int64         `json:"total_tokens"`
-	TotalQuota       int64         `json:"total_quota"`
-	ErrorRequests    int64         `json:"error_requests"`
-	AvgUseTimeMs     float64       `json:"avg_use_time_ms"`
-	TopKeys          []TokenMetric `json:"top_keys"`
+	StartTs       int64         `json:"start_ts"`
+	EndTs         int64         `json:"end_ts"`
+	ActiveKeys    int64         `json:"active_keys"`
+	TotalRequests int64         `json:"total_requests"`
+	TotalTokens   int64         `json:"total_tokens"`
+	TotalQuota    int64         `json:"total_quota"`
+	ErrorRequests int64         `json:"error_requests"`
+	AvgUseTimeMs  float64       `json:"avg_use_time_ms"`
+	TopKeys       []TokenMetric `json:"top_keys"`
 }
 
 // keyMetricSQL aggregates consume logs by key over a window. A key's usage is

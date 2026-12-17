@@ -503,7 +503,6 @@ func fetchAdvancedCustomUpstreamModelIDs(channel *model.Channel, baseURL string)
 	return parseOpenAIModelIDs(body)
 }
 
-
 // sendChannelRequest sends a channel management request through the
 // channel's proxy and TLS setting. The caller closes the response body.
 func sendChannelRequest(channel *model.Channel, request *http.Request) (*http.Response, error) {

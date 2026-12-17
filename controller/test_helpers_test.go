@@ -14,12 +14,12 @@ import (
 	"github.com/QuantumNous/new-api/common"
 
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
+	sqlmysql "github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/require"
 	mysql "gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
-	sqlmysql "github.com/go-sql-driver/mysql"
 )
 
 // postAddChannel drives AddChannel with a JSON body as the dashboard would.
@@ -52,6 +52,7 @@ func modelManagementRequest(t *testing.T, handler gin.HandlerFunc, method, path 
 	}
 	return recorder
 }
+
 // newAuditTestDatabase opens an isolated database for a test: a throwaway
 // SQLite file, or a fresh database on a loopback MySQL/PostgreSQL instance.
 // It never drops a database supplied through an environment variable.
@@ -115,6 +116,7 @@ func newAuditTestDatabase(t *testing.T, kind, dsn string) (*gorm.DB, string) {
 	})
 	return db, newDSN
 }
+
 // auditRequest issues an authenticated request through router so the audit
 // middleware records it, and returns the response.
 func auditRequest(router http.Handler, method, path, token string) *httptest.ResponseRecorder {

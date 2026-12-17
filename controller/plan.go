@@ -118,7 +118,6 @@ func AssignPlan(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": created})
 }
 
-
 func RevokePlanSubscription(c *gin.Context) {
 	var payload struct {
 		Id int `json:"id"`

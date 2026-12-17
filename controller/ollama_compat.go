@@ -64,7 +64,7 @@ func OllamaCompatShow(c *gin.Context) {
 			"parameter_size":     "unknown",
 			"quantization_level": "unknown",
 		},
-		"model_info": gin.H{"general.architecture": "llama"},
+		"model_info":   gin.H{"general.architecture": "llama"},
 		"capabilities": []string{"completion"},
 	})
 }

@@ -118,8 +118,6 @@ describe('API key expiry across editing sessions', () => {
         name: 'expiring',
         key: '',
         status: 1,
-        remain_quota: 0,
-        used_quota: 0,
         unlimited_quota: true,
         expired_time: 2000000000,
         created_time: 1,

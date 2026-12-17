@@ -12,8 +12,6 @@ import (
 func (token Token) cacheMAC() (string, error) {
 	key := getTokenCacheKey(token.Key)
 	token.Key = ""
-	token.RemainQuota = 0
-	token.UsedQuota = 0
 	token.AccessedTime = 0
 	if token.AllowIps != nil && *token.AllowIps == "" {
 		token.AllowIps = nil
@@ -98,8 +96,8 @@ if redis.call('EXISTS', KEYS[2]) == 1 then
   return 0
 end
 local exists = redis.call('EXISTS', KEYS[1])
-if exists == 1 and (ARGV[20] ~= 'true' or (redis.call('HGET', KEYS[1], 'CacheMAC') or '') ~= ARGV[21]) then
-  redis.call('EXPIRE', KEYS[1], ARGV[17])
+if exists == 1 and (ARGV[18] ~= 'true' or (redis.call('HGET', KEYS[1], 'CacheMAC') or '') ~= ARGV[19]) then
+  redis.call('EXPIRE', KEYS[1], ARGV[15])
   return 2
 end
 redis.call('HDEL', KEYS[1], 'DeletedAt')
@@ -109,13 +107,13 @@ redis.call('HSET', KEYS[1],
   'UnlimitedQuota', ARGV[8], 'ModelLimitsEnabled', ARGV[9], 'ModelLimits', ARGV[10],
   'AllowIps', ARGV[11], 'Group', ARGV[12], 'CrossGroupRetry', ARGV[13],
   'AutoGroups', ARGV[14],
-  'CacheExpiresAt', ARGV[18], 'CacheMAC', ARGV[19])
-for _, counter in ipairs({{'AccessedTime', ARGV[6]}, {'RemainQuota', ARGV[15]}, {'UsedQuota', ARGV[16]}}) do
+  'CacheExpiresAt', ARGV[16], 'CacheMAC', ARGV[17])
+for _, counter in ipairs({{'AccessedTime', ARGV[6]}}) do
   if not string.match(redis.call('HGET', KEYS[1], counter[1]) or '', '^-?%d+$') then
     redis.call('HSET', KEYS[1], counter[1], counter[2])
   end
 end
-redis.call('EXPIRE', KEYS[1], ARGV[17])
+redis.call('EXPIRE', KEYS[1], ARGV[15])
 if exists == 1 then
   return 2
 end
@@ -128,7 +126,7 @@ return 1`
 		token.CreatedTime, token.AccessedTime, token.ExpiredTime,
 		strconv.FormatBool(token.UnlimitedQuota), strconv.FormatBool(token.ModelLimitsEnabled),
 		token.ModelLimits, allowIps, token.Group, strconv.FormatBool(token.CrossGroupRetry),
-		token.AutoGroups, token.RemainQuota, token.UsedQuota,
+		token.AutoGroups,
 		tokenCacheTTLSeconds(),
 		token.CacheExpiresAt, mac, strconv.FormatBool(repair), existing.CacheMAC,
 	).Int()

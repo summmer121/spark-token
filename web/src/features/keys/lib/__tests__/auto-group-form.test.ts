@@ -39,8 +39,6 @@ const baseApiKey: ApiKey = {
   name: 'test',
   key: 'sk-test',
   status: 1,
-  remain_quota: 0,
-  used_quota: 0,
   unlimited_quota: true,
   expired_time: -1,
   created_time: 1,

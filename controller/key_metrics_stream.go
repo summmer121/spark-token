@@ -17,9 +17,9 @@ const keyMetricsStreamInterval = 5 * time.Second
 
 // keyMetricsStreamPayload is one event of the key monitoring stream.
 type keyMetricsStreamPayload struct {
-	GeneratedAt int64                  `json:"generated_at"`
+	GeneratedAt int64                       `json:"generated_at"`
 	Overview    *model.KeyDimensionOverview `json:"overview"`
-	Keys        []model.TokenMetric    `json:"keys"`
+	Keys        []model.TokenMetric         `json:"keys"`
 }
 
 // StreamKeyMetrics pushes the key-dimension dashboard to the browser over SSE.

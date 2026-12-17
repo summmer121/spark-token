@@ -3,7 +3,6 @@ package model
 import (
 	"errors"
 	"os"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -62,13 +61,10 @@ func TestAuthCacheIntegrityDatabaseMatrix(t *testing.T) {
 			useUserCacheMiniRedis(t)
 
 			user := User{Username: "cache-integrity-user", AffCode: "cache-int", Role: common.RoleCommonUser,
-				Status: common.UserStatusEnabled, AuthVersion: 1, Group: "default", Quota: 100}
+				Status: common.UserStatusEnabled, AuthVersion: 1, Group: "default"}
 			require.NoError(t, DB.Create(&user).Error)
 			t.Cleanup(func() { assert.NoError(t, db.Unscoped().Delete(&user).Error) })
 			require.NoError(t, populateUserCache(user))
-			quotaResult, err := cacheApplyUserQuotaDelta(user.Id, -70)
-			require.NoError(t, err)
-			require.Equal(t, cacheQuotaOK, quotaResult)
 
 			t.Run("user_metadata_and_partial_refresh", func(t *testing.T) {
 				for _, fields := range []map[string]any{
@@ -88,9 +84,6 @@ func TestAuthCacheIntegrityDatabaseMatrix(t *testing.T) {
 					assert.Equal(t, user.Role, loaded.Role)
 					assert.Equal(t, user.Group, loaded.Group)
 					assert.Equal(t, user.Status, loaded.Status)
-					cached, err := cacheGetUserBase(user.Id)
-					require.NoError(t, err)
-					assert.Equal(t, 30, cached.Quota)
 				}
 				require.NoError(t, common.RDB.HSet(t.Context(), getUserCacheKey(user.Id), "Role", common.RoleRootUser).Err())
 				require.NoError(t, DB.Model(&User{}).Where("id = ?", user.Id).Update("group", "paid").Error)
@@ -99,20 +92,16 @@ func TestAuthCacheIntegrityDatabaseMatrix(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, common.RoleCommonUser, cached.Role)
 				assert.Equal(t, "paid", cached.Group)
-				assert.Equal(t, 30, cached.Quota)
 			})
 
 			allowIPs := "192.168.0.0/16"
 			token := Token{UserId: user.Id, Key: "cache-integrity-token", Status: common.TokenStatusEnabled,
-				ExpiredTime: -1, RemainQuota: 100, ModelLimitsEnabled: true, ModelLimits: "allowed-model",
+				ExpiredTime: -1, AccessedTime: common.GetTimestamp(), ModelLimitsEnabled: true, ModelLimits: "allowed-model",
 				AllowIps: &allowIPs, Group: "auto", AutoGroups: `["default"]`}
 			require.NoError(t, DB.Create(&token).Error)
 			t.Cleanup(func() { assert.NoError(t, db.Unscoped().Delete(&token).Error) })
 			_, err = GetTokenByKey(token.Key, false)
 			require.NoError(t, err)
-			quotaResult, err = cacheTryReserveTokenQuota(token.Id, token.Key, 70)
-			require.NoError(t, err)
-			require.Equal(t, cacheQuotaOK, quotaResult)
 
 			t.Run("token_identity_and_permissions", func(t *testing.T) {
 				for _, fields := range []map[string]any{
@@ -141,8 +130,6 @@ func TestAuthCacheIntegrityDatabaseMatrix(t *testing.T) {
 					assert.False(t, cached.CrossGroupRetry)
 					assert.Equal(t, token.Status, cached.Status)
 					assert.Equal(t, token.ExpiredTime, cached.ExpiredTime)
-					assert.Equal(t, 30, cached.RemainQuota)
-					assert.Equal(t, 70, cached.UsedQuota)
 					assert.Positive(t, cached.AccessedTime)
 				}
 			})
@@ -208,36 +195,6 @@ func TestAuthCacheIntegrityDatabaseMatrix(t *testing.T) {
 				require.NoError(t, err)
 			})
 
-			t.Run("repair_during_quota_reservation", func(t *testing.T) {
-				require.NoError(t, common.RDB.HSet(t.Context(), getTokenCacheKey(token.Key), "CacheMAC", "invalid").Err())
-				snapshotRead := make(chan struct{})
-				releaseRepair := make(chan struct{}, 1)
-				defer close(releaseRepair)
-				var intercepted atomic.Bool
-				require.NoError(t, DB.Callback().Query().After("gorm:query").Register("auth_cache_quota_race", func(tx *gorm.DB) {
-					if tx.Statement.Table == "tokens" && intercepted.CompareAndSwap(false, true) {
-						close(snapshotRead)
-						<-releaseRepair
-					}
-				}))
-				t.Cleanup(func() { assert.NoError(t, DB.Callback().Query().Remove("auth_cache_quota_race")) })
-				done := make(chan error, 1)
-				go func() {
-					_, err := GetTokenByKey(token.Key, false)
-					done <- err
-				}()
-				<-snapshotRead
-				result, err := cacheTryReserveTokenQuota(token.Id, token.Key, 10)
-				require.NoError(t, err)
-				require.Equal(t, cacheQuotaOK, result)
-				releaseRepair <- struct{}{}
-				require.NoError(t, <-done)
-				cached, err := cacheGetTokenByKey(token.Key)
-				require.NoError(t, err)
-				assert.Equal(t, 20, cached.RemainQuota)
-				assert.Equal(t, 80, cached.UsedQuota)
-			})
-
 			t.Run("cross_identity_copy_and_database_failure", func(t *testing.T) {
 				for source, destination := range map[string]string{
 					getUserCacheKey(user.Id):         getUserCacheKey(user.Id + 1000),
@@ -282,21 +239,6 @@ func TestAuthCacheIntegrityDatabaseMatrix(t *testing.T) {
 				assert.ErrorIs(t, err, ErrUserSessionInactive)
 			})
 
-			t.Run("unreadable_quota_counters", func(t *testing.T) {
-				require.NoError(t, common.RDB.HSet(t.Context(), getUserCacheKey(user.Id), "Quota", "garbage").Err())
-				require.NoError(t, common.RDB.HSet(t.Context(), getTokenCacheKey(token.Key), "RemainQuota", "garbage").Err())
-				_, err := GetUserCache(user.Id)
-				require.NoError(t, err)
-				_, err = GetTokenByKey(token.Key, false)
-				require.NoError(t, err)
-				cachedUser, err := cacheGetUserBase(user.Id)
-				require.NoError(t, err)
-				assert.Equal(t, user.Quota, cachedUser.Quota)
-				cachedToken, err := cacheGetTokenByKey(token.Key)
-				require.NoError(t, err)
-				assert.Equal(t, token.RemainQuota, cachedToken.RemainQuota)
-				assert.Equal(t, 80, cachedToken.UsedQuota)
-			})
 		})
 	}
 }

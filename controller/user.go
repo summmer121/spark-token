@@ -16,7 +16,6 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
 
-
 	"github.com/gin-gonic/gin"
 )
 
@@ -195,15 +194,9 @@ func writeLoginResponse(c *gin.Context, user *model.User, bundle *service.AuthBu
 	})
 }
 
-
-
-
-
-
 type TransferAffQuotaRequest struct {
 	Quota int `json:"quota" binding:"required"`
 }
-
 
 func GetSelf(c *gin.Context) {
 	id := c.GetInt("id")
@@ -237,23 +230,23 @@ func buildSelfUserData(user *model.User) map[string]any {
 	permissions := calculateUserPermissions(user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
 	return map[string]any{
-		"id":                user.Id,
-		"username":          user.Username,
-		"display_name":      user.DisplayName,
-		"has_password":      user.HasPassword,
-		"role":              user.Role,
-		"status":            user.Status,
-		"email":             user.Email,
-		"github_id":         user.GitHubId,
-		"discord_id":        user.DiscordId,
-		"oidc_id":           user.OidcId,
-		"wechat_id":         user.WeChatId,
-		"telegram_id":       user.TelegramId,
-		"group":             user.Group,
-		"linux_do_id":       user.LinuxDOId,
-		"setting":           user.Setting,
-		"sidebar_modules":   userSetting.SidebarModules, // 正确提取sidebar_modules字段
-		"permissions":       permissions,
+		"id":              user.Id,
+		"username":        user.Username,
+		"display_name":    user.DisplayName,
+		"has_password":    user.HasPassword,
+		"role":            user.Role,
+		"status":          user.Status,
+		"email":           user.Email,
+		"github_id":       user.GitHubId,
+		"discord_id":      user.DiscordId,
+		"oidc_id":         user.OidcId,
+		"wechat_id":       user.WeChatId,
+		"telegram_id":     user.TelegramId,
+		"group":           user.Group,
+		"linux_do_id":     user.LinuxDOId,
+		"setting":         user.Setting,
+		"sidebar_modules": userSetting.SidebarModules, // 正确提取sidebar_modules字段
+		"permissions":     permissions,
 	}
 }
 
@@ -316,18 +309,18 @@ func generateDefaultSidebarConfig(userRole int) string {
 	if userRole == common.RoleAdminUser {
 		// 管理员可以访问管理员区域，但不能访问系统设置
 		defaultConfig["admin"] = map[string]any{
-			"enabled":    true,
-			"channel":    true,
-			"models":     true,
-			"setting":    false, // 管理员不能访问系统设置
+			"enabled": true,
+			"channel": true,
+			"models":  true,
+			"setting": false, // 管理员不能访问系统设置
 		}
 	} else if userRole == common.RoleRootUser {
 		// 超级管理员可以访问所有功能
 		defaultConfig["admin"] = map[string]any{
-			"enabled":    true,
-			"channel":    true,
-			"models":     true,
-			"setting":    true,
+			"enabled": true,
+			"channel": true,
+			"models":  true,
+			"setting": true,
 		}
 	}
 	// 普通用户不包含admin区域
@@ -375,8 +368,6 @@ func GetUserModels(c *gin.Context) {
 		"data":    service.GetGroupsEnabledModels(groupsToQuery),
 	})
 }
-
-
 
 func UpdateSelf(c *gin.Context) {
 	var requestData map[string]any
@@ -525,7 +516,6 @@ func UpdateSelf(c *gin.Context) {
 	return
 }
 
-
 func DeleteSelf(c *gin.Context) {
 	setAuthNoStore(c)
 	succeeded := false
@@ -558,9 +548,6 @@ func DeleteSelf(c *gin.Context) {
 		"data":    gin.H{},
 	})
 }
-
-
-
 
 // ManageUser Only admin user can do this
 

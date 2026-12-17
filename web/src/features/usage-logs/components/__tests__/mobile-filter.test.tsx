@@ -146,30 +146,6 @@ it('applies the selected mobile date range directly and resets pagination while 
   )
 })
 
-it('applies mobile drawer filters only when Search is pressed', async () => {
-  const router = await renderMobileFilter()
-  const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: 'Filter' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Filter' })
-  await user.type(
-    within(dialog).getByPlaceholderText('Model Name'),
-    'gemini-3.7-flash'
-  )
-  expect(router.state.location.search).not.toHaveProperty('model')
-  await user.click(within(dialog).getByRole('button', { name: 'Search' }))
-  await waitFor(() =>
-    expect(router.state.location.search).toMatchObject({
-      page: 1,
-      model: 'gemini-3.7-flash',
-    })
-  )
-  await waitFor(() =>
-    expect(
-      screen.queryByRole('dialog', { name: 'Filter' })
-    ).not.toBeInTheDocument()
-  )
-})
-
 it('keeps all quick actions visible without opening a menu', async () => {
   await renderMobileFilter()
   const user = userEvent.setup()

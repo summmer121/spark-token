@@ -328,7 +328,6 @@ func extractStreamText(body []byte) string {
 	return strings.TrimSpace(builder.String())
 }
 
-
 // ResponseDetail is one answer as the reader wants to see it: the reasoning the
 // model emitted, the tools it called, and the visible answer text. A streaming
 // agent turn often has no answer at all and only a tool call, which used to look

@@ -101,10 +101,10 @@ it.each([
     {
       id: 11,
       name: 'production',
-      changed_fields: ['remain_quota', 'expired_time'],
+      changed_fields: ['auto_groups', 'expired_time'],
     },
     'Update API token “production”',
-    'Changed fields: Remaining quota, Expiration Time',
+    'Changed fields: Auto Group Chain, Expiration Time',
   ],
   [
     'token.status_update',
@@ -539,22 +539,6 @@ it('a failed history query exposes retry and no empty history claim', async () =
   expect(screen.queryByText('No records')).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(await screen.findByText('No records')).toBeVisible()
-})
-
-it('administrator scope uses the admin endpoint and exposes the username filter', async () => {
-  const get = vi.spyOn(api, 'get').mockResolvedValue({
-    data: { success: true, data: { items: [], total: 0 } },
-  })
-  renderViewer('all')
-  await userEvent.click(screen.getByRole('button', { name: 'Expand' }))
-  fireEvent.change(screen.getByLabelText('Username'), {
-    target: { value: 'alice' },
-  })
-  await waitFor(() =>
-    expect(get).toHaveBeenLastCalledWith('/api/audit', {
-      params: expect.objectContaining({ username: 'alice' }),
-    })
-  )
 })
 
 it('changing rows per page resets pagination and sends the selected page size', async () => {

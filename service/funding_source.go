@@ -43,9 +43,7 @@ func (w *WalletFunding) PreConsume(amount int) error {
 	if common.FreeBillingEnabled() || amount <= 0 {
 		return nil
 	}
-	// key 即用户模式下 key 自己的 remain_quota 已在 PreConsumeTokenQuota 中
-	// 原子预扣，它才是唯一的 gating 条件。用户钱包只做账目记录：允许透支，
-	// 因此这里不再因余额不足而中断请求。
+	// 无钱包模式：不预扣、不因余额中断请求。
 	reserved, err := model.TryReserveUserQuota(w.userId, amount)
 	if err != nil {
 		return err
@@ -73,4 +71,3 @@ func (w *WalletFunding) Refund() error {
 	// IncreaseUserQuota 是 quota += N 的非幂等操作，不能重试，否则会多退额度。
 	return model.IncreaseUserQuota(w.userId, w.consumed, false)
 }
-

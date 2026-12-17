@@ -54,8 +54,6 @@ const key = apiKeySchema.parse({
   name: 'production',
   key: 'demo********1234',
   status: 1,
-  remain_quota: 40_000_000,
-  used_quota: 60_000_000,
   unlimited_quota: false,
   expired_time: -1,
   created_time: 0,
@@ -259,7 +257,6 @@ it('opens complete model and IP restrictions by tapping', async () => {
   }))
   await renderKeysPage(1, {
     name: 'production-with-a-long-key-name',
-    used_quota: 2245080000,
     unlimited_quota: true,
     model_limits_enabled: true,
     model_limits: 'model-alpha,model-beta-with-a-long-name',

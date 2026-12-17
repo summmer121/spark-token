@@ -111,7 +111,6 @@ func ResetPlanSubscription(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
 }
 
-
 // GetPlanBlockLogs 最近的超限拒绝记录。
 func GetPlanBlockLogs(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))

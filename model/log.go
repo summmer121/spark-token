@@ -523,16 +523,16 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 }
 
 type RecordTaskBillingLogParams struct {
-	LogType   int
-	Content   []*common.Message
-	ChannelId int
-	ModelName string
-	Quota     int
-	TokenId   int
-	Group     string
-	Other     *LogOther
+	LogType      int
+	Content      []*common.Message
+	ChannelId    int
+	ModelName    string
+	Quota        int
+	TokenId      int
+	Group        string
+	Other        *LogOther
 	ModelRouteId int
-	NodeName  string // 任务发起节点；为空时回退当前节点
+	NodeName     string // 任务发起节点；为空时回退当前节点
 }
 
 func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
@@ -548,13 +548,13 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	createdAt := common.GetTimestamp()
 	other := params.Other
 	log := &Log{
-		CreatedAt: createdAt,
-		Type:      params.LogType,
-		Content:   other.setContent(params.Content),
-		TokenName: tokenName,
-		ModelName: params.ModelName,
-		Quota:     params.Quota,
-		ChannelId: params.ChannelId,
+		CreatedAt:    createdAt,
+		Type:         params.LogType,
+		Content:      other.setContent(params.Content),
+		TokenName:    tokenName,
+		ModelName:    params.ModelName,
+		Quota:        params.Quota,
+		ChannelId:    params.ChannelId,
 		TokenId:      params.TokenId,
 		Group:        params.Group,
 		ModelRouteId: params.ModelRouteId,
@@ -570,10 +570,10 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 			nodeName = common.NodeName
 		}
 		LogQuotaData(QuotaDataLogParams{
-			ModelName: params.ModelName,
-			Quota:     params.Quota,
-			CreatedAt: createdAt,
-			UseGroup:  params.Group,
+			ModelName:    params.ModelName,
+			Quota:        params.Quota,
+			CreatedAt:    createdAt,
+			UseGroup:     params.Group,
 			TokenID:      params.TokenId,
 			ChannelID:    params.ChannelId,
 			ModelRouteId: params.ModelRouteId,

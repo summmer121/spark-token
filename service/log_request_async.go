@@ -188,11 +188,11 @@ func (j requestDetailJob) releaseBytes() {
 // RequestDetailStats reports the recorder counters for health checks.
 func RequestDetailStats() map[string]int64 {
 	return map[string]int64{
-		"saved":           requestDetailSaved.Load(),
-		"dropped_queue":   requestDetailDropped.Load(),
-		"dropped_budget":  requestDetailBudgeted.Load(),
-		"queue_len":       int64(len(requestDetailQueue)),
-		"queue_capacity":  int64(cap(requestDetailQueue)),
+		"saved":            requestDetailSaved.Load(),
+		"dropped_queue":    requestDetailDropped.Load(),
+		"dropped_budget":   requestDetailBudgeted.Load(),
+		"queue_len":        int64(len(requestDetailQueue)),
+		"queue_capacity":   int64(cap(requestDetailQueue)),
 		"body_extract_max": requestTextExtractMax,
 	}
 }

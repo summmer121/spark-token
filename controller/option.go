@@ -137,7 +137,6 @@ type OptionUpdateRequest struct {
 	Value any    `json:"value"`
 }
 
-
 func UpdateOption(c *gin.Context) {
 	var option OptionUpdateRequest
 	err := common.DecodeJson(c.Request.Body, &option)

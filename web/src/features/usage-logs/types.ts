@@ -619,8 +619,6 @@ export interface UserInfo {
   username: string
   display_name?: string
   quota: number
-  used_quota: number
-  request_count: number
   group?: string
   aff_code?: string
   aff_count?: number

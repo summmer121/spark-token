@@ -132,10 +132,10 @@ func adminUserManageAction(action string) bool {
 
 // VerificationRequirements is what a scope offers as verification methods.
 type VerificationRequirements struct {
-	Scope                       string   `json:"scope"`
-	Methods                     []string `json:"methods"`
-	PasswordEncryptionEnabled   bool     `json:"password_encryption_enabled"`
-	OAuthProviders              []any    `json:"oauth_providers"`
+	Scope                     string   `json:"scope"`
+	Methods                   []string `json:"methods"`
+	PasswordEncryptionEnabled bool     `json:"password_encryption_enabled"`
+	OAuthProviders            []any    `json:"oauth_providers"`
 }
 
 // GetVerificationRequirements lists the methods a scope accepts. This gateway

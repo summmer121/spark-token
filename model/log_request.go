@@ -9,8 +9,8 @@ import (
 // how big, and how it ended. The bodies themselves live in LogRequestBody, so
 // a request list stays cheap to page even when bodies are large.
 type LogRequest struct {
-	Id      int `json:"id" gorm:"primaryKey"`
-	LogId   int `json:"log_id" gorm:"index:idx_log_request_log_id;default:0"`
+	Id        int    `json:"id" gorm:"primaryKey"`
+	LogId     int    `json:"log_id" gorm:"index:idx_log_request_log_id;default:0"`
 	TokenId   int    `json:"token_id" gorm:"index;default:0"`
 	TokenName string `json:"token_name" gorm:"-"`
 	// RequestId links the summary to the consume log of the same request.

@@ -112,6 +112,7 @@ func EnableTwoFAEnrollment(identity AuthSessionIdentity, token, code string) err
 	}
 	return PublishUserAuthCache(identity.UserID)
 }
+
 // authorizationUsable reports whether an authorization may back a 2FA
 // enrollment. A proof carries a positive proof ID; a live dashboard session on
 // this single-administrator gateway is the proof itself and carries none.

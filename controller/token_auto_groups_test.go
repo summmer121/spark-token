@@ -41,7 +41,9 @@ func stringInt(value int) string {
 func setupTokenAutoGroupsControllerTest(t *testing.T) *model.User {
 	t.Helper()
 	db := setupTokenControllerTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.User{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Plan{}, &model.Subscription{}))
+	plan := &model.Plan{Id: 1, Title: "test-plan", Status: 1}
+	require.NoError(t, db.FirstOrCreate(plan, plan.Id).Error)
 	user := &model.User{
 		Id:       101,
 		Username: "token-auto-user",
@@ -56,6 +58,7 @@ func setupTokenAutoGroupsControllerTest(t *testing.T) *model.User {
 func baseAutoTokenRequest(name string) map[string]any {
 	return map[string]any{
 		"name":              name,
+		"plan_id":           1,
 		"expired_time":      -1,
 		"remain_quota":      0,
 		"unlimited_quota":   true,

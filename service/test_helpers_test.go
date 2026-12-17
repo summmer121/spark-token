@@ -32,15 +32,17 @@ func truncate(t *testing.T) {
 // seedUser inserts one enabled user for a test.
 func seedUser(t *testing.T, id int, quota int) {
 	t.Helper()
-	user := &model.User{Id: id, Username: "test_user", Quota: quota, Status: common.UserStatusEnabled}
+	user := &model.User{Id: id, Username: "test_user", Status: common.UserStatusEnabled}
 	require.NoError(t, model.DB.Create(user).Error)
 }
+
 // seedChannel inserts one enabled channel for a test.
 func seedChannel(t *testing.T, id int) {
 	t.Helper()
 	ch := &model.Channel{Id: id, Name: "test_channel", Key: "sk-test", Status: common.ChannelStatusEnabled}
 	require.NoError(t, model.DB.Create(ch).Error)
 }
+
 // getLastLog returns the newest log row, or nil when there is none.
 func getLastLog(t *testing.T) *model.Log {
 	t.Helper()
