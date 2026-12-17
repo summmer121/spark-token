@@ -29,6 +29,8 @@ func logFilterFromQuery(c *gin.Context, admin bool) model.LogFilter {
 		RequestId:         c.Query("request_id"),
 		UpstreamRequestId: c.Query("upstream_request_id"),
 		ModelRouteId:      c.Query("model_route_id"),
+		CallKind:          c.Query("call_kind"),
+		IsStream:          c.Query("is_stream"),
 	}
 	if admin {
 		filter.Username = c.Query("username")

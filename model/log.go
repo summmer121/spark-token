@@ -596,6 +596,8 @@ type LogFilter struct {
 	RequestId         string
 	UpstreamRequestId string
 	ModelRouteId      string
+	CallKind          string
+	IsStream          string
 }
 
 func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
@@ -625,6 +627,17 @@ func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
 		} else if tx, err = applyExplicitLogTextFilter(tx, "logs.model_name", strings.TrimSpace(f.ModelRouteId)); err != nil {
 			return nil, err
 		}
+	}
+	if strings.TrimSpace(f.CallKind) != "" {
+		if tx, err = applyContainsLogTextFilter(tx, "logs.other", strings.TrimSpace(f.CallKind)); err != nil {
+			return nil, err
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(f.IsStream)) {
+	case "true", "1":
+		tx = tx.Where("logs.is_stream = ?", true)
+	case "false", "0":
+		tx = tx.Where("logs.is_stream = ?", false)
 	}
 	if f.StartTimestamp != 0 {
 		tx = tx.Where("logs.created_at >= ?", f.StartTimestamp)
