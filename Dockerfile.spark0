@@ -1,0 +1,37 @@
+# Build stage: the frontend is prebuilt and shipped in the context (web/dist),
+# so the image build only compiles Go. That keeps the ARM64 build fast and free
+# of a second Node toolchain.
+FROM golang:1.26-alpine AS builder
+
+ENV GO111MODULE=on CGO_ENABLED=0 GOWORK=off GOFLAGS=-mod=mod
+ENV GOPROXY=https://goproxy.cn,direct
+
+ARG TARGETOS=linux
+ARG TARGETARCH=arm64
+ENV GOOS=${TARGETOS} GOARCH=${TARGETARCH}
+
+WORKDIR /build
+
+COPY go.mod go.sum ./
+# relaykit and tokenkit are local submodules referenced via replace; their
+# go.mod files must exist for the module graph to resolve.
+COPY relaykit/go.mod ./relaykit/go.mod
+COPY tokenkit/go.mod ./tokenkit/go.mod
+RUN go mod download
+
+COPY . .
+RUN go build -trimpath -ldflags "-s -w" -o new-api
+
+FROM debian:bookworm-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && update-ca-certificates
+
+COPY --from=builder /build/new-api /new-api
+COPY LICENSE NOTICE THIRD-PARTY-LICENSES.md /licenses/
+
+WORKDIR /data
+EXPOSE 3000
+ENTRYPOINT ["/new-api"]

@@ -1,0 +1,497 @@
+import { useQuery } from '@tanstack/react-query'
+import { ArrowLeft, Download, RefreshCw } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link } from '@tanstack/react-router'
+
+import { SectionPageLayout } from '@/components/layout'
+import { Button } from '@/components/ui/button'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { HeaderFilterInput } from '@/components/data-table'
+import { api } from '@/lib/api'
+
+import { DualAxisChart, StackedDailyChart, TopRankChart, WindowHeatmap } from './charts'
+
+type ReportRow = {
+  token_id: number
+  token_name: string
+  plan_id: number
+  plan_title: string
+  tokens: number
+  requests: number
+  blocked?: number
+  last_at: number
+}
+
+type QuotaWindow = { kind: string; used: number; limit: number; start_at?: number; end_at?: number }
+type QuotaOverviewRow = {
+  subscription_id: number
+  token_id: number
+  token_name: string
+  plan_title: string
+  end_at: number
+  blocked: boolean
+  windows: QuotaWindow[]
+}
+
+type ReportPayload = {
+  totals: { tokens: number; requests: number; keys: number; blocked?: number }
+  rows: ReportRow[]
+  daily: Array<{ day: string; tokens: number; requests: number }>
+  daily_by_key?: Array<{ day: string; token_id: number; token_name: string; tokens: number }>
+}
+
+const RANGES = [
+  { days: 1, label: '1 天' },
+  { days: 7, label: '7 天' },
+  { days: 30, label: '30 天' },
+]
+
+function compact(value: number): string {
+  const m = value / 1_000_000
+  if (m >= 10) return `${m.toFixed(1)}M`
+  if (m >= 1) return `${m.toFixed(2)}M`
+  if (m >= 0.01) return `${m.toFixed(3)}M`
+  return `${m.toFixed(4)}M`
+}
+
+function formatTime(unix: number): string {
+  if (!unix) return '—'
+  return new Date(unix * 1000).toLocaleString('zh-CN', { hour12: false })
+}
+
+export function PlanUsageReportPage() {
+  const { t } = useTranslation()
+  const [days, setDays] = useState(7)
+  const [planId, setPlanId] = useState(0)
+  const [keyword, setKeyword] = useState('')
+
+  const range = useMemo(() => {
+    const end = Math.floor(Date.now() / 1000)
+    return { start: end - days * 86400, end }
+  }, [days])
+
+  const { data: plans = [] } = useQuery({
+    queryKey: ['plans'],
+    queryFn: async () => {
+      const res = await api.get<{ success: boolean; data?: any[] }>('/api/plan/plans')
+      return res.data.data ?? []
+    },
+  })
+
+  const { data: quotaRows = [], isFetching: quotaLoading } = useQuery({
+    queryKey: ['plan-quota-overview'],
+    queryFn: async () => {
+      const res = await api.get<{ success: boolean; data?: QuotaOverviewRow[] }>(
+        '/api/plan/quota-overview'
+      )
+      return res.data.data ?? []
+    },
+  })
+
+  const { data, isFetching, refetch } = useQuery({
+    queryKey: ['plan-report', range.start, range.end, planId, keyword],
+    queryFn: async () => {
+      const res = await api.get<{ success: boolean; data: ReportPayload }>(
+        '/api/plan/report',
+        {
+          params: {
+            start_timestamp: range.start,
+            end_timestamp: range.end,
+            plan_id: planId || undefined,
+            keyword: keyword || undefined,
+          },
+        }
+      )
+      return res.data.data
+    },
+  })
+
+  const rows = data?.rows ?? []
+  const totals = data?.totals ?? { tokens: 0, requests: 0, keys: 0, blocked: 0 }
+  const daily = data?.daily ?? []
+  const dailyByKey = data?.daily_by_key ?? []
+  const { data: blockLogs = [] } = useQuery({
+    queryKey: ['plan-block-logs'],
+    queryFn: async () => {
+      const res = await api.get<{
+        success: boolean
+        data?: Array<{
+          id: number
+          token_name: string
+          plan_title: string
+          window: string
+          used: number
+          limit: number
+          model_name: string
+          model_route_id?: number
+          created_at: number
+        }>
+      }>('/api/plan/blocked-logs', { params: { limit: 30 } })
+      return res.data.data ?? []
+    },
+    refetchInterval: 30_000,
+  })
+  const maxDaily = Math.max(1, ...daily.map((item) => item.tokens))
+
+  const exportCsv = () => {
+    const header = ['密钥', '套餐', '套餐用量(token)', '请求数', '最后使用']
+    const lines = rows.map((row) => [
+      row.token_name,
+      row.plan_title,
+      String(row.tokens),
+      String(row.requests),
+      formatTime(row.last_at),
+    ])
+    const csv = [header, ...lines]
+      .map((cols) => cols.map((col) => `"${col.replace(/"/g, '""')}"`).join(','))
+      .join('\n')
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `plan-usage-${new Date().toISOString().slice(0, 10)}.csv`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <SectionPageLayout>
+      <SectionPageLayout.Title>{t('Plan usage report')}</SectionPageLayout.Title>
+      <SectionPageLayout.Actions>
+        <div className='flex items-center gap-1.5'>
+          <Button size='sm' variant='outline' render={<Link to='/plans' />}>
+            <ArrowLeft className='mr-1 size-4' />
+            {t('Plans')}
+          </Button>
+          <Button size='sm' variant='outline' onClick={() => void refetch()}>
+            <RefreshCw className={`mr-1 size-4 ${isFetching ? 'animate-spin' : ''}`} />
+            {t('Refresh')}
+          </Button>
+          <Button size='sm' onClick={exportCsv} disabled={rows.length === 0}>
+            <Download className='mr-1 size-4' />
+            CSV
+          </Button>
+        </div>
+      </SectionPageLayout.Actions>
+
+      <SectionPageLayout.Content>
+        <div className='space-y-3'>
+          {/* 筛选 */}
+          <div className='flex flex-wrap items-center gap-2'>
+            <div className='bg-muted/70 inline-flex rounded-lg p-0.5'>
+              {RANGES.map((item) => (
+                <button
+                  key={item.days}
+                  type='button'
+                  onClick={() => setDays(item.days)}
+                  className={`rounded-md px-3 py-1 text-xs transition ${
+                    days === item.days
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <select
+              value={planId}
+              onChange={(event) => setPlanId(Number(event.target.value))}
+              className='border-border bg-background h-8 rounded-md border px-2 text-xs'
+            >
+              <option value={0}>{t('All plans')}</option>
+              {plans.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {plan.title}
+                </option>
+              ))}
+            </select>
+
+
+            <span className='text-muted-foreground text-[11px] tabular-nums'>
+              {new Date(range.start * 1000).toLocaleString('zh-CN', { hour12: false })} →{' '}
+              {new Date(range.end * 1000).toLocaleString('zh-CN', { hour12: false })}
+            </span>
+          </div>
+
+          {/* 当前额度：四窗口实时用量表 */}
+          <div className='rounded-lg border'>
+            <div className='flex items-center justify-between border-b px-3 py-2'>
+              <span className='text-sm font-semibold'>{t('Current plan quota')}</span>
+              <span className='text-muted-foreground text-xs'>
+                {quotaRows.length} {t('keys')}
+              </span>
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>
+                  <HeaderFilterInput
+                    label={t('Key')}
+                    value={keyword}
+                    onChange={setKeyword}
+                    placeholder={t('Filter by key name')}
+                  />
+                </TableHead>
+                  <TableHead>{t('Plan')}</TableHead>
+                  {['5h', '1d', '7d', '30d'].map((kind) => (
+                    <TableHead key={kind} className='text-right'>
+                      {kind === '5h' ? '5 小时' : kind === '1d' ? '1 天' : kind === '7d' ? '7 天' : '30 天'}
+                    </TableHead>
+                  ))}
+                  <TableHead className='text-right'>{t('Expires')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {quotaRows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className='text-muted-foreground py-6 text-center text-sm'>
+                      {quotaLoading ? t('Loading') : t('No active plan subscriptions')}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  quotaRows.map((row) => (
+                    <TableRow key={row.subscription_id}>
+                      <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
+                      <TableCell>
+                        <span className='flex items-center gap-1.5'>
+                          {row.plan_title}
+                          {row.blocked && (
+                            <span className='text-destructive text-[10px] font-medium'>
+                              {t('Exhausted')}
+                            </span>
+                          )}
+                        </span>
+                      </TableCell>
+                      {['5h', '1d', '7d', '30d'].map((kind) => {
+                        const window = row.windows.find((item) => item.kind === kind)
+                        if (!window || window.limit <= 0) {
+                          return (
+                            <TableCell key={kind} className='text-muted-foreground text-right text-xs'>
+                              不限
+                            </TableCell>
+                          )
+                        }
+                        const ratio = Math.min(1, window.used / window.limit)
+                        const range =
+                          window.start_at && window.end_at
+                            ? `${new Date(window.start_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} → ${new Date(window.end_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                            : undefined
+                        return (
+                          <TableCell key={kind} title={range ? `本周期：${range}` : undefined} className='text-right'>
+                            <div className='ml-auto w-24 space-y-1'>
+                              <div className='text-[11px] tabular-nums'>
+                                <span className={ratio >= 0.9 ? 'text-destructive font-medium' : ''}>
+                                  {compact(window.used)}
+                                </span>
+                                <span className='text-muted-foreground'> / {compact(window.limit)}</span>
+                              </div>
+                              <div className='bg-muted h-1 overflow-hidden rounded-full'>
+                                <div
+                                  className={`h-full rounded-full ${
+                                    ratio >= 0.9 ? 'bg-destructive' : ratio >= 0.7 ? 'bg-amber-500' : 'bg-primary'
+                                  }`}
+                                  style={{ width: `${Math.max(2, ratio * 100)}%` }}
+                                />
+                              </div>
+                            </div>
+                          </TableCell>
+                        )
+                      })}
+                      <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
+                        {row.end_at ? new Date(row.end_at * 1000).toLocaleDateString('zh-CN') : '—'}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* 区间报表 */}
+          <div className='text-muted-foreground pt-2 text-xs'>{t('Range usage')}</div>
+
+          {/* 各窗口占用率热力图 */}
+          <Card title='各窗口占用率'>
+            <WindowHeatmap rows={quotaRows} />
+          </Card>
+
+          {/* 按天堆叠趋势 */}
+          <Card title='套餐用量趋势（按密钥堆叠）'>
+            <StackedDailyChart data={dailyByKey} />
+          </Card>
+
+          <div className='grid gap-3 lg:grid-cols-2'>
+            <Card title='Top 消耗排行'>
+              <TopRankChart rows={quotaRows} />
+            </Card>
+            <Card title='用量 vs 请求数'>
+              <DualAxisChart daily={daily} />
+            </Card>
+          </div>
+
+          {/* 最近拒绝记录 */}
+          <Card title='最近拒绝记录（套餐超限）'>
+            {blockLogs.length === 0 ? (
+              <div className='text-muted-foreground py-4 text-center text-xs'>
+                最近没有拒绝记录 —— 说明请求没有被套餐拦截
+              </div>
+            ) : (
+              <div className='max-h-56 overflow-y-auto'>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>时间</TableHead>
+                      <TableHead>密钥</TableHead>
+                      <TableHead>套餐</TableHead>
+                      <TableHead>窗口</TableHead>
+                      <TableHead className='text-right'>已用 / 上限</TableHead>
+                      <TableHead>模型</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {blockLogs.map((log) => (
+                      <TableRow key={log.id}>
+                        <TableCell className='text-xs tabular-nums'>
+                          {new Date(log.created_at * 1000).toLocaleString('zh-CN', {
+                            month: '2-digit',
+                            day: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </TableCell>
+                        <TableCell className='text-xs'>{log.token_name || '—'}</TableCell>
+                        <TableCell className='text-xs'>{log.plan_title || '—'}</TableCell>
+                        <TableCell className='text-xs'>{log.window}</TableCell>
+                        <TableCell className='text-right text-xs tabular-nums'>
+                          {compact(log.used)} / {compact(log.limit)}
+                        </TableCell>
+                        <TableCell className='text-muted-foreground text-xs'>
+                          {log.model_name}
+                          {(log.model_route_id ?? 0) > 0 && (
+                            <span className='ml-1 font-mono text-[11px]'>
+                              #{log.model_route_id}
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </Card>
+
+          {/* 指标卡 */}
+          <div className='grid grid-cols-2 gap-3 md:grid-cols-5'>
+            {[
+              { label: t('Plan tokens'), value: compact(totals.tokens) },
+              { label: t('Requests'), value: totals.requests.toLocaleString() },
+              { label: t('Blocked by plan'), value: (totals.blocked ?? 0).toLocaleString() },
+              { label: t('Keys covered'), value: String(totals.keys) },
+              {
+                label: t('Avg per key'),
+                value: totals.keys > 0 ? compact(Math.round(totals.tokens / totals.keys)) : '0',
+              },
+            ].map((card) => (
+              <div key={card.label} className='rounded-lg border p-3'>
+                <div className='text-muted-foreground text-xs'>{card.label}</div>
+                <div className='mt-1 text-xl font-semibold tabular-nums'>{card.value}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* 每日趋势 */}
+          {daily.length > 0 && (
+            <div className='rounded-lg border p-3'>
+              <div className='text-muted-foreground mb-2 text-xs'>{t('Daily plan tokens')}</div>
+              <div className='flex h-28 items-end justify-start gap-1 border-b border-border/60 pb-1'>
+                {daily.map((item) => (
+                  <div
+                    key={item.day}
+                    className='flex w-full max-w-[56px] flex-1 flex-col items-center gap-1'
+                    title={`${item.day}: ${item.tokens.toLocaleString()} tokens`}
+                  >
+                    <span className='text-muted-foreground text-[10px] tabular-nums'>
+                      {compact(item.tokens)}
+                    </span>
+                    <div
+                      className='bg-primary/70 w-full rounded-t'
+                      style={{ height: `${Math.max(3, (item.tokens / maxDaily) * 72)}px` }}
+                    />
+                    <span className='text-muted-foreground text-[10px]'>
+                      {item.day.slice(5)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 明细表 */}
+          <div className='rounded-lg border'>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>
+                  <HeaderFilterInput
+                    label={t('Key')}
+                    value={keyword}
+                    onChange={setKeyword}
+                    placeholder={t('Filter by key name')}
+                  />
+                </TableHead>
+                  <TableHead>{t('Plan')}</TableHead>
+                  <TableHead className='text-right'>{t('Plan tokens')}</TableHead>
+                  <TableHead className='text-right'>{t('Requests')}</TableHead>
+              <TableHead className='text-right'>{t('Blocked by plan')}</TableHead>
+                  <TableHead className='text-right'>{t('Last used')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className='text-muted-foreground py-8 text-center text-sm'>
+                      {isFetching ? t('Loading') : t('No plan usage in this range')}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  rows.map((row) => (
+                    <TableRow key={`${row.token_id}-${row.plan_id}`}>
+                      <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
+                      <TableCell>{row.plan_title}</TableCell>
+                      <TableCell className='text-right tabular-nums'>{row.tokens.toLocaleString()}</TableCell>
+                      <TableCell className='text-right tabular-nums'>{row.requests.toLocaleString()}</TableCell>
+                      <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
+                        {formatTime(row.last_at)}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      </SectionPageLayout.Content>
+    </SectionPageLayout>
+  )
+}
+
+
+function Card(props: { title: string; children: React.ReactNode }) {
+  return (
+    <div className='rounded-lg border'>
+      <div className='border-b px-3 py-2 text-sm font-semibold'>{props.title}</div>
+      <div className='p-3'>{props.children}</div>
+    </div>
+  )
+}

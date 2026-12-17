@@ -1,0 +1,182 @@
+package controller
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+)
+
+func ListPlans(c *gin.Context) {
+	plans, err := model.GetAllPlans()
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": plans})
+}
+
+type planPayload struct {
+	Id         int     `json:"id"`
+	Title      string  `json:"title"`
+	Window5h   int64   `json:"window_5h"`
+	Window1d   int64   `json:"window_1d"`
+	Window7d   int64   `json:"window_7d"`
+	Window30d  int64   `json:"window_30d"`
+	CacheRatio float64 `json:"cache_ratio"`
+	ModelScope string  `json:"model_scope"`
+	GroupScope string  `json:"group_scope"`
+	Status     int     `json:"status"`
+}
+
+func SavePlan(c *gin.Context) {
+	var payload planPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if strings.TrimSpace(payload.Title) == "" {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "套餐名称不能为空"})
+		return
+	}
+	if payload.CacheRatio < 0 || payload.CacheRatio > 1 {
+		payload.CacheRatio = 1
+	}
+
+	plan := &model.Plan{
+		Title:      strings.TrimSpace(payload.Title),
+		Window5h:   payload.Window5h,
+		Window1d:   payload.Window1d,
+		Window7d:   payload.Window7d,
+		Window30d:  payload.Window30d,
+		CacheRatio: payload.CacheRatio,
+		ModelScope: payload.ModelScope,
+		GroupScope: payload.GroupScope,
+		Status:     payload.Status,
+	}
+	if plan.Status == 0 {
+		plan.Status = model.PlanStatusEnabled
+	}
+
+	var err error
+	if payload.Id > 0 {
+		plan.Id = payload.Id
+		err = model.UpdatePlan(plan)
+	} else {
+		err = model.CreatePlan(plan)
+	}
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": plan})
+}
+
+func DeletePlan(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	if err := model.DeletePlan(id); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// AssignPlan 把套餐分配给某个密钥（密钥即用户）。
+func AssignPlan(c *gin.Context) {
+	var payload struct {
+		TokenIds []int  `json:"token_ids"`
+		TokenId  int    `json:"token_id"`
+		PlanId   int    `json:"plan_id"`
+		Days     int    `json:"days"`
+		Note     string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	tokenIds := payload.TokenIds
+	if payload.TokenId > 0 {
+		tokenIds = append(tokenIds, payload.TokenId)
+	}
+	if len(tokenIds) == 0 || payload.PlanId <= 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择密钥和套餐"})
+		return
+	}
+
+	created := make([]model.Subscription, 0, len(tokenIds))
+	for _, tokenId := range tokenIds {
+		sub, err := model.AssignSubscription(tokenId, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		created = append(created, *sub)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": created})
+}
+
+
+func RevokePlanSubscription(c *gin.Context) {
+	var payload struct {
+		Id int `json:"id"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil || payload.Id <= 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "参数错误"})
+		return
+	}
+	if err := model.RevokeSubscription(payload.Id); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// GetTokenPlanStatus 返回若干密钥的套餐状态，供令牌列表展示。
+// 普通用户只能查自己的密钥。
+func GetTokenPlanStatus(c *gin.Context) {
+	raw := c.Query("token_ids")
+	ids := make([]int, 0, 8)
+	for _, part := range strings.Split(raw, ",") {
+		if value, err := strconv.Atoi(strings.TrimSpace(part)); err == nil && value > 0 {
+			ids = append(ids, value)
+		}
+	}
+	if len(ids) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": map[int]any{}})
+		return
+	}
+
+	isAdmin := c.GetInt("role") >= common.RoleAdminUser
+	userId := c.GetInt("id")
+	result := make(map[int]*model.PlanStatusSnapshot, len(ids))
+	for _, tokenId := range ids {
+		if !isAdmin {
+			token, err := model.GetTokenById(tokenId)
+			if err != nil || token.UserId != userId {
+				continue
+			}
+		}
+		sub, plan, err := model.GetActiveSubscriptionByToken(tokenId)
+		if err != nil || sub == nil || plan == nil {
+			continue
+		}
+		snapshot := &model.PlanStatusSnapshot{
+			SubscriptionId: sub.Id,
+			PlanId:         plan.Id,
+			PlanTitle:      plan.Title,
+			EndAt:          sub.EndAt,
+			CacheRatio:     plan.CacheRatio,
+			Windows:        model.PlanUsageSummary(sub, plan),
+		}
+		for _, window := range snapshot.Windows {
+			if window.Limit > 0 && window.Used >= window.Limit {
+				snapshot.Blocked = true
+			}
+		}
+		result[tokenId] = snapshot
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
+}

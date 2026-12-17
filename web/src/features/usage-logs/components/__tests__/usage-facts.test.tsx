@@ -1,0 +1,257 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen, within } from '@testing-library/react'
+import i18next from 'i18next'
+import { afterEach, beforeAll, describe, expect, test } from 'vitest'
+
+import type { UsageLog } from '../../data/schema'
+import type { LogOtherData } from '../../types'
+import { DetailsDialog } from '../dialogs/details-dialog'
+
+const i18nKeys = {
+  'Log Details': 'Log Details',
+  Consume: 'Consume',
+  'Billing Details': 'Billing Details',
+  'Billing Mode': 'Billing Mode',
+  'Per-token': 'Per-token',
+  'Dynamic Pricing': 'Dynamic Pricing',
+  'Matched Tier': 'Matched Tier',
+  'Group Ratio': 'Group Ratio',
+  'Total Cost': 'Total Cost',
+  'Usage parameters': 'Usage parameters',
+}
+
+function makeLog(other: LogOtherData): UsageLog {
+  return {
+    id: 1,
+    created_at: 1,
+    type: 2,
+    content: '',
+    username: 'user',
+    token_name: 'token',
+    model_name: 'wan2.5-i2v-preview',
+    quota: 5000,
+    prompt_tokens: 0,
+    completion_tokens: 0,
+    use_time: 0,
+    is_stream: false,
+    channel: 1,
+    channel_name: '',
+    token_id: 1,
+    group: 'default',
+    ip: '',
+    other: JSON.stringify(other),
+    request_id: 'req-1',
+    upstream_request_id: '',
+  request_detail_id: 0,
+  }
+}
+
+function renderDetails(other: LogOtherData, promptTokens = 0): QueryClient {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const freshAt = Date.now() + 60_000
+  queryClient.setQueryData(['status'], {}, { updatedAt: freshAt })
+  queryClient.setQueryData(
+    ['pricing'],
+    { data: [], vendors: [] },
+    { updatedAt: freshAt }
+  )
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <DetailsDialog
+        log={{ ...makeLog(other), prompt_tokens: promptTokens }}
+        isAdmin={false}
+        isRoot={false}
+        open
+        onOpenChange={() => undefined}
+      />
+    </QueryClientProvider>
+  )
+  return queryClient
+}
+
+function rowValue(label: string): string | null {
+  return screen.getByText(label).nextElementSibling?.textContent ?? null
+}
+
+test('shows the recorded request and response models in log details', () => {
+  const queryClient = renderDetails({
+    response_model: {
+      requested_model: 'requested-model',
+      upstream_model: 'mapped-model',
+      returned_model: 'unexpected-model',
+    },
+  })
+  expect(screen.getByText('Response model: unexpected-model')).toBeVisible()
+  expect(rowValue('Request Model')).toBe('requested-model')
+  expect(rowValue('Upstream Model')).toBe('mapped-model')
+  expect(screen.getByText('unexpected-model')).toBeVisible()
+  queryClient.clear()
+})
+
+test('shows matching GPT cache duration labels in billing details and the tier table', () => {
+  const queryClient = renderDetails(
+    {
+      billing_mode: 'tiered_expr',
+      expr_b64: btoa(
+        'tier("base", p * 4 + c * 20 + cr * 0.4 + cc * 5 + cc12h * 10)'
+      ),
+      matched_tier: 'base',
+      cache_tokens: 1418,
+      cache_creation_tokens: 2133,
+      billing_tokens: { p: 3, c: 972, cr: 1418, cc: 2133, cc12h: 0 },
+      group_ratio: 1,
+    },
+    3554
+  )
+  expect(
+    screen.getByRole('columnheader', { name: 'Cache Write (30m)' })
+  ).toBeVisible()
+  expect(
+    screen.getByRole('columnheader', { name: 'Cache Write (12h)' })
+  ).toBeVisible()
+  expect(screen.getByText('$5/M').previousElementSibling).toHaveTextContent(
+    'Cache Write (30m)'
+  )
+  expect(screen.getByText('$10/M').previousElementSibling).toHaveTextContent(
+    'Cache Write (12h)'
+  )
+  const billable = within(
+    screen.getByRole('group', { name: 'Billable token breakdown' })
+  )
+  expect(
+    billable.getByText('Cache Write (30m)').nextElementSibling
+  ).toHaveTextContent('2,133')
+  expect(billable.queryByText('Cache Write')).not.toBeInTheDocument()
+  queryClient.clear()
+})
+
+test('shows explicitly free cache writes as zero in the tier table', () => {
+  const queryClient = renderDetails(
+    {
+      billing_mode: 'tiered_expr',
+      expr_b64: btoa('tier("base", p * 4 + c * 20 + cc * 0 + cc12h * 0)'),
+      matched_tier: 'base',
+      cache_creation_tokens: 100,
+    },
+    200
+  )
+  const table = within(screen.getByRole('table'))
+  expect(
+    table.getByRole('columnheader', { name: 'Cache Write (30m)' })
+  ).toBeVisible()
+  expect(
+    table.getByRole('columnheader', { name: 'Cache Write (12h)' })
+  ).toBeVisible()
+  expect(table.getAllByRole('cell').slice(-2)).toEqual([
+    expect.objectContaining({ textContent: '$0.0000' }),
+    expect.objectContaining({ textContent: '$0.0000' }),
+  ])
+  queryClient.clear()
+})
+
+describe('usage facts billing details', () => {
+  test('shows the settled image count and a per-image price', () => {
+    const queryClient = renderDetails({
+      billing_mode: 'tiered_expr',
+      expr_b64: btoa('tier("image", fixed(0.04)) * image_count'),
+      billing_unit: 'request',
+      fixed_price: 0.04,
+      image_count: 2,
+      matched_tier: 'image',
+    })
+    expect(
+      screen.getByText('Billable image count').parentElement
+    ).toHaveTextContent('2')
+    expect(screen.getAllByText(/\/image/).length).toBeGreaterThan(0)
+    queryClient.clear()
+  })
+  const queryClients: QueryClient[] = []
+
+  beforeAll(() => {
+    i18next.addResourceBundle('en', 'translation', i18nKeys)
+  })
+
+  afterEach(() => {
+    for (const queryClient of queryClients) {
+      queryClient.clear()
+    }
+    queryClients.length = 0
+  })
+
+  test('renders one raw-key row per usage fact before total cost', () => {
+    const expression = 'tier("720P", u("seconds") * 5)'
+    queryClients.push(
+      renderDetails({
+        group_ratio: 1,
+        billing_mode: 'tiered_expr',
+        expr_b64: Buffer.from(expression, 'utf8').toString('base64'),
+        matched_tier: '720P',
+        usage_facts: {
+          resolution: '720P',
+          seconds: 5,
+        },
+      })
+    )
+
+    expect(screen.getByText('Usage parameters')).toBeInTheDocument()
+    expect(rowValue('resolution')).toBe('720P')
+    expect(rowValue('seconds')).toBe('5')
+    expect(rowValue('Billing Mode')).toBe('Dynamic Pricing')
+    expect(rowValue('Matched Tier')).toBe('720P')
+
+    const usageHeader = screen.getByText('Usage parameters')
+    const totalCost = screen.getByText('Total Cost')
+    expect(
+      usageHeader.compareDocumentPosition(totalCost) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  test('does not render usage parameter rows when usage_facts is absent', () => {
+    queryClients.push(
+      renderDetails({
+        group_ratio: 1,
+      })
+    )
+
+    expect(screen.queryByText('Usage parameters')).toBeNull()
+    expect(screen.queryByText('resolution')).toBeNull()
+    expect(screen.queryByText('seconds')).toBeNull()
+    expect(screen.getByText('Total Cost')).toBeInTheDocument()
+  })
+
+  test('does not render usage parameter rows when usage_facts is empty', () => {
+    queryClients.push(
+      renderDetails({
+        group_ratio: 1,
+        usage_facts: {},
+      })
+    )
+
+    expect(screen.queryByText('Usage parameters')).toBeNull()
+    expect(screen.queryByText('resolution')).toBeNull()
+    expect(screen.queryByText('seconds')).toBeNull()
+    expect(screen.getByText('Total Cost')).toBeInTheDocument()
+  })
+})

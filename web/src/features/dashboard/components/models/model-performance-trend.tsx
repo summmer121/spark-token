@@ -1,0 +1,118 @@
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { api } from '@/lib/api'
+import { formatChartTime } from '@/lib/time'
+
+import { ComboUsageChart, type ComboSeriesLine } from './combo-usage-chart'
+
+type TrendPoint = {
+  bucket_ts: number
+  model_name: string
+  avg_latency_ms: number
+  avg_ttft_ms: number
+  avg_tps: number
+  request_count: number
+}
+
+type TrendMetric = 'latency' | 'ttft' | 'tps'
+
+interface ModelPerformanceTrendProps {
+  startTimestamp: number
+}
+
+/** 延迟与吞吐趋势：按模型展示平均延迟 / 首字延迟 / 吞吐。 */
+export function ModelPerformanceTrend({
+  startTimestamp,
+}: ModelPerformanceTrendProps) {
+  const { t } = useTranslation()
+  const [metric, setMetric] = useState<TrendMetric>('latency')
+  const { data, isLoading } = useQuery({
+    queryKey: ['dashboard', 'latency-trend', startTimestamp],
+    queryFn: async () => {
+      const res = await api.get<{ success: boolean; data?: TrendPoint[] }>(
+        '/api/data/latency-trend',
+        { params: { start_timestamp: startTimestamp || 0, end_timestamp: 0 } }
+      )
+      return res.data.data ?? []
+    },
+    staleTime: 30_000,
+  })
+
+  const lines = useMemo(() => {
+    const rows = data ?? []
+    const byModel = new Map<string, number>()
+    for (const row of rows) {
+      byModel.set(
+        row.model_name,
+        (byModel.get(row.model_name) ?? 0) + Number(row.request_count ?? 0)
+      )
+    }
+    const topModels = [...byModel.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([name]) => name)
+    const allowed = new Set(topModels)
+    const valueOf = (row: TrendPoint) =>
+      metric === 'latency'
+        ? row.avg_latency_ms
+        : metric === 'ttft'
+          ? row.avg_ttft_ms
+          : row.avg_tps
+    const points: ComboSeriesLine[] = []
+    for (const row of rows) {
+      if (!allowed.has(row.model_name) || row.request_count <= 0) continue
+      points.push({
+        x: formatChartTime(Number(row.bucket_ts), 'hour'),
+        series: row.model_name,
+        value: Number(valueOf(row).toFixed(2)),
+      })
+    }
+    return points
+  }, [data, metric])
+
+  const metricLabel =
+    metric === 'latency'
+      ? t('Average latency') + ' (ms)'
+      : metric === 'ttft'
+        ? t('TTFT') + ' (ms)'
+        : t('Throughput') + ' (t/s)'
+
+  return (
+    <ComboUsageChart
+      title={t('Latency & throughput trend')}
+      subtitle={t('By model')}
+      lines={lines}
+      bars={[]}
+      line={[]}
+      barLabel={metricLabel}
+      loading={isLoading}
+      height={260}
+      actions={
+        <div className='border-border flex overflow-hidden rounded-md border text-[11px]'>
+          {(
+            [
+              ['latency', t('Latency')],
+              ['ttft', 'TTFT'],
+              ['tps', t('Throughput')],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type='button'
+              onClick={() => setMetric(key)}
+              className={`px-2 py-1 transition-colors ${
+                metric === key
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground hover:bg-muted'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      }
+    />
+  )
+}

@@ -1,0 +1,213 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+
+import type { ApiKey } from '../../types'
+
+const { createInstance } = await import('i18next')
+const { I18nextProvider, initReactI18next } = await import('react-i18next')
+const { QueryClient, QueryClientProvider } =
+  await import('@tanstack/react-query')
+const { api } = await import('@/lib/api')
+const { ApiKeysProvider } = await import('../api-keys-provider')
+const { ApiKeysMutateDrawer } = await import('../api-keys-mutate-drawer')
+
+const i18n = createInstance()
+await i18n.use(initReactI18next).init({
+  lng: 'en',
+  resources: { en: { translation: {} } },
+})
+
+type ApiMethod = (url: string, data?: unknown) => Promise<{ data: unknown }>
+type MockableApi = {
+  get: ApiMethod
+  post: ApiMethod
+}
+type RenderedDrawer = {
+  queryClient: InstanceType<typeof QueryClient>
+}
+
+const apiClient = api as unknown as MockableApi
+const originalGet = apiClient.get
+const originalPost = apiClient.post
+let renderedDrawer: RenderedDrawer | null = null
+
+function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
+  apiClient.get = async (url) => {
+    switch (url) {
+      case '/api/status':
+        return { data: { data: { default_use_auto_group: true } } }
+      case '/api/user/models':
+        return { data: { success: true, data: [] } }
+      case '/api/user/self/groups':
+        return {
+          data: {
+            success: true,
+            data: {
+              auto: { desc: 'Automatic routing', ratio: 'auto' },
+              default: { desc: 'Standard access', ratio: 1 },
+              vip: { desc: 'Priority access', ratio: 2 },
+            },
+          },
+        }
+      case '/api/token/auto-groups':
+        return {
+          data: {
+            success: true,
+            data: { groups: ['vip', 'default'], max_count: 3 },
+          },
+        }
+      default:
+        throw new Error(`Unexpected GET ${url}`)
+    }
+  }
+  apiClient.post = async (url, data) => {
+    expect(url).toBe('/api/token/')
+    expect(data && typeof data === 'object').toBeTruthy()
+    createdPayloads.push(data as Record<string, unknown>)
+    return { data: { success: true, data: {} } }
+  }
+}
+
+afterEach(() => {
+  apiClient.get = originalGet
+  apiClient.post = originalPost
+  localStorage.clear()
+  if (renderedDrawer) {
+    renderedDrawer.queryClient.clear()
+    renderedDrawer = null
+  }
+})
+
+function findButton(text: string, required: true): HTMLButtonElement
+function findButton(text: string, required: false): HTMLButtonElement | null
+function findButton(text: string, required = true): HTMLButtonElement | null {
+  const button = screen
+    .queryAllByRole<HTMLButtonElement>('button')
+    .find((candidate) => candidate.textContent?.includes(text))
+  if (required && !button) {
+    throw new Error(`Expected button containing "${text}"`)
+  }
+  return button ?? null
+}
+
+describe('API key expiry across editing sessions', () => {
+  test.each(['close', 'save'] as const)(
+    'keeps an uncached key non-expiring after %s of a key with an expiry',
+    async (finish) => {
+      installApiFixtures([])
+      const first: ApiKey = {
+        id: 1,
+        name: 'expiring',
+        key: '',
+        status: 1,
+        remain_quota: 0,
+        used_quota: 0,
+        unlimited_quota: true,
+        expired_time: 2000000000,
+        created_time: 1,
+        accessed_time: 0,
+        group: 'default',
+        auto_groups: [],
+        cross_group_retry: false,
+        model_limits_enabled: false,
+        model_limits: '',
+        allow_ips: '',
+      }
+      const second = { ...first, id: 2, name: 'non-expiring', expired_time: -1 }
+      let resolveDetail!: (value: { data: unknown }) => void
+      const detail = new Promise<{ data: unknown }>((resolve) => {
+        resolveDetail = resolve
+      })
+      const getFixture = apiClient.get
+      const get = vi.spyOn(apiClient, 'get').mockImplementation((url) => {
+        if (url === '/api/token/1') {
+          return Promise.resolve({ data: { success: true, data: first } })
+        }
+        if (url === '/api/token/2') return detail
+        return getFixture(url)
+      })
+      const put = vi
+        .spyOn(api, 'put')
+        .mockResolvedValue({ data: { success: true } })
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      renderedDrawer = { queryClient }
+      const close = vi.fn()
+      const tree = (currentRow: ApiKey, open: boolean) => (
+        <QueryClientProvider client={queryClient}>
+          <I18nextProvider i18n={i18n}>
+            <ApiKeysProvider>
+              <ApiKeysMutateDrawer
+                open={open}
+                currentRow={currentRow}
+                onOpenChange={close}
+              />
+            </ApiKeysProvider>
+          </I18nextProvider>
+        </QueryClientProvider>
+      )
+      const view = render(tree(first, true))
+      await waitFor(() =>
+        expect(findButton('Save changes', true)).toBeEnabled()
+      )
+      await waitFor(() => expect(screen.getByLabelText('Time')).toBeEnabled())
+
+      if (finish === 'save') {
+        fireEvent.click(findButton('Save changes', true))
+        await waitFor(() => expect(put).toHaveBeenCalled())
+        expect(put.mock.calls[0][1]).toMatchObject({
+          id: 1,
+          expired_time: 2000000000,
+        })
+      } else {
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0])
+      }
+      await waitFor(() => expect(close.mock.calls[0]?.[0]).toBe(false))
+      view.rerender(tree(first, false))
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      )
+      view.rerender(tree(second, true))
+      await waitFor(() => expect(get).toHaveBeenCalledWith('/api/token/2'))
+      expect(findButton('Save changes', true)).toBeDisabled()
+      await act(async () =>
+        resolveDetail({ data: { success: true, data: second } })
+      )
+      await waitFor(() =>
+        expect(findButton('Save changes', true)).toBeEnabled()
+      )
+      expect(
+        screen.getByRole('button', { name: 'Never expires' })
+      ).toBeVisible()
+      expect(screen.getByLabelText('Time')).toBeDisabled()
+      fireEvent.click(findButton('Save changes', true))
+      await waitFor(() =>
+        expect(put).toHaveBeenLastCalledWith(
+          '/api/token/',
+          expect.objectContaining({ id: 2, expired_time: -1 })
+        )
+      )
+    }
+  )
+
+})
+

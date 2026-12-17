@@ -1,0 +1,743 @@
+package model
+
+import (
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// 套餐：按时间窗口限制 Token 用量。
+// 平台里「密钥即用户」，所以订阅一律绑在 token_id 上，没有用户级绑定。
+const (
+	PlanStatusEnabled  = 1
+	PlanStatusDisabled = 0
+
+	SubscriptionActive   = 1
+	SubscriptionInactive = 0
+
+	// planUsageBucketSeconds 用量按 10 分钟一个桶累计，查窗口时求和。
+	planUsageBucketSeconds = int64(600)
+)
+
+const (
+	PlanWindow5h  = "5h"
+	PlanWindow1d  = "1d"
+	PlanWindow7d  = "7d"
+	PlanWindow30d = "30d"
+)
+
+// Plan 套餐模板。窗口额度为 0 表示该窗口不限制。
+type Plan struct {
+	Id       int    `json:"id" gorm:"primaryKey"`
+	Title    string `json:"title" gorm:"size:64;default:''"`
+	Window5h int64  `json:"window_5h" gorm:"default:0"`
+	Window1d int64  `json:"window_1d" gorm:"default:0"`
+	Window7d int64  `json:"window_7d" gorm:"default:0"`
+	// 30 天窗口固定为滚动 30 天（用户已定）
+	Window30d int64 `json:"window_30d" gorm:"default:0"`
+	// CacheRatio 缓存 token 计入限额的比例：1 = 全额计入，0.1 = 只计 10%
+	CacheRatio float64 `json:"cache_ratio" gorm:"default:1"`
+	// 逗号分隔的白名单，空表示全部
+	ModelScope string `json:"model_scope" gorm:"type:text"`
+	GroupScope string `json:"group_scope" gorm:"type:text"`
+	Status     int    `json:"status" gorm:"default:1;index"`
+	CreatedAt  int64  `json:"created_at" gorm:"bigint;default:0"`
+	UpdatedAt  int64  `json:"updated_at" gorm:"bigint;default:0"`
+}
+
+// Subscription 一份生效中的套餐，绑在某个密钥上。
+type Subscription struct {
+	Id        int    `json:"id" gorm:"primaryKey"`
+	PlanId    int    `json:"plan_id" gorm:"index"`
+	TokenId   int    `json:"token_id" gorm:"index"`
+	Status    int    `json:"status" gorm:"default:1;index"`
+	StartAt   int64  `json:"start_at" gorm:"bigint;default:0"`
+	EndAt     int64  `json:"end_at" gorm:"bigint;default:0"`
+	Note      string `json:"note" gorm:"size:255;default:''"`
+	CreatedBy int    `json:"created_by" gorm:"default:0"`
+	CreatedAt int64  `json:"created_at" gorm:"bigint;default:0"`
+}
+
+// PlanUsage 10 分钟粒度的用量桶。
+type PlanUsage struct {
+	SubscriptionId int   `json:"subscription_id" gorm:"primaryKey;autoIncrement:false"`
+	BucketTs       int64 `json:"bucket_ts" gorm:"primaryKey;autoIncrement:false"`
+	Tokens         int64 `json:"tokens" gorm:"default:0"`
+	BlockedCount   int64 `json:"blocked_count" gorm:"default:0"`
+	Requests       int64 `json:"requests" gorm:"default:0"`
+}
+
+// PlanWindowStatus 一个窗口的用量状态。
+type PlanWindowStatus struct {
+	Kind    string `json:"kind"`
+	Used    int64  `json:"used"`
+	Limit   int64  `json:"limit"`
+	StartAt int64  `json:"start_at"`
+	EndAt   int64  `json:"end_at"`
+	ResetAt int64  `json:"reset_at"`
+	Grace   bool   `json:"grace"`
+}
+
+// PlanStatusSnapshot 给前端的套餐状态。
+type PlanStatusSnapshot struct {
+	SubscriptionId int                `json:"subscription_id"`
+	PlanId         int                `json:"plan_id"`
+	PlanTitle      string             `json:"plan_title"`
+	EndAt          int64              `json:"end_at"`
+	CacheRatio     float64            `json:"cache_ratio"`
+	Windows        []PlanWindowStatus `json:"windows"`
+	// Blocked 表示已有一个窗口用尽
+	Blocked bool `json:"blocked"`
+}
+
+func planWindowSeconds(kind string) int64 {
+	switch kind {
+	case PlanWindow5h:
+		return 5 * 3600
+	case PlanWindow1d:
+		return 24 * 3600
+	case PlanWindow7d:
+		return 7 * 24 * 3600
+	case PlanWindow30d:
+		return 30 * 24 * 3600
+	}
+	return 0
+}
+
+func (plan *Plan) windowLimit(kind string) int64 {
+	switch kind {
+	case PlanWindow5h:
+		return plan.Window5h
+	case PlanWindow1d:
+		return plan.Window1d
+	case PlanWindow7d:
+		return plan.Window7d
+	case PlanWindow30d:
+		return plan.Window30d
+	}
+	return 0
+}
+
+func (plan *Plan) matchesModel(modelName string) bool {
+	if strings.TrimSpace(plan.ModelScope) == "" {
+		return true
+	}
+	modelName = ResolveModelAlias(modelName)
+	for _, item := range strings.Split(plan.ModelScope, ",") {
+		if strings.TrimSpace(item) == modelName {
+			return true
+		}
+	}
+	// 模型路由：对外名不在范围里时，看它挂的上游模型是否在范围里
+	if route, err := GetModelRouteByName(modelName); err == nil && route != nil {
+		for _, t := range route.Targets {
+			if t.UpstreamModel == "" {
+				continue
+			}
+			for _, item := range strings.Split(plan.ModelScope, ",") {
+				if strings.TrimSpace(item) == t.UpstreamModel {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (plan *Plan) matchesGroup(group string) bool {
+	if strings.TrimSpace(plan.GroupScope) == "" {
+		return true
+	}
+	for _, item := range strings.Split(plan.GroupScope, ",") {
+		if strings.TrimSpace(item) == group {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- CRUD
+
+func GetAllPlans() ([]Plan, error) {
+	var plans []Plan
+	err := DB.Order("id desc").Find(&plans).Error
+	return plans, err
+}
+
+func GetPlanById(id int) (*Plan, error) {
+	var plan Plan
+	if err := DB.First(&plan, id).Error; err != nil {
+		return nil, err
+	}
+	return &plan, nil
+}
+
+func CreatePlan(plan *Plan) error {
+	now := common.GetTimestamp()
+	plan.CreatedAt = now
+	plan.UpdatedAt = now
+	return DB.Create(plan).Error
+}
+
+func UpdatePlan(plan *Plan) error {
+	plan.UpdatedAt = common.GetTimestamp()
+	return DB.Save(plan).Error
+}
+
+func DeletePlan(id int) error {
+	var count int64
+	if err := DB.Table("subscriptions AS s").
+		Joins("JOIN tokens AS t ON t.id = s.token_id AND t.deleted_at IS NULL").
+		Where("s.plan_id = ? AND s.status = ?", id, SubscriptionActive).
+		Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return errors.New("该套餐还有生效中的订阅，请先停用这些订阅")
+	}
+	// 已删除密钥留下的孤儿订阅不参与保护，直接清理掉，避免它们占着套餐。
+	orphanIds := make([]int, 0)
+	if err := DB.Table("subscriptions AS s").
+		Joins("LEFT JOIN tokens AS t ON t.id = s.token_id").
+		Where("s.plan_id = ? AND (t.id IS NULL OR t.deleted_at IS NOT NULL)", id).
+		Pluck("s.id", &orphanIds).Error; err != nil {
+		return err
+	}
+	if len(orphanIds) > 0 {
+		DB.Where("subscription_id IN ?", orphanIds).Delete(&PlanUsage{})
+		DB.Where("id IN ?", orphanIds).Delete(&Subscription{})
+	}
+	return DB.Delete(&Plan{}, id).Error
+}
+
+// ---------------------------------------------------------------- 订阅
+
+// GetActiveSubscriptionByToken 返回密钥当前生效的订阅及其套餐。
+func GetActiveSubscriptionByToken(tokenId int) (*Subscription, *Plan, error) {
+	if tokenId <= 0 {
+		return nil, nil, nil
+	}
+	now := common.GetTimestamp()
+	var sub Subscription
+	err := DB.Where("token_id = ? and status = ? and (end_at = 0 or end_at > ?)", tokenId, SubscriptionActive, now).
+		Order("id desc").First(&sub).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	var plan Plan
+	if err := DB.First(&plan, sub.PlanId).Error; err != nil {
+		return nil, nil, err
+	}
+	if plan.Status != PlanStatusEnabled {
+		return nil, nil, nil
+	}
+	return &sub, &plan, nil
+}
+
+// AssignSubscription 给密钥分配套餐；该密钥已有生效套餐时直接替换。
+func AssignSubscription(tokenId, planId int, days int, note string, createdBy int) (*Subscription, error) {
+	if tokenId <= 0 || planId <= 0 {
+		return nil, errors.New("token_id 和 plan_id 不能为空")
+	}
+	if days < 0 {
+		return nil, errors.New("有效天数不能为负数")
+	}
+	if _, err := GetPlanById(planId); err != nil {
+		return nil, err
+	}
+	now := common.GetTimestamp()
+	// days == 0 表示不限时（永不过期）
+	endAt := int64(0)
+	if days > 0 {
+		endAt = now + int64(days)*86400
+	}
+	sub := &Subscription{
+		PlanId:    planId,
+		TokenId:   tokenId,
+		Status:    SubscriptionActive,
+		StartAt:   now,
+		EndAt:     endAt,
+		Note:      note,
+		CreatedBy: createdBy,
+		CreatedAt: now,
+	}
+	if err := DB.Create(sub).Error; err != nil {
+		return nil, err
+	}
+	// 同一密钥只保留最新一份生效订阅
+	DB.Model(&Subscription{}).
+		Where("token_id = ? and status = ? and id <> ?", tokenId, SubscriptionActive, sub.Id).
+		Update("status", SubscriptionInactive)
+	// 套餐有效期同时写回密钥到期时间，令牌列表「到期」列和鉴权都以它为准；
+	// days == 0 表示不限时，密钥到期时间恢复为 -1（永不过期）。
+	expiredTime := int64(-1)
+	if endAt > 0 {
+		expiredTime = endAt
+	}
+	var token Token
+	if err := DB.Select("id", "key").Where("id = ?", tokenId).First(&token).Error; err == nil && token.Key != "" {
+		if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
+			common.SysLog(common.LogText("failed to invalidate token cache for subscription expiry: %s", cacheErr.Error()))
+		}
+	}
+	if err := DB.Model(&Token{}).Where("id = ?", tokenId).Update("expired_time", expiredTime).Error; err != nil {
+		return nil, err
+	}
+	return sub, nil
+}
+
+func RevokeSubscription(id int) error {
+	return DB.Model(&Subscription{}).Where("id = ?", id).Update("status", SubscriptionInactive).Error
+}
+
+// ---------------------------------------------------------------- 用量
+
+// clauseOnConflictAdd 主键冲突时累加用量（SQLite/MySQL/PG 通用）
+func clauseOnConflictAdd(usage *PlanUsage) clause.OnConflict {
+	return clause.OnConflict{
+		Columns: []clause.Column{{Name: "subscription_id"}, {Name: "bucket_ts"}},
+		DoUpdates: clause.Assignments(map[string]interface{}{
+			"tokens":   gorm.Expr("tokens + ?", usage.Tokens),
+			"requests": gorm.Expr("requests + ?", usage.Requests),
+		}),
+	}
+}
+
+func planBucketStart(ts int64) int64 {
+	return ts - ts%planUsageBucketSeconds
+}
+
+// planWindowRange 返回订阅在某个窗口下的「当前周期」区间 [start, end)。
+// 方案 B：所有窗口都从订阅时刻起算，按 span 整数倍向前推进，
+// 例如 13:07 订阅 → 5h 周期为 13:07-18:07、18:07-23:07……
+func planWindowRange(sub *Subscription, kind string, now int64) (int64, int64) {
+	span := planWindowSeconds(kind)
+	if span <= 0 {
+		return now, now
+	}
+	start := sub.StartAt
+	if now <= start {
+		return start, start + span
+	}
+	idx := (now - start) / span
+	windowStart := start + idx*span
+	return windowStart, windowStart + span
+}
+
+// PlanUsageSummary 汇总某订阅四个窗口的已用量。
+func PlanUsageSummary(sub *Subscription, plan *Plan) []PlanWindowStatus {
+	kinds := []string{PlanWindow5h, PlanWindow1d, PlanWindow7d, PlanWindow30d}
+	now := common.GetTimestamp()
+	windows := make([]PlanWindowStatus, 0, len(kinds))
+	for _, kind := range kinds {
+		limit := plan.windowLimit(kind)
+		if limit <= 0 {
+			windows = append(windows, PlanWindowStatus{Kind: kind, Used: 0, Limit: 0, ResetAt: 0})
+			continue
+		}
+		windowStart, windowEnd := planWindowRange(sub, kind, now)
+		var used int64
+		DB.Model(&PlanUsage{}).
+			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), windowEnd).
+			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
+		windows = append(windows, PlanWindowStatus{
+			Kind:    kind,
+			Used:    used,
+			Limit:   limit,
+			StartAt: windowStart,
+			EndAt:   windowEnd,
+			ResetAt: windowEnd,
+		})
+	}
+	return windows
+}
+
+// RecordPlanUsage 记录一次成功请求的用量。
+// prompt/completion 为原始 token，cache 按套餐比例折算后计入。
+func RecordPlanUsage(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens int) {
+	sub, plan, err := GetActiveSubscriptionByToken(tokenId)
+	if err != nil || sub == nil || plan == nil {
+		return
+	}
+	// 不在套餐适用范围里的模型，既不拦截也不计量
+	if !plan.matchesModel(modelName) || !plan.matchesGroup(group) {
+		return
+	}
+	// prompt_tokens 已经包含缓存命中的部分，所以不能直接再加一遍：
+	// 先按比例替换掉缓存部分，再计入总量。
+	cache := int64(cacheTokens)
+	if cache > int64(promptTokens) {
+		cache = int64(promptTokens)
+	}
+	tokens := int64(promptTokens+completionTokens) - cache + int64(float64(cache)*plan.CacheRatio)
+	if tokens <= 0 {
+		return
+	}
+	bucket := planBucketStart(common.GetTimestamp())
+	usage := PlanUsage{SubscriptionId: sub.Id, BucketTs: bucket, Tokens: tokens, Requests: 1}
+	// 主键 upsert：SQLite/MySQL/PG 都支持 ON CONFLICT 语义的 GORM 写法
+	if err := DB.Clauses(clauseOnConflictAdd(&usage)).Create(&usage).Error; err != nil {
+		common.SysError("failed to record plan usage: " + err.Error())
+	}
+}
+
+// RecordPlanBlocked 记录一次「套餐超限被拒」，用于报表统计。
+func RecordPlanBlocked(tokenId int) {
+	sub, plan, err := GetActiveSubscriptionByToken(tokenId)
+	if err != nil || sub == nil || plan == nil {
+		return
+	}
+	bucket := planBucketStart(common.GetTimestamp())
+	usage := PlanUsage{SubscriptionId: sub.Id, BucketTs: bucket, Tokens: 0, BlockedCount: 1, Requests: 0}
+	stmt := `INSERT INTO plan_usages (subscription_id, bucket_ts, tokens, blocked_count, requests)
+VALUES (?, ?, 0, 1, 0)
+ON CONFLICT (subscription_id, bucket_ts) DO UPDATE SET blocked_count = blocked_count + 1`
+	if err := DB.Exec(stmt, usage.SubscriptionId, usage.BucketTs).Error; err != nil {
+		common.SysError("failed to record plan blocked: " + err.Error())
+	}
+}
+
+// CheckPlanQuota 判断该密钥的套餐是否还有余量。
+// 返回 nil 表示放行（无套餐也放行，走钱包余额）。
+func CheckPlanQuota(tokenId int, modelName, group string) *PlanQuotaError {
+	sub, plan, err := GetActiveSubscriptionByToken(tokenId)
+	if err != nil || sub == nil || plan == nil {
+		return nil
+	}
+	if !plan.matchesModel(modelName) || !plan.matchesGroup(group) {
+		return nil
+	}
+	now := common.GetTimestamp()
+	// 严格按周期执行：5h / 1d / 7d / 30d 各自独立，任一窗口用尽即拒绝，无宽限
+	for _, kind := range []string{PlanWindow5h, PlanWindow1d, PlanWindow7d, PlanWindow30d} {
+		limit := plan.windowLimit(kind)
+		if limit <= 0 {
+			continue
+		}
+		windowStart, windowEnd := planWindowRange(sub, kind, now)
+		var used int64
+		DB.Model(&PlanUsage{}).
+			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), windowEnd).
+			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
+		if used >= limit {
+			return &PlanQuotaError{
+				Window:    kind,
+				PlanTitle: plan.Title,
+				Used:      used,
+				Limit:     limit,
+				ResetHint: time.Unix(windowEnd, 0).Format("01-02 15:04"),
+			}
+		}
+	}
+	return nil
+}
+
+// PlanQuotaError 描述哪个窗口超限。
+type PlanQuotaError struct {
+	Window    string
+	PlanTitle string
+	Used      int64
+	Limit     int64
+	ResetHint string
+}
+
+func (e *PlanQuotaError) Error() string {
+	return "套餐额度不足"
+}
+
+// PlanReportRow 套餐用量报表的一行：某个 key 在某套餐下的区间用量。
+type PlanReportRow struct {
+	TokenId   int    `json:"token_id"`
+	TokenName string `json:"token_name"`
+	PlanId    int    `json:"plan_id"`
+	PlanTitle string `json:"plan_title"`
+	Tokens    int64  `json:"tokens"`
+	Requests  int64  `json:"requests"`
+	Blocked   int64  `json:"blocked"`
+	LastAt    int64  `json:"last_at"`
+}
+
+// GetPlanUsageReport 按 key × 套餐 汇总区间内的套餐用量（已按缓存比例折算）。
+func GetPlanUsageReport(start, end int64, planId int, keyword string) ([]PlanReportRow, error) {
+	query := DB.Table("plan_usages AS u").
+		Joins("JOIN subscriptions AS s ON s.id = u.subscription_id").
+		Joins("JOIN tokens AS t ON t.id = s.token_id AND t.deleted_at IS NULL").
+		Joins("JOIN plans AS p ON p.id = s.plan_id").
+		Where("u.bucket_ts >= ? AND u.bucket_ts < ?", start, end).
+		Select("s.token_id AS token_id, t.name AS token_name, s.plan_id AS plan_id, " +
+			"p.title AS plan_title, SUM(u.tokens) AS tokens, SUM(u.requests) AS requests, " +
+			"SUM(u.blocked_count) AS blocked, MAX(u.bucket_ts) AS last_at").
+		Group("s.token_id, t.name, s.plan_id, p.title").
+		Order("tokens DESC")
+	if planId > 0 {
+		query = query.Where("s.plan_id = ?", planId)
+	}
+	if keyword != "" {
+		query = query.Where("t.name LIKE ?", "%"+keyword+"%")
+	}
+	rows := make([]PlanReportRow, 0, 32)
+	if err := query.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// GetPlanUsageDaily 报表里的按天趋势。
+type PlanUsageDaily struct {
+	Day      string `json:"day"`
+	Tokens   int64  `json:"tokens"`
+	Requests int64  `json:"requests"`
+	Blocked  int64  `json:"blocked"`
+}
+
+func GetPlanUsageDaily(start, end int64, planId int) ([]PlanUsageDaily, error) {
+	query := DB.Table("plan_usages AS u").
+		Joins("JOIN subscriptions AS s ON s.id = u.subscription_id").
+		Joins("JOIN tokens AS t ON t.id = s.token_id AND t.deleted_at IS NULL").
+		Where("u.bucket_ts >= ? AND u.bucket_ts < ?", start, end).
+		Select("strftime('%Y-%m-%d', u.bucket_ts, 'unixepoch', 'localtime') AS day, " +
+			"SUM(u.tokens) AS tokens, SUM(u.requests) AS requests, SUM(u.blocked_count) AS blocked").
+		Group("day").
+		Order("day")
+	if planId > 0 {
+		query = query.Where("s.plan_id = ?", planId)
+	}
+	rows := make([]PlanUsageDaily, 0, 32)
+	if err := query.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// ActiveSubscriptionRow 当前生效订阅 + 各窗口用量，用于管理端额度总览表。
+type ActiveSubscriptionRow struct {
+	SubscriptionId int                `json:"subscription_id"`
+	TokenId        int                `json:"token_id"`
+	TokenName      string             `json:"token_name"`
+	PlanId         int                `json:"plan_id"`
+	PlanTitle      string             `json:"plan_title"`
+	StartAt        int64              `json:"start_at"`
+	EndAt          int64              `json:"end_at"`
+	Blocked        bool               `json:"blocked"`
+	Windows        []PlanWindowStatus `json:"windows"`
+}
+
+// ListActiveSubscriptionsWithUsage 列出所有生效中的订阅及四窗口用量。
+func ListActiveSubscriptionsWithUsage() ([]ActiveSubscriptionRow, error) {
+	now := common.GetTimestamp()
+	var subs []Subscription
+	if err := DB.Where("status = ? and (end_at = 0 or end_at > ?)", SubscriptionActive, now).
+		Order("id desc").Find(&subs).Error; err != nil {
+		return nil, err
+	}
+	rows := make([]ActiveSubscriptionRow, 0, len(subs))
+	for _, sub := range subs {
+		var token Token
+		name := ""
+		if err := DB.Select("id, name").First(&token, sub.TokenId).Error; err != nil {
+			// 密钥已删除（软删）的订阅不再出现在订阅明细中
+			continue
+		}
+		name = token.Name
+		plan, err := GetPlanById(sub.PlanId)
+		if err != nil || plan == nil {
+			continue
+		}
+		windows := PlanUsageSummary(&sub, plan)
+		blocked := false
+		for _, window := range windows {
+			if window.Grace {
+				continue
+			}
+			if window.Limit > 0 && window.Used >= window.Limit {
+				blocked = true
+			}
+		}
+		rows = append(rows, ActiveSubscriptionRow{
+			SubscriptionId: sub.Id,
+			TokenId:        sub.TokenId,
+			TokenName:      name,
+			PlanId:         plan.Id,
+			PlanTitle:      plan.Title,
+			StartAt:        sub.StartAt,
+			EndAt:          sub.EndAt,
+			Blocked:        blocked,
+			Windows:        windows,
+		})
+	}
+	return rows, nil
+}
+
+// SubscriptionDetailRow 管理端订阅明细：订阅 + 密钥名 + 套餐名 + 四窗口用量。
+type SubscriptionDetailRow struct {
+	Id        int                `json:"id"`
+	TokenId   int                `json:"token_id"`
+	TokenName string             `json:"token_name"`
+	PlanId    int                `json:"plan_id"`
+	PlanTitle string             `json:"plan_title"`
+	Status    int                `json:"status"`
+	StartAt   int64              `json:"start_at"`
+	EndAt     int64              `json:"end_at"`
+	Note      string             `json:"note"`
+	Blocked   bool               `json:"blocked"`
+	Windows   []PlanWindowStatus `json:"windows"`
+}
+
+// ListSubscriptionDetails 订阅明细列表；status 为空表示全部。
+func ListSubscriptionDetails(status *int) ([]SubscriptionDetailRow, error) {
+	q := DB.Model(&Subscription{})
+	if status != nil {
+		if *status == 2 {
+			// 2 = 已过期：仍在生效标记但时间已过
+			q = q.Where("status = ? and end_at > 0 and end_at <= ?", SubscriptionActive, common.GetTimestamp())
+		} else {
+			q = q.Where("status = ?", *status)
+		}
+	}
+	var subs []Subscription
+	if err := q.Order("id desc").Limit(500).Find(&subs).Error; err != nil {
+		return nil, err
+	}
+
+	now := common.GetTimestamp()
+	rows := make([]SubscriptionDetailRow, 0, len(subs))
+	for _, sub := range subs {
+		var token Token
+		name := ""
+		if err := DB.Select("id, name").First(&token, sub.TokenId).Error; err != nil {
+			continue
+		}
+		name = token.Name
+		plan, err := GetPlanById(sub.PlanId)
+		if err != nil || plan == nil {
+			continue
+		}
+		windows := PlanUsageSummary(&sub, plan)
+		blocked := false
+		for _, window := range windows {
+			if window.Grace {
+				continue
+			}
+			if window.Limit > 0 && window.Used >= window.Limit {
+				blocked = true
+			}
+		}
+		rows = append(rows, SubscriptionDetailRow{
+			Id:        sub.Id,
+			TokenId:   sub.TokenId,
+			TokenName: name,
+			PlanId:    plan.Id,
+			PlanTitle: plan.Title,
+			Status:    sub.Status,
+			StartAt:   sub.StartAt,
+			EndAt:     sub.EndAt,
+			Note:      sub.Note,
+			Blocked:   blocked && sub.Status == SubscriptionActive && (sub.EndAt == 0 || sub.EndAt > now),
+			Windows:   windows,
+		})
+	}
+	return rows, nil
+}
+
+// PlanUsageDailyKey 按天 × 密钥的趋势（用于堆叠图）。
+type PlanUsageDailyKey struct {
+	Day       string `json:"day"`
+	TokenId   int    `json:"token_id"`
+	TokenName string `json:"token_name"`
+	Tokens    int64  `json:"tokens"`
+	Requests  int64  `json:"requests"`
+}
+
+func GetPlanUsageDailyByKey(start, end int64, planId int) ([]PlanUsageDailyKey, error) {
+	query := DB.Table("plan_usages AS u").
+		Joins("JOIN subscriptions AS s ON s.id = u.subscription_id").
+		Joins("JOIN tokens AS t ON t.id = s.token_id AND t.deleted_at IS NULL").
+		Where("u.bucket_ts >= ? AND u.bucket_ts < ?", start, end).
+		Select("strftime('%Y-%m-%d', u.bucket_ts, 'unixepoch', 'localtime') AS day, s.token_id AS token_id, " +
+			"t.name AS token_name, SUM(u.tokens) AS tokens, SUM(u.requests) AS requests").
+		Group("day, s.token_id, t.name").
+		Order("day")
+	if planId > 0 {
+		query = query.Where("s.plan_id = ?", planId)
+	}
+	rows := make([]PlanUsageDailyKey, 0, 64)
+	if err := query.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// ResetSubscriptionUsage 清空某个订阅的全部用量（重置流量，不改变订阅有效期）。
+func ResetSubscriptionUsage(subscriptionId int) error {
+	if subscriptionId <= 0 {
+		return errors.New("invalid subscription id")
+	}
+	return DB.Where("subscription_id = ?", subscriptionId).Delete(&PlanUsage{}).Error
+}
+
+// SubscriptionExists 判断订阅是否存在（重置流量前的校验）。
+func SubscriptionExists(id int) (bool, error) {
+	var count int64
+	if err := DB.Model(&Subscription{}).Where("id = ?", id).Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// PlanBlockLog 超限拒绝明细，便于排查「到底是谁被拦」。
+type PlanBlockLog struct {
+	Id           int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	TokenId      int    `json:"token_id" gorm:"index"`
+	TokenName    string `json:"token_name" gorm:"size:64;default:''"`
+	PlanTitle    string `json:"plan_title" gorm:"size:64;default:''"`
+	Window       string `json:"window" gorm:"size:8;default:''"`
+	Used         int64  `json:"used" gorm:"default:0"`
+	LimitVal     int64  `json:"limit" gorm:"default:0"`
+	ModelName    string `json:"model_name" gorm:"size:128;default:''"`
+	ModelRouteId int    `json:"model_route_id" gorm:"default:0"`
+	CreatedAt    int64  `json:"created_at" gorm:"index"`
+}
+
+// RecordPlanBlockLog 落一条拒绝记录（最多保留最近 2000 条）。
+func RecordPlanBlockLog(tokenId int, tokenName, planTitle, window, modelName string, used, limit int64) {
+	routeId := 0
+	if route, err := GetModelRouteByName(ResolveModelAlias(modelName)); err == nil && route != nil {
+		routeId = route.Id
+	}
+	log := PlanBlockLog{
+		TokenId:      tokenId,
+		TokenName:    tokenName,
+		PlanTitle:    planTitle,
+		Window:       window,
+		Used:         used,
+		LimitVal:     limit,
+		ModelName:    modelName,
+		ModelRouteId: routeId,
+		CreatedAt:    common.GetTimestamp(),
+	}
+	if err := DB.Create(&log).Error; err != nil {
+		common.SysError("failed to record plan block log: " + err.Error())
+		return
+	}
+	var count int64
+	if err := DB.Model(&PlanBlockLog{}).Count(&count).Error; err == nil && count > 2000 {
+		DB.Where("id <= ?", log.Id-2000).Delete(&PlanBlockLog{})
+	}
+}
+
+// ListPlanBlockLogs 最近的拒绝记录。
+func ListPlanBlockLogs(limit int) ([]PlanBlockLog, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	rows := make([]PlanBlockLog, 0, limit)
+	err := DB.Order("id desc").Limit(limit).Find(&rows).Error
+	return rows, err
+}

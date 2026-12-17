@@ -1,0 +1,278 @@
+package router
+
+import (
+	"net/http"
+
+	"github.com/QuantumNous/new-api/controller"
+	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/service/authz"
+
+	"github.com/gin-contrib/gzip"
+	"github.com/gin-gonic/gin"
+)
+
+func SetApiRouter(router *gin.Engine) {
+	apiRouter := router.Group("/api")
+	apiRouter.Use(middleware.RouteTag("api"))
+	apiRouter.Use(gzip.Gzip(gzip.DefaultCompression))
+	apiRouter.Use(middleware.AccessTokenAudit())
+	apiRouter.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
+	apiRouter.Use(middleware.GlobalAPIRateLimit())
+	anonymousRequestBodyLimit := middleware.AnonymousRequestBodyLimit()
+	{
+		apiRouter.GET("/setup", controller.GetSetup)
+		apiRouter.POST("/setup", anonymousRequestBodyLimit, controller.PostSetup)
+		apiRouter.GET("/status", controller.GetStatus)
+		apiRouter.GET("/models", middleware.UserAuth(), controller.DashboardListModels)
+		apiRouter.GET("/status/test", middleware.AdminAuth(), controller.TestStatus)
+		apiRouter.GET("/notice", controller.GetNotice)
+		apiRouter.GET("/user-agreement", controller.GetUserAgreement)
+		apiRouter.GET("/privacy-policy", controller.GetPrivacyPolicy)
+		apiRouter.GET("/about", controller.GetAbout)
+		apiRouter.GET("/home_page_content", controller.GetHomePageContent)
+		apiRouter.GET("/pricing", middleware.DisableCache(), middleware.HeaderNavModuleAuth("pricing"), controller.GetPricing)
+		perfMetricsRoute := apiRouter.Group("/perf-metrics")
+		perfMetricsRoute.Use(middleware.DisableCache(), middleware.HeaderNavModulePublicOrUserAuth("pricing"))
+		{
+			perfMetricsRoute.GET("/summary", controller.GetPerfMetricsSummary)
+			perfMetricsRoute.GET("", controller.GetPerfMetrics)
+		}
+		apiRouter.GET("/ratio_config", middleware.CriticalRateLimit(), controller.GetRatioConfig)
+		apiRouter.GET("/task_plugin_options", middleware.UserAuth(), controller.GetTaskPluginOptions)
+
+		userRoute := apiRouter.Group("/user")
+		{
+			userRoute.POST("/auth/refresh", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.RefreshAuth)
+			userRoute.POST("/auth/logout", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.AuthLogout)
+			userRoute.GET("/login/encryption-key", middleware.DisableCache(), controller.GetPasswordEncryptionKey)
+			userRoute.POST("/login", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, middleware.TurnstileCheck(), controller.Login)
+			userRoute.POST("/login/2fa", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.Verify2FALogin)
+			userRoute.POST("/login/verify", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.VerifyLogin)
+			userRoute.GET("/groups", controller.GetUserGroups)
+
+			selfRoute := userRoute.Group("/")
+			selfRoute.Use(middleware.DisableCache(), middleware.UserAuth())
+			{
+				selfRoute.GET("/sessions", middleware.DisableCache(), controller.GetLoginSessions)
+				selfRoute.DELETE("/sessions/:sid", middleware.DisableCache(), controller.DeleteLoginSession)
+				selfRoute.POST("/sessions/revoke-others", middleware.DisableCache(), controller.RevokeOtherLoginSessions)
+				selfRoute.GET("/self/groups", controller.GetUserGroups)
+				selfRoute.GET("/self", controller.GetSelf)
+				selfRoute.GET("/models", controller.GetUserModels)
+				selfRoute.PUT("/self", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.UpdateSelf)
+				selfRoute.DELETE("/self", middleware.DisableCache(), controller.DeleteSelf)
+				selfRoute.PUT("/setting", controller.UpdateUserSetting)
+
+				// 2FA routes (管理员自用保留)
+				selfRoute.GET("/2fa/status", controller.Get2FAStatus)
+				selfRoute.POST("/2fa/setup", middleware.UserCriticalRateLimit("security-verification"), middleware.DisableCache(), controller.Setup2FA)
+				selfRoute.POST("/2fa/enable", middleware.UserCriticalRateLimit("security-verification"), middleware.DisableCache(), controller.Enable2FA)
+				selfRoute.POST("/2fa/disable", middleware.DisableCache(), controller.Disable2FA)
+				selfRoute.POST("/2fa/backup_codes", middleware.DisableCache(), controller.RegenerateBackupCodes)
+			}
+		}
+
+		optionRoute := apiRouter.Group("/option")
+		optionRoute.Use(middleware.RootAuth())
+		{
+			optionRoute.GET("/", controller.GetOptions)
+			optionRoute.GET("/request_policy", controller.GetRequestPolicy)
+			optionRoute.PATCH("/request_policy", controller.UpdateRequestPolicy)
+			optionRoute.PUT("/", controller.UpdateOption)
+			optionRoute.GET("/model_pricing", controller.GetModelPricingConfig)
+			optionRoute.PATCH("/model_pricing", controller.UpdateModelPricingConfig)
+			optionRoute.POST("/model_pricing/convert", controller.PreviewModelPricingConversion)
+			optionRoute.POST("/model_pricing/preview", controller.PreviewModelPricing)
+			optionRoute.GET("/channel_affinity_cache", controller.GetChannelAffinityCacheStats)
+			optionRoute.DELETE("/channel_affinity_cache", controller.ClearChannelAffinityCache)
+			optionRoute.POST("/rest_model_ratio", controller.ResetModelRatio)
+		}
+
+		performanceRoute := apiRouter.Group("/performance")
+		performanceRoute.Use(middleware.RootAuth())
+		{
+			performanceRoute.GET("/stats", controller.GetPerformanceStats)
+			performanceRoute.DELETE("/disk_cache", controller.ClearDiskCache)
+			performanceRoute.POST("/reset_stats", controller.ResetPerformanceStats)
+			performanceRoute.POST("/gc", controller.ForceGC)
+			performanceRoute.GET("/logs", controller.GetLogFiles)
+			performanceRoute.DELETE("/logs", controller.CleanupLogFiles)
+		}
+		ratioSyncRoute := apiRouter.Group("/ratio_sync")
+		ratioSyncRoute.Use(middleware.RootAuth())
+		{
+			ratioSyncRoute.GET("/channels", controller.GetSyncableChannels)
+			ratioSyncRoute.POST("/fetch", controller.FetchUpstreamRatios)
+		}
+		registerChannelRoutes(apiRouter)
+		registerAuthzRoutes(apiRouter)
+		tokenRoute := apiRouter.Group("/token")
+		tokenRoute.Use(middleware.UserAuth())
+		tokenRoute.Use(middleware.TokenOperationAudit())
+		{
+			tokenRoute.GET("/", controller.GetAllTokens)
+			tokenRoute.GET("/search", middleware.SearchRateLimit(), controller.SearchTokens)
+			tokenRoute.GET("/auto-groups", controller.GetTokenAutoGroups)
+			tokenRoute.GET("/:id", controller.GetToken)
+			tokenRoute.POST("/:id/key", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTokenKey)
+			tokenRoute.POST("/", controller.AddToken)
+			tokenRoute.PUT("/", controller.UpdateToken)
+			tokenRoute.DELETE("/:id", controller.DeleteToken)
+			tokenRoute.POST("/batch", controller.DeleteTokenBatch)
+			tokenRoute.POST("/batch/keys", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTokenKeysBatch)
+		}
+
+		usageRoute := apiRouter.Group("/usage")
+		usageRoute.Use(middleware.CORS(), middleware.CriticalRateLimit())
+		{
+			tokenUsageRoute := usageRoute.Group("/token")
+			tokenUsageRoute.Use(middleware.TokenAuthReadOnly())
+			{
+				tokenUsageRoute.GET("/", controller.GetTokenUsage)
+			}
+		}
+
+		handlePermissionRoute(apiRouter.Group("", middleware.DisableCache(), middleware.AdminAuth()), http.MethodGet, "/audit", authz.AuditRead, controller.GetAuditLogs)
+		apiRouter.GET("/audit/self", middleware.DisableCache(), middleware.UserAuth(), controller.GetAuditLogs)
+		logRoute := apiRouter.Group("/log")
+		logRoute.GET("/", middleware.AdminAuth(), controller.GetAllLogs)
+		logRoute.GET("/stat", middleware.AdminAuth(), controller.GetLogsStat)
+		logRoute.GET("/self/stat", middleware.UserAuth(), controller.GetLogsSelfStat)
+		logRoute.GET("/channel_affinity_usage_cache", middleware.AdminAuth(), controller.GetChannelAffinityUsageCacheStats)
+		logRoute.GET("/detail/storage", middleware.AdminAuth(), controller.GetRequestDetailStorage)
+		// 模型测试：在网关里试一个上游的生图 / 生视频接口（管理员）
+		modelTestRoute := apiRouter.Group("/model-test")
+		modelTestRoute.POST("/image", middleware.AdminAuth(), controller.ModelTestImage)
+		modelTestRoute.POST("/video/submit", middleware.AdminAuth(), controller.ModelTestVideoSubmit)
+		modelTestRoute.GET("/video/status", middleware.AdminAuth(), controller.ModelTestVideoStatus)
+		videoTaskRoute := apiRouter.Group("/model-test/video/tasks")
+		videoTaskRoute.Use(middleware.UserAuth())
+		videoTaskRoute.GET("/", controller.PlaygroundVideoTasks)
+		videoTaskRoute.DELETE("/:id", controller.PlaygroundVideoTaskDelete)
+		imageTaskRoute := apiRouter.Group("/model-test/image/tasks")
+		imageTaskRoute.Use(middleware.UserAuth())
+		imageTaskRoute.GET("/", controller.ListImageTestTasks)
+		imageTaskRoute.DELETE("/:id", controller.DeleteImageTestTask)
+		imageTaskRoute.GET("/:id/files/:index", controller.ServeImageTestFile)
+		logRoute.DELETE("/detail/storage", middleware.AdminAuth(), controller.PurgeRequestDetailStorage)
+		logRoute.POST("/detail/retention", middleware.AdminAuth(), controller.ApplyRequestDetailRetention)
+		logRoute.GET("/search", middleware.AdminAuth(), controller.SearchAllLogs)
+		logRoute.GET("/self", middleware.UserAuth(), controller.GetUserLogs)
+		logRoute.GET("/export", middleware.AdminAuth(), controller.ExportAllLogs)
+		logRoute.GET("/self/export", middleware.UserAuth(), controller.ExportUserLogs)
+		logRoute.GET("/self/search", middleware.UserAuth(), middleware.SearchRateLimit(), controller.SearchUserLogs)
+
+		// 请求内容查看：管理员看全部，key 持有者看自己 key 的请求。
+		requestRoute := logRoute.Group("/request")
+		requestRoute.GET("/", middleware.UserAuth(), controller.GetLogRequests)
+		requestRoute.GET("/:id", middleware.UserAuth(), controller.GetLogRequestDetail)
+
+		// 按 key 维度的监控：概览看板、逐 key 聚合与 SSE 实时流。
+		keyMetricRoute := apiRouter.Group("/key-metrics", middleware.UserAuth())
+		keyMetricRoute.GET("/overview", middleware.AdminAuth(), controller.GetKeyMetricsOverview)
+		keyMetricRoute.GET("/stream", middleware.DisableCache(), controller.StreamKeyMetrics)
+		keyMetricRoute.GET("/", controller.GetKeyMetrics)
+		usageOverviewRoute := apiRouter.Group("/usage-overview", middleware.UserAuth())
+		usageOverviewRoute.GET("/", middleware.AdminAuth(), controller.GetUsageOverview)
+
+		dataRoute := apiRouter.Group("/data")
+		dataRoute.GET("/perf-metrics/summary", middleware.DisableCache(), middleware.AdminAuth(), controller.GetDashboardPerfMetricsSummary)
+		dataRoute.GET("/latency-trend", middleware.AdminAuth(), controller.GetLatencyTrend)
+		dataRoute.GET("/token-composition", middleware.AdminAuth(), controller.GetTokenComposition)
+		dataRoute.GET("/", middleware.AdminAuth(), controller.GetAllQuotaDates)
+		dataRoute.GET("/users", middleware.AdminAuth(), controller.GetQuotaDatesByToken)
+		// Per-key grouping under its own name, so the console can ask for the
+		// key ranking without relying on the legacy /users path.
+		dataRoute.GET("/keys", middleware.AdminAuth(), controller.GetQuotaDatesByToken)
+		dataRoute.GET("/user-model", middleware.AdminAuth(), controller.GetUserModelUsage)
+		dataRoute.GET("/context-distribution", middleware.AdminAuth(), controller.GetContextDistribution)
+		dataRoute.POST("/quota-backfill", middleware.AdminAuth(), controller.BackfillQuotaData)
+		dataRoute.GET("/self", middleware.UserAuth(), controller.GetUserQuotaDates)
+		dataRoute.GET("/flow", middleware.AdminAuth(), controller.GetAllFlowQuotaDates)
+		dataRoute.GET("/flow/self", middleware.UserAuth(), controller.GetUserFlowQuotaDates)
+
+		// 套餐（订阅额度）：绑定在密钥上，密钥即用户
+		planRoute := apiRouter.Group("/plan", middleware.UserAuth())
+		planRoute.GET("/token-status", controller.GetTokenPlanStatus)
+		planRoute.GET("/plans", middleware.AdminAuth(), controller.ListPlans)
+		planRoute.POST("/plans", middleware.AdminAuth(), controller.SavePlan)
+		planRoute.DELETE("/plans/:id", middleware.AdminAuth(), controller.DeletePlan)
+		planRoute.POST("/assign", middleware.AdminAuth(), controller.AssignPlan)
+		planRoute.POST("/revoke", middleware.AdminAuth(), controller.RevokePlanSubscription)
+		planRoute.POST("/reset", middleware.AdminAuth(), controller.ResetPlanSubscription)
+		planRoute.GET("/report", middleware.AdminAuth(), controller.GetPlanUsageReport)
+
+		// 模型路由：对外模型名 → 多后端 + 策略
+		modelRoute := apiRouter.Group("/model-route", middleware.AdminAuth())
+		modelRoute.GET("/list", controller.ListModelRoutes)
+		modelRoute.POST("/save", controller.SaveModelRoute)
+		modelRoute.DELETE("/:id", controller.DeleteModelRoute)
+		modelRoute.POST("/:id/toggle", controller.ToggleModelRoute)
+		modelRoute.GET("/logs", controller.ListModelRouteLogs)
+		modelRoute.GET("/aliases", controller.ListModelAliases)
+		modelRoute.POST("/aliases/save", controller.SaveModelAlias)
+		modelRoute.DELETE("/aliases/:id", controller.DeleteModelAlias)
+		planRoute.GET("/quota-overview", middleware.AdminAuth(), controller.GetPlanQuotaOverview)
+		planRoute.GET("/subscriptions/detail", middleware.AdminAuth(), controller.GetSubscriptionDetails)
+		planRoute.GET("/blocked-logs", middleware.AdminAuth(), controller.GetPlanBlockLogs)
+
+		// System tasks back the log-cleanup control and the task history panel
+		// in the system settings and system info pages.
+		systemTaskRoute := apiRouter.Group("/system-task", middleware.DisableCache(), middleware.AdminAuth())
+		{
+			systemTaskRoute.GET("/current", controller.GetCurrentSystemTask)
+			systemTaskRoute.GET("/list", controller.ListSystemTasks)
+			systemTaskRoute.POST("/log-cleanup", controller.CreateLogCleanupSystemTask)
+			systemTaskRoute.DELETE("/history", controller.DeleteSystemTaskHistory)
+			systemTaskRoute.GET("/:id", controller.GetSystemTask)
+		}
+
+		// Vendors label the model catalogue; the pricing editor reads them on
+		// every visit, so the routes must exist even though the model square
+		// ordering was removed.
+		vendorRoute := apiRouter.Group("/vendors", middleware.DisableCache(), middleware.AdminAuth())
+		{
+			vendorRoute.GET("/", controller.GetAllVendors)
+			vendorRoute.GET("/search", controller.SearchVendors)
+			vendorRoute.GET("/:id", controller.GetVendorMeta)
+			vendorRoute.POST("/", controller.CreateVendorMeta)
+			vendorRoute.PUT("/", controller.UpdateVendorMeta)
+			vendorRoute.DELETE("/:id", controller.DeleteVendorMeta)
+			vendorRoute.POST("/operations/preview", controller.PreviewVendorOperation)
+			vendorRoute.POST("/operations", controller.ApplyVendorOperation)
+		}
+
+		// Node sync status and instance management back the console's sync
+		// indicator and the system instance panel.
+		systemInfoRoute := apiRouter.Group("/system-info", middleware.DisableCache(), middleware.AdminAuth())
+		systemInfoRoute.GET("/sync", controller.GetNodeSync)
+		systemInfoRoute.GET("/instances", controller.ListSystemInstances)
+		systemInfoRoute.DELETE("/instances/stale", controller.DeleteStaleSystemInstances)
+		systemInfoRoute.DELETE("/instances/:id", controller.DeleteStaleSystemInstance)
+
+		logRoute.Use(middleware.CORS(), middleware.CriticalRateLimit())
+		{
+			logRoute.GET("/token", middleware.TokenAuthReadOnly(), controller.GetLogByKey)
+		}
+		groupRoute := apiRouter.Group("/group")
+		groupRoute.Use(middleware.AdminAuth())
+		{
+			groupRoute.GET("/", controller.GetGroups)
+		}
+
+		modelsRoute := apiRouter.Group("/models")
+		modelsRoute.Use(middleware.AdminAuth())
+		{
+			modelsRoute.GET("/sync_upstream/preview", controller.SyncUpstreamPreview)
+			modelsRoute.POST("/sync_upstream", controller.SyncUpstreamModels)
+			modelsRoute.POST("/delete", controller.BatchDeleteModelMeta)
+			modelsRoute.GET("/missing", controller.GetMissingModels)
+			modelsRoute.GET("/", controller.GetAllModelsMeta)
+			modelsRoute.GET("/search", controller.SearchModelsMeta)
+			modelsRoute.GET("/:id", controller.GetModelMeta)
+			modelsRoute.POST("/", controller.CreateModelMeta)
+			modelsRoute.PUT("/", controller.UpdateModelMeta)
+			modelsRoute.DELETE("/:id", controller.DeleteModelMeta)
+		}
+	}
+}
