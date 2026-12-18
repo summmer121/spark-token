@@ -54,6 +54,7 @@ export function ModelPerformanceTrend({
       .slice(0, 6)
       .map(([name]) => name)
     const allowed = new Set(topModels)
+    const inSeconds = metric === 'latency' || metric === 'ttft'
     const valueOf = (row: TrendPoint) =>
       metric === 'latency'
         ? row.avg_latency_ms
@@ -63,21 +64,25 @@ export function ModelPerformanceTrend({
     const points: ComboSeriesLine[] = []
     for (const row of rows) {
       if (!allowed.has(row.model_name) || row.request_count <= 0) continue
+      const value = valueOf(row) / (inSeconds ? 1000 : 1)
       points.push({
         x: formatChartTime(Number(row.bucket_ts), 'hour'),
         series: row.model_name,
-        value: Number(valueOf(row).toFixed(2)),
+        value: Number(value.toFixed(3)),
       })
     }
     return points
   }, [data, metric])
 
+  const inSeconds = metric === 'latency' || metric === 'ttft'
   const metricLabel =
     metric === 'latency'
-      ? t('Average latency') + ' (ms)'
+      ? t('Average latency') + ' (s)'
       : metric === 'ttft'
-        ? t('TTFT') + ' (ms)'
+        ? t('TTFT') + ' (s)'
         : t('Throughput') + ' (t/s)'
+  const formatValue = (value: number) =>
+    inSeconds ? `${value.toFixed(2)} s` : `${value.toFixed(1)} t/s`
 
   return (
     <ComboUsageChart
@@ -89,6 +94,7 @@ export function ModelPerformanceTrend({
       barLabel={metricLabel}
       loading={isLoading}
       height={260}
+      valueFormatter={formatValue}
       actions={
         <div className='border-border flex overflow-hidden rounded-md border text-[11px]'>
           {(

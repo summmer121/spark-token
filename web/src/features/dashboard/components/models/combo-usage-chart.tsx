@@ -41,6 +41,8 @@ interface ComboUsageChartProps {
   actions?: ReactNode
   /** 单系列柱状图按横轴条目循环上色（用户消耗分布等）。 */
   colorByX?: boolean
+  /** Optional formatter for hover values (axis falls back to compact numbers). */
+  valueFormatter?: (value: number) => string
 }
 
 const PALETTE = [
@@ -100,10 +102,13 @@ export function ComboUsageChart({
   compact = true,
   actions,
   colorByX = false,
+  valueFormatter,
 }: ComboUsageChartProps) {
   const { t } = useTranslation()
   const wrapRef = useRef<HTMLDivElement | null>(null)
+  const tooltipRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(720)
+  const [tooltipSize, setTooltipSize] = useState({ width: 220, height: 120 })
   const [measuredHeight, setMeasuredHeight] = useState(height)
   const [hidden, setHidden] = useState<Set<string>>(() => new Set())
 
@@ -267,10 +272,29 @@ export function ComboUsageChart({
           .sort((a, b) => b.value - a.value)
       : []
 
+  useEffect(() => {
+    if (hover === null || !pointer || !tooltipRef.current) return
+    const rect = tooltipRef.current.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    setTooltipSize((prev) =>
+      Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1
+        ? prev
+        : { width: rect.width, height: rect.height }
+    )
+  }, [hover, pointer, hoverRows.length, xs, valueFormatter])
+
   const tooltipLeft = pointer
-    ? Math.min(Math.max(8, pointer.x + 14), Math.max(8, width - 220))
+    ? Math.min(
+        Math.max(8, pointer.x + 14),
+        Math.max(8, width - tooltipSize.width - 8)
+      )
     : 0
-  const tooltipTop = pointer ? Math.max(8, Math.min(pointer.y - 10, chartHeight - 8)) : 0
+  const tooltipTop = pointer
+    ? Math.min(
+        Math.max(8, pointer.y - 10),
+        Math.max(8, chartHeight - tooltipSize.height - 8)
+      )
+    : 0
 
   return (
     <div className='flex h-full min-h-0 flex-col rounded-lg border p-4'>
@@ -562,29 +586,36 @@ export function ComboUsageChart({
 
             {hover !== null && pointer && (
               <div
-                className='bg-card pointer-events-none absolute z-10 min-w-40 rounded-md border p-2 text-[11px] shadow-md'
+                ref={tooltipRef}
+                className='bg-card pointer-events-none absolute z-20 w-max max-w-[520px] rounded-md border p-2 text-[11px] shadow-md'
                 style={{ left: tooltipLeft, top: tooltipTop }}
               >
-                <div className='mb-1 font-medium'>{xs[hover]}</div>
+                <div className='mb-1 font-medium whitespace-nowrap'>{xs[hover]}</div>
                 {hoverRows.map((row) => (
-                  <div key={row.name} className='flex items-center gap-1.5'>
+                  <div key={row.name} className='flex items-baseline gap-2'>
                     <span
-                      className='inline-block size-2 rounded-sm'
+                      className='inline-block size-2 shrink-0 rounded-sm'
                       style={{ background: row.color }}
                     />
-                    <span className='text-muted-foreground max-w-32 truncate'>
+                    <span className='text-muted-foreground whitespace-nowrap'>
                       {row.name}
                     </span>
-                    <span className='ml-auto tabular-nums'>
-                      {compact ? compactNumber(row.value) : row.value.toLocaleString()}
+                    <span className='ml-auto pl-4 whitespace-nowrap tabular-nums'>
+                      {valueFormatter
+                        ? valueFormatter(row.value)
+                        : compact
+                          ? compactNumber(row.value)
+                          : row.value.toLocaleString()}
                     </span>
                   </div>
                 ))}
                 {!multiLine && lineLabel && (
-                  <div className='mt-1 flex items-center gap-1.5 border-t pt-1'>
-                    <span className='bg-foreground/70 inline-block h-0.5 w-2 rounded' />
-                    <span className='text-muted-foreground'>{lineLabel}</span>
-                    <span className='ml-auto tabular-nums'>
+                  <div className='mt-1 flex items-baseline gap-2 border-t pt-1'>
+                    <span className='bg-foreground/70 inline-block h-0.5 w-2 shrink-0 rounded' />
+                    <span className='text-muted-foreground whitespace-nowrap'>
+                      {lineLabel}
+                    </span>
+                    <span className='ml-auto pl-4 whitespace-nowrap tabular-nums'>
                       {calls[hover].toLocaleString()}
                     </span>
                   </div>
