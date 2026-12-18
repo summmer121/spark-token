@@ -916,33 +916,6 @@ func SumUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp in
 	return stat, nil
 }
 
-func SumUsedToken(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string) (token int) {
-	tx := LOG_DB.Table("logs").Where("token_id > 0").Select("COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0)")
-	if username != "" {
-		var err error
-		if tx, err = applyKeyNameFilter(tx, username); err != nil {
-			tx = tx.Where("token_name = ?", username)
-		}
-	}
-	if tokenName != "" {
-		var err error
-		if tx, err = applyKeyNameFilter(tx, tokenName); err != nil {
-			tx = tx.Where("token_name = ?", tokenName)
-		}
-	}
-	if startTimestamp != 0 {
-		tx = tx.Where("created_at >= ?", startTimestamp)
-	}
-	if endTimestamp != 0 {
-		tx = tx.Where("created_at <= ?", endTimestamp)
-	}
-	if modelName != "" {
-		tx = tx.Where("model_name = ?", modelName)
-	}
-	tx.Where("type = ?", LogTypeConsume).Scan(&token)
-	return token
-}
-
 // attachRequestDetailIds fills each log's RequestDetailId from the request
 // summary captured for the same request id. One query per page keeps the log
 // list cheap; a log whose detail was pruned or never captured keeps 0.

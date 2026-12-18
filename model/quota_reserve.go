@@ -4,7 +4,3 @@ package model
 func TryReserveUserQuota(id int, quota int) (bool, error) {
 	return true, nil
 }
-
-func TryReserveTokenQuota(id int, key string, quota int, unlimited bool) (bool, error) {
-	return true, nil
-}
