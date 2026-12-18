@@ -58,7 +58,7 @@ const PALETTE = [
   '#D37295',
 ]
 
-const PAD = { top: 16, right: 24, bottom: 52, left: 56 }
+const PAD = { top: 22, right: 48, bottom: 52, left: 56 }
 
 function compactNumber(value: number): string {
   const abs = Math.abs(value)
@@ -104,7 +104,12 @@ export function ComboUsageChart({
   const { t } = useTranslation()
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(720)
+  const [measuredHeight, setMeasuredHeight] = useState(height)
   const [hidden, setHidden] = useState<Set<string>>(() => new Set())
+
+  useEffect(() => {
+    setMeasuredHeight(height)
+  }, [height])
   const [hover, setHover] = useState<number | null>(null)
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null)
 
@@ -118,8 +123,9 @@ export function ComboUsageChart({
     observerRef.current = null
     if (!node) return
     const measure = () => {
-      const next = node.getBoundingClientRect().width
-      if (next > 0) setWidth(next)
+      const rect = node.getBoundingClientRect()
+      if (rect.width > 0) setWidth(rect.width)
+      if (rect.height > 0) setMeasuredHeight(rect.height)
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -194,8 +200,9 @@ export function ComboUsageChart({
   }, [bars, line, lines, hidden, multiLine])
 
   const { seriesNames, xs, byX, totals, calls, barMax, lineMax } = model
+  const chartHeight = Math.max(160, measuredHeight)
   const innerWidth = Math.max(120, width - PAD.left - PAD.right)
-  const innerHeight = Math.max(80, height - PAD.top - PAD.bottom)
+  const innerHeight = Math.max(80, chartHeight - PAD.top - PAD.bottom)
   const bandWidth = xs.length > 0 ? innerWidth / xs.length : innerWidth
   const barWidth = Math.max(6, Math.min(38, bandWidth * 0.62))
   const leftX = PAD.left
@@ -263,11 +270,11 @@ export function ComboUsageChart({
   const tooltipLeft = pointer
     ? Math.min(Math.max(8, pointer.x + 14), Math.max(8, width - 220))
     : 0
-  const tooltipTop = pointer ? Math.max(8, Math.min(pointer.y - 10, height - 8)) : 0
+  const tooltipTop = pointer ? Math.max(8, Math.min(pointer.y - 10, chartHeight - 8)) : 0
 
   return (
-    <div className='rounded-lg border p-4'>
-      <div className='mb-2 flex flex-wrap items-baseline justify-between gap-2'>
+    <div className='flex h-full min-h-0 flex-col rounded-lg border p-4'>
+      <div className='mb-2 flex shrink-0 flex-wrap items-baseline justify-between gap-2'>
         <div>
           <h3 className='text-sm font-semibold'>{title}</h3>
           {subtitle && (
@@ -288,13 +295,13 @@ export function ComboUsageChart({
       </div>
 
       {loading ? (
-        <Skeleton style={{ height }} className='w-full' />
+        <Skeleton style={{ height: chartHeight }} className='w-full' />
       ) : empty ? (
-        <div ref={attachWrap} className='relative w-full'>
+        <div ref={attachWrap} className='relative min-h-0 w-full flex-1' style={{ minHeight: height }}>
           <svg
             width={Math.max(width, 240)}
-            height={height}
-            viewBox={`0 0 ${Math.max(width, 240)} ${height}`}
+            height={chartHeight}
+            viewBox={`0 0 ${Math.max(width, 240)} ${chartHeight}`}
             role='img'
             aria-label={title}
             style={{ display: 'block' }}
@@ -335,7 +342,8 @@ export function ComboUsageChart({
         <>
           <div
             ref={attachWrap}
-            className='relative w-full'
+            className='relative min-h-0 w-full flex-1'
+            style={{ minHeight: height }}
             onMouseMove={handleMove}
             onMouseLeave={() => {
               setHover(null)
@@ -344,8 +352,8 @@ export function ComboUsageChart({
           >
             <svg
               width={Math.max(width, 240)}
-              height={height}
-              viewBox={`0 0 ${Math.max(width, 240)} ${height}`}
+              height={chartHeight}
+              viewBox={`0 0 ${Math.max(width, 240)} ${chartHeight}`}
               role='img'
               aria-label={title}
               style={{ display: 'block' }}
