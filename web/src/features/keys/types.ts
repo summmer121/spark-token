@@ -44,6 +44,11 @@ export const apiKeySchema = z.object({
   model_limits_enabled: z.boolean(),
   model_limits: z.string().nullish().default(''),
   allow_ips: z.string().nullish().default(''),
+  billing_mode: z.enum(['plan', 'token_pack', 'wallet']).optional(),
+  token_pack_total: z.number().optional(),
+  token_pack_used: z.number().optional(),
+  token_pack_cache_ratio: z.number().optional(),
+  wallet_balance: z.number().optional(),
 })
 
 export type ApiKey = z.infer<typeof apiKeySchema>
@@ -90,10 +95,14 @@ export interface ApiKeyFormData {
   group: string
   auto_groups: string[]
   cross_group_retry: boolean
-  /** 创建时必传：绑定套餐 */
+  /** 创建时必传：绑定套餐（套餐模式） */
   plan_id?: number
   /** 0 = 不限时（永久） */
   plan_days?: number
+  billing_mode?: 'plan' | 'token_pack' | 'wallet'
+  token_pack_total?: number
+  token_pack_cache_ratio?: number
+  wallet_balance?: number
 }
 
 export interface TokenAutoGroupsConfig {

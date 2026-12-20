@@ -198,6 +198,7 @@ func SetApiRouter(router *gin.Engine) {
 		planRoute.POST("/plans", middleware.AdminAuth(), controller.SavePlan)
 		planRoute.DELETE("/plans/:id", middleware.AdminAuth(), controller.DeletePlan)
 		planRoute.POST("/assign", middleware.AdminAuth(), controller.AssignPlan)
+		planRoute.POST("/assign-billing", middleware.AdminAuth(), controller.AssignTokenBilling)
 		planRoute.POST("/revoke", middleware.AdminAuth(), controller.RevokePlanSubscription)
 		planRoute.POST("/reset", middleware.AdminAuth(), controller.ResetPlanSubscription)
 		planRoute.GET("/report", middleware.AdminAuth(), controller.GetPlanUsageReport)

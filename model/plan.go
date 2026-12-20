@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"time"
 
@@ -92,6 +93,13 @@ type PlanStatusSnapshot struct {
 	Windows        []PlanWindowStatus `json:"windows"`
 	// Blocked 表示已有一个窗口用尽
 	Blocked bool `json:"blocked"`
+	// 计费模式状态
+	BillingMode         string  `json:"billing_mode"`
+	TokenPackTotal      int64   `json:"token_pack_total"`
+	TokenPackUsed       int64   `json:"token_pack_used"`
+	TokenPackCacheRatio float64 `json:"token_pack_cache_ratio"`
+	WalletBalance       int64   `json:"wallet_balance"`
+	WalletBalanceUSD    float64 `json:"wallet_balance_usd"`
 }
 
 func planWindowSeconds(kind string) int64 {
@@ -287,7 +295,10 @@ func AssignSubscription(tokenId, planId int, days int, note string, createdBy in
 			common.SysLog(common.LogText("failed to invalidate token cache for subscription expiry: %s", cacheErr.Error()))
 		}
 	}
-	if err := DB.Model(&Token{}).Where("id = ?", tokenId).Update("expired_time", expiredTime).Error; err != nil {
+	if err := DB.Model(&Token{}).Where("id = ?", tokenId).Updates(map[string]any{
+		"expired_time": expiredTime,
+		"billing_mode": BillingModePlan,
+	}).Error; err != nil {
 		return nil, err
 	}
 	return sub, nil
@@ -376,7 +387,7 @@ func RecordPlanUsage(tokenId int, modelName, group string, promptTokens, complet
 	if cache > int64(promptTokens) {
 		cache = int64(promptTokens)
 	}
-	tokens := int64(promptTokens+completionTokens) - cache + int64(float64(cache)*plan.CacheRatio)
+	tokens := int64(promptTokens+completionTokens) - cache + int64(math.Round(float64(cache)*plan.CacheRatio))
 	if tokens <= 0 {
 		return
 	}
@@ -407,6 +418,10 @@ ON CONFLICT (subscription_id, bucket_ts) DO UPDATE SET blocked_count = blocked_c
 // CheckPlanQuota 判断该密钥的套餐是否还有余量。
 // 返回 nil 表示放行（无套餐也放行，走钱包余额）。
 func CheckPlanQuota(tokenId int, modelName, group string) *PlanQuotaError {
+	token, tokenErr := GetTokenById(tokenId)
+	if tokenErr != nil || NormalizeBillingMode(token.BillingMode) != BillingModePlan {
+		return nil
+	}
 	sub, plan, err := GetActiveSubscriptionByToken(tokenId)
 	if err != nil || sub == nil || plan == nil {
 		return nil

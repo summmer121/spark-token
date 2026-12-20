@@ -17,6 +17,9 @@ import (
 // 客户端可以据此提示"套餐余额不足"。
 const ErrorCodeInsufficientPlanQuota types.ErrorCode = "insufficient_plan_quota"
 
+const ErrorCodeInsufficientTokenPack types.ErrorCode = "insufficient_token_pack"
+const ErrorCodeInsufficientWallet types.ErrorCode = "insufficient_wallet_balance"
+
 func humanTokens(value int64) string {
 	switch {
 	case value >= 1_000_000_000:
@@ -48,6 +51,15 @@ func planWindowLabel(kind string) string {
 func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.NewAPIError {
 	if relayInfo == nil || relayInfo.IsPlayground || relayInfo.TokenId <= 0 {
 		return nil
+	}
+	token, tokenErr := model.GetTokenById(relayInfo.TokenId)
+	if tokenErr == nil && token != nil {
+		switch model.NormalizeBillingMode(token.BillingMode) {
+		case model.BillingModeTokenPack:
+			return enforceTokenPackQuota(c, relayInfo, token)
+		case model.BillingModeWallet:
+			return enforceWalletBalance(c, relayInfo, token)
+		}
 	}
 	usingGroup := relayInfo.UsingGroup
 	if usingGroup == "auto" {
@@ -96,4 +108,61 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.N
 	c.Header("X-Plan-Window-Used", fmt.Sprintf("%d", quotaErr.Used))
 	c.Header("X-Plan-Window-Limit", fmt.Sprintf("%d", quotaErr.Limit))
 	return apiErr
+}
+
+func enforceTokenPackQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo, token *model.Token) *types.NewAPIError {
+	if token.TokenPackTotal > 0 && token.TokenPackUsed < token.TokenPackTotal {
+		return nil
+	}
+	tokenLabel := fmt.Sprintf("#%d", token.Id)
+	if token.Name != "" {
+		tokenLabel = token.Name
+	}
+	model.RecordPlanBlockLog(token.Id, tokenLabel, "一次性Token包", "token_pack", relayInfo.OriginModelName, token.TokenPackUsed, token.TokenPackTotal)
+	message := fmt.Sprintf(
+		"一次性Token包已用完（密钥：%s）：已用 %s / %s；请联系管理员补充或切换计费模式",
+		tokenLabel,
+		humanTokens(token.TokenPackUsed),
+		humanTokens(token.TokenPackTotal),
+	)
+	apiErr := types.NewErrorWithStatusCode(
+		errors.New(message),
+		ErrorCodeInsufficientTokenPack,
+		http.StatusTooManyRequests,
+		types.ErrOptionWithSkipRetry(),
+	)
+	c.Header("X-Token-Pack-Used", fmt.Sprintf("%d", token.TokenPackUsed))
+	c.Header("X-Token-Pack-Limit", fmt.Sprintf("%d", token.TokenPackTotal))
+	return apiErr
+}
+
+func enforceWalletBalance(c *gin.Context, relayInfo *relaycommon.RelayInfo, token *model.Token) *types.NewAPIError {
+	if token.WalletBalance > 0 {
+		return nil
+	}
+	tokenLabel := fmt.Sprintf("#%d", token.Id)
+	if token.Name != "" {
+		tokenLabel = token.Name
+	}
+	model.RecordPlanBlockLog(token.Id, tokenLabel, "钱包余额", "wallet", relayInfo.OriginModelName, 0, token.WalletBalance)
+	message := fmt.Sprintf(
+		"钱包余额不足（密钥：%s）：当前余额 %s，请联系管理员充值或切换计费模式",
+		tokenLabel,
+		humanWalletBalance(token.WalletBalance),
+	)
+	apiErr := types.NewErrorWithStatusCode(
+		errors.New(message),
+		ErrorCodeInsufficientWallet,
+		http.StatusPaymentRequired,
+		types.ErrOptionWithSkipRetry(),
+	)
+	c.Header("X-Wallet-Balance", fmt.Sprintf("%d", token.WalletBalance))
+	return apiErr
+}
+
+func humanWalletBalance(balance int64) string {
+	if common.QuotaPerUnit <= 0 {
+		return fmt.Sprintf("%d", balance)
+	}
+	return fmt.Sprintf("$%.4f", float64(balance)/common.QuotaPerUnit)
 }

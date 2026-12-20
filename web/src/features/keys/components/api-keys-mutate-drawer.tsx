@@ -25,8 +25,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { DateTimePicker } from '@/components/datetime-picker'
-import { fetchPlans } from '@/features/plans/api'
-import { formatM } from '@/features/plans/format'
+import { fetchPlans, type BillingMode } from '@/features/plans/api'
+import { formatM, fromM } from '@/features/plans/format'
+import { formatQuotaWithCurrency } from '@/lib/currency'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 import {
   SideDrawerSection,
   SideDrawerSectionHeader,
@@ -103,7 +105,14 @@ export function ApiKeysMutateDrawer({
 }: ApiKeyMutateDrawerProps) {
   const { t } = useTranslation()
   const isUpdate = !!currentRow
-  // 创建时强制选择套餐
+  // 创建时选择计费模式与初始配置
+  const [billingMode, setBillingMode] = useState<BillingMode>('plan')
+  const [packMText, setPackMText] = useState('100')
+  const [packCacheRatio, setPackCacheRatio] = useState(1)
+  const [walletUsdText, setWalletUsdText] = useState('0')
+  const quotaPerUnit = useSystemConfigStore(
+    (state) => state.config.currency?.quotaPerUnit || 500000
+  )
   const [planId, setPlanId] = useState<number | ''>('')
   const [validValue, setValidValue] = useState(30)
   const [validUnit, setValidUnit] = useState<'day' | 'month' | 'year' | 'forever'>('day')
@@ -333,14 +342,27 @@ export function ApiKeysMutateDrawer({
 
   const onSubmit = async (data: ApiKeyFormValues) => {
     if (!isUpdate) {
-      if (!planId) {
-        toast.error(t('请先选择套餐'))
-        return
-      }
-      const chosen = plans.find((item) => item.id === planId)
-      if (!chosen || chosen.status !== 1) {
-        toast.error(t('套餐已停用，请选择其他套餐'))
-        return
+      if (billingMode === 'plan') {
+        if (!planId) {
+          toast.error(t('请先选择套餐'))
+          return
+        }
+        const chosen = plans.find((item) => item.id === planId)
+        if (!chosen || chosen.status !== 1) {
+          toast.error(t('套餐已停用，请选择其他套餐'))
+          return
+        }
+      } else if (billingMode === 'token_pack') {
+        if (fromM(Number(packMText) || 0) <= 0) {
+          toast.error('Token 包额度必须大于 0')
+          return
+        }
+      } else {
+        const usd = Number(walletUsdText)
+        if (!Number.isFinite(usd) || usd < 0) {
+          toast.error('钱包余额不能为负数')
+          return
+        }
       }
     }
     setIsSubmitting(true)
@@ -371,8 +393,17 @@ export function ApiKeysMutateDrawer({
         for (let i = 0; i < count; i++) {
           const result = await createApiKey({
             ...basePayload,
-            plan_id: planId || undefined,
-            plan_days: planDays,
+            billing_mode: billingMode,
+            plan_id: billingMode === 'plan' ? planId || undefined : undefined,
+            plan_days: billingMode === 'plan' ? planDays : undefined,
+            token_pack_total:
+              billingMode === 'token_pack' ? fromM(Number(packMText) || 0) : undefined,
+            token_pack_cache_ratio:
+              billingMode === 'token_pack' ? packCacheRatio : undefined,
+            wallet_balance:
+              billingMode === 'wallet'
+                ? Math.round((Number(walletUsdText) || 0) * quotaPerUnit)
+                : undefined,
             name:
               i === 0 && data.name
                 ? data.name
@@ -669,90 +700,193 @@ export function ApiKeysMutateDrawer({
             {!isUpdate && (
               <SideDrawerSection>
                 <SideDrawerSectionHeader
-                  title={t('套餐（必选）')}
-                  description={t('创建密钥后立即按该套餐计量')}
+                  title='计费模式（必选）'
+                  description='每个密钥同一时间只能启用一种计费模式'
                   icon={<KeyRound className='size-4' />}
                   iconTone='warning'
                 />
                 <div className='grid gap-3'>
-                  <div className='grid gap-1.5'>
-                    <span className='text-sm font-medium'>
-                      {t('Plan')} <span className='text-destructive'>*</span>
-                    </span>
-                    <div className='grid gap-1.5 sm:grid-cols-2'>
-                      {plans.length === 0 ? (
-                        <span className='text-muted-foreground text-xs'>
-                          {t('No plans yet')} — {t('请先到「套餐」页创建')}
-                        </span>
-                      ) : (
-                        plans.map((plan) => (
-                          <button
-                            key={plan.id}
-                            type='button'
-                            disabled={plan.status !== 1}
-                            onClick={() => setPlanId(plan.id)}
-                            className={`rounded-md border px-3 py-2 text-left text-xs transition ${
-                              planId === plan.id
-                                ? 'border-primary bg-primary/5'
-                                : 'hover:bg-muted/50'
-                            } ${plan.status !== 1 ? 'opacity-50' : ''}`}
-                          >
-                            <div className='font-medium'>{plan.title}</div>
-                            <div className='text-muted-foreground mt-0.5 tabular-nums'>
-                              {[
-                                plan.window_5h > 0 ? `5h: ${formatM(plan.window_5h)}` : '',
-                                plan.window_1d > 0 ? `1d: ${formatM(plan.window_1d)}` : '',
-                                plan.window_7d > 0 ? `7d: ${formatM(plan.window_7d)}` : '',
-                                plan.window_30d > 0 ? `30d: ${formatM(plan.window_30d)}` : '',
-                              ]
-                                .filter(Boolean)
-                                .join(' · ') || t('Unlimited')}
-                            </div>
-                          </button>
-                        ))
-                      )}
-                    </div>
+                  <div className='grid grid-cols-3 gap-2'>
+                    {([
+                      ['plan', '套餐窗口', '5h/1d/7d/30d 周期限额'],
+                      ['token_pack', '一次性 Token 包', '固定额度用完为止'],
+                      ['wallet', '钱包余额', '按模型价格扣减余额'],
+                    ] as const).map(([value, label, hint]) => (
+                      <button
+                        key={value}
+                        type='button'
+                        onClick={() => setBillingMode(value)}
+                        className={`rounded-md border px-2 py-2 text-left text-xs transition ${
+                          billingMode === value
+                            ? 'border-primary bg-primary/5'
+                            : 'hover:bg-muted/50'
+                        }`}
+                      >
+                        <div className='font-medium'>{label}</div>
+                        <div className='text-muted-foreground mt-0.5 text-[10px]'>{hint}</div>
+                      </button>
+                    ))}
                   </div>
 
-                  <div className='grid gap-1.5'>
-                    <span className='flex items-center justify-between'>
-                      <span className='text-sm font-medium'>{t('Valid period')}</span>
-                      <span className='text-muted-foreground text-[11px] tabular-nums'>
-                        {forever ? t('Never expires') : `${t('Equals')} ${planDays} ${t('days')}`}
-                      </span>
-                    </span>
-                    <div className='flex gap-2'>
-                      {!forever && (
+                  {billingMode === 'plan' && (
+                    <>
+                      <div className='grid gap-1.5'>
+                        <span className='text-sm font-medium'>
+                          {t('Plan')} <span className='text-destructive'>*</span>
+                        </span>
+                        <div className='grid gap-1.5 sm:grid-cols-2'>
+                          {plans.length === 0 ? (
+                            <span className='text-muted-foreground text-xs'>
+                              {t('No plans yet')} — {t('请先到「套餐」页创建')}
+                            </span>
+                          ) : (
+                            plans.map((plan) => (
+                              <button
+                                key={plan.id}
+                                type='button'
+                                disabled={plan.status !== 1}
+                                onClick={() => setPlanId(plan.id)}
+                                className={`rounded-md border px-3 py-2 text-left text-xs transition ${
+                                  planId === plan.id
+                                    ? 'border-primary bg-primary/5'
+                                    : 'hover:bg-muted/50'
+                                } ${plan.status !== 1 ? 'opacity-50' : ''}`}
+                              >
+                                <div className='font-medium'>{plan.title}</div>
+                                <div className='text-muted-foreground mt-0.5 tabular-nums'>
+                                  {[
+                                    plan.window_5h > 0 ? `5h: ${formatM(plan.window_5h)}` : '',
+                                    plan.window_1d > 0 ? `1d: ${formatM(plan.window_1d)}` : '',
+                                    plan.window_7d > 0 ? `7d: ${formatM(plan.window_7d)}` : '',
+                                    plan.window_30d > 0 ? `30d: ${formatM(plan.window_30d)}` : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ') || t('Unlimited')}
+                                </div>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      <div className='grid gap-1.5'>
+                        <span className='flex items-center justify-between'>
+                          <span className='text-sm font-medium'>{t('Valid period')}</span>
+                          <span className='text-muted-foreground text-[11px] tabular-nums'>
+                            {forever ? t('Never expires') : `${t('Equals')} ${planDays} ${t('days')}`}
+                          </span>
+                        </span>
+                        <div className='flex gap-2'>
+                          {!forever && (
+                            <Input
+                              type='number'
+                              min={1}
+                              value={validValue}
+                              onChange={(event) =>
+                                setValidValue(Math.max(1, Number(event.target.value) || 1))
+                              }
+                              className='h-8 tabular-nums'
+                            />
+                          )}
+                          <select
+                            value={validUnit}
+                            onChange={(event) => {
+                              const next = event.target.value as typeof validUnit
+                              const nextDays =
+                                next === 'day' ? 1 : next === 'month' ? 30 : next === 'year' ? 365 : 0
+                              if (nextDays > 0 && unitDays > 0) {
+                                setValidValue(
+                                  Math.max(1, Math.round((validValue * unitDays) / nextDays))
+                                )
+                              }
+                              setValidUnit(next)
+                            }}
+                            className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                          >
+                            <option value='day'>{t('Day(s)')}</option>
+                            <option value='month'>{t('Month(s)')}</option>
+                            <option value='year'>{t('Year(s)')}</option>
+                            <option value='forever'>{t('Unlimited (never expires)')}</option>
+                          </select>
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {billingMode === 'token_pack' && (
+                    <>
+                      <label className='grid gap-1.5'>
+                        <span className='text-sm font-medium'>Token 包总额</span>
+                        <div className='relative'>
+                          <Input
+                            value={packMText}
+                            onChange={(event) => {
+                              let raw = event.target.value.replace(/[^\d.]/g, '')
+                              raw = raw.replace(/^0+(?=\d)/, '')
+                              setPackMText(raw)
+                            }}
+                            className='pr-8 tabular-nums'
+                          />
+                          <span className='text-muted-foreground pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs'>
+                            M
+                          </span>
+                        </div>
+                        <span className='text-muted-foreground text-[11px]'>
+                          固定额度，用完为止；约 {formatM(fromM(Number(packMText) || 0))}
+                        </span>
+                      </label>
+                      <label className='grid gap-1.5'>
+                        <span className='flex items-center justify-between text-sm font-medium'>
+                          <span>缓存计入比例</span>
+                          <span className='text-muted-foreground text-[11px] tabular-nums'>
+                            {Math.round((packCacheRatio || 0) * 100)}%
+                          </span>
+                        </span>
                         <Input
                           type='number'
-                          min={1}
-                          value={validValue}
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={packCacheRatio}
                           onChange={(event) =>
-                            setValidValue(Math.max(1, Number(event.target.value) || 1))
+                            setPackCacheRatio(
+                              Math.max(0, Math.min(1, Number(event.target.value) || 0))
+                            )
                           }
-                          className='h-8 tabular-nums'
+                          className='tabular-nums'
                         />
-                      )}
-                      <select
-                        value={validUnit}
-                        onChange={(event) => {
-                          const next = event.target.value as typeof validUnit
-                          const nextDays =
-                            next === 'day' ? 1 : next === 'month' ? 30 : next === 'year' ? 365 : 0
-                          if (nextDays > 0 && unitDays > 0) {
-                            setValidValue(Math.max(1, Math.round((validValue * unitDays) / nextDays)))
-                          }
-                          setValidUnit(next)
-                        }}
-                        className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                      >
-                        <option value='day'>{t('Day(s)')}</option>
-                        <option value='month'>{t('Month(s)')}</option>
-                        <option value='year'>{t('Year(s)')}</option>
-                        <option value='forever'>{t('Unlimited (never expires)')}</option>
-                      </select>
-                    </div>
-                  </div>
+                        <span className='text-muted-foreground text-[11px]'>
+                          输入/输出 100% 计入，缓存读取按该比例折算（0.05 = 5%）
+                        </span>
+                      </label>
+                    </>
+                  )}
+
+                  {billingMode === 'wallet' && (
+                    <label className='grid gap-1.5'>
+                      <span className='text-sm font-medium'>钱包余额（USD）</span>
+                      <div className='relative'>
+                        <span className='text-muted-foreground pointer-events-none absolute inset-y-0 left-2 flex items-center text-xs'>
+                          $
+                        </span>
+                        <Input
+                          type='number'
+                          min={0}
+                          step={0.01}
+                          value={walletUsdText}
+                          onChange={(event) => setWalletUsdText(event.target.value)}
+                          className='pl-6 tabular-nums'
+                        />
+                      </div>
+                      <span className='text-muted-foreground text-[11px]'>
+                        初始余额约{' '}
+                        {formatQuotaWithCurrency(
+                          Math.round((Number(walletUsdText) || 0) * quotaPerUnit)
+                        )}
+                        ；按模型价格实时扣减
+                      </span>
+                    </label>
+                  )}
                 </div>
               </SideDrawerSection>
             )}

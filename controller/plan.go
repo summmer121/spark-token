@@ -118,6 +118,68 @@ func AssignPlan(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": created})
 }
 
+// AssignTokenBilling 设置密钥计费模式（plan / token_pack / wallet）。
+// 每个密钥同一时间只能启用一种模式，切换时会停用其他模式的生效状态。
+func AssignTokenBilling(c *gin.Context) {
+	var payload struct {
+		TokenIds            []int   `json:"token_ids"`
+		TokenId             int     `json:"token_id"`
+		Mode                string  `json:"mode"`
+		PlanId              int     `json:"plan_id"`
+		Days                int     `json:"days"`
+		Note                string  `json:"note"`
+		TokenPackTotal      int64   `json:"token_pack_total"`
+		TokenPackCacheRatio float64 `json:"token_pack_cache_ratio"`
+		WalletBalance       int64   `json:"wallet_balance"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	tokenIds := payload.TokenIds
+	if payload.TokenId > 0 {
+		tokenIds = append(tokenIds, payload.TokenId)
+	}
+	if len(tokenIds) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择密钥"})
+		return
+	}
+	mode := model.NormalizeBillingMode(payload.Mode)
+	switch mode {
+	case model.BillingModeTokenPack:
+		if err := model.AssignTokenPack(tokenIds, payload.TokenPackTotal, payload.TokenPackCacheRatio, payload.Note, c.GetInt("id")); err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true})
+	case model.BillingModeWallet:
+		if err := model.AssignTokenWallet(tokenIds, payload.WalletBalance, payload.Note, c.GetInt("id")); err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true})
+	default:
+		if payload.PlanId <= 0 {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择套餐"})
+			return
+		}
+		if payload.Days < 0 {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "有效天数不能为负数"})
+			return
+		}
+		created := make([]model.Subscription, 0, len(tokenIds))
+		for _, tokenId := range tokenIds {
+			sub, err := model.AssignSubscription(tokenId, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
+			if err != nil {
+				c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+				return
+			}
+			created = append(created, *sub)
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": created})
+	}
+}
+
 func RevokePlanSubscription(c *gin.Context) {
 	var payload struct {
 		Id int `json:"id"`
@@ -152,28 +214,16 @@ func GetTokenPlanStatus(c *gin.Context) {
 	userId := c.GetInt("id")
 	result := make(map[int]*model.PlanStatusSnapshot, len(ids))
 	for _, tokenId := range ids {
-		if !isAdmin {
-			token, err := model.GetTokenById(tokenId)
-			if err != nil || token.UserId != userId {
-				continue
-			}
-		}
-		sub, plan, err := model.GetActiveSubscriptionByToken(tokenId)
-		if err != nil || sub == nil || plan == nil {
+		token, err := model.GetTokenById(tokenId)
+		if err != nil || token == nil {
 			continue
 		}
-		snapshot := &model.PlanStatusSnapshot{
-			SubscriptionId: sub.Id,
-			PlanId:         plan.Id,
-			PlanTitle:      plan.Title,
-			EndAt:          sub.EndAt,
-			CacheRatio:     plan.CacheRatio,
-			Windows:        model.PlanUsageSummary(sub, plan),
+		if !isAdmin && token.UserId != userId {
+			continue
 		}
-		for _, window := range snapshot.Windows {
-			if window.Limit > 0 && window.Used >= window.Limit {
-				snapshot.Blocked = true
-			}
+		snapshot := model.GetTokenBillingStatus(token)
+		if snapshot == nil {
+			continue
 		}
 		result[tokenId] = snapshot
 	}

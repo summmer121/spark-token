@@ -10,6 +10,8 @@ export type PlanWindow = {
   reset_at: number
 }
 
+export type BillingMode = 'plan' | 'token_pack' | 'wallet'
+
 export type PlanStatus = {
   subscription_id: number
   plan_id: number
@@ -18,6 +20,12 @@ export type PlanStatus = {
   cache_ratio: number
   windows: PlanWindow[]
   blocked: boolean
+  billing_mode?: BillingMode
+  token_pack_total?: number
+  token_pack_used?: number
+  token_pack_cache_ratio?: number
+  wallet_balance?: number
+  wallet_balance_usd?: number
 }
 
 export type Plan = {
@@ -64,6 +72,23 @@ export async function assignPlan(payload: {
   days: number
   note?: string
 }) {
-  const res = await api.post<{ success: boolean }>('/api/plan/assign', payload)
+  const res = await api.post<{ success: boolean; message?: string; data?: unknown }>('/api/plan/assign', payload)
+  return res.data
+}
+
+export async function assignBilling(payload: {
+  token_ids: number[]
+  mode: BillingMode
+  plan_id?: number
+  days?: number
+  note?: string
+  token_pack_total?: number
+  token_pack_cache_ratio?: number
+  wallet_balance?: number
+}) {
+  const res = await api.post<{ success: boolean; message?: string; data?: unknown }>(
+    '/api/plan/assign-billing',
+    payload
+  )
   return res.data
 }

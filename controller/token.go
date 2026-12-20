@@ -235,7 +235,7 @@ func GetTokenUsage(c *gin.Context) {
 	}
 	tokenKey := parts[1]
 
-	token, err := model.GetTokenByKey(strings.TrimPrefix(tokenKey, "sk-"), false)
+	token, err := model.GetTokenByKey(strings.TrimPrefix(tokenKey, "sk-"), true)
 	if err != nil {
 		common.SysError(common.LogText("failed to get token by key: %s", err.Error()))
 		common.ApiErrorI18n(c, i18n.MsgTokenGetInfoFailed)
@@ -247,7 +247,7 @@ func GetTokenUsage(c *gin.Context) {
 		expiredAt = 0
 	}
 
-	// 无钱包模式：不暴露用户/令牌额度，有生效套餐时返回四窗口状态。
+	// 根据密钥计费模式返回套餐窗口 / 一次性Token包 / 钱包余额状态。
 	data := gin.H{
 		"object":               "token_usage",
 		"name":                 token.Name,
@@ -256,29 +256,34 @@ func GetTokenUsage(c *gin.Context) {
 		"model_limits_enabled": token.ModelLimitsEnabled,
 		"expires_at":           expiredAt,
 	}
-	if sub, plan, subErr := model.GetActiveSubscriptionByToken(token.Id); subErr == nil && sub != nil && plan != nil {
-		windows := model.PlanUsageSummary(sub, plan)
-		snapshot := model.PlanStatusSnapshot{
-			SubscriptionId: sub.Id,
-			PlanId:         plan.Id,
-			PlanTitle:      plan.Title,
-			EndAt:          sub.EndAt,
-			CacheRatio:     plan.CacheRatio,
-			Windows:        windows,
+	snapshot := model.GetTokenBillingStatus(token)
+	mode := model.NormalizeBillingMode(token.BillingMode)
+	data["billing_mode"] = mode
+	data["blocked"] = snapshot.Blocked
+	switch mode {
+	case model.BillingModeTokenPack:
+		data["token_pack"] = gin.H{
+			"total":       snapshot.TokenPackTotal,
+			"used":        snapshot.TokenPackUsed,
+			"remaining":   maxInt64(snapshot.TokenPackTotal-snapshot.TokenPackUsed, 0),
+			"cache_ratio": snapshot.TokenPackCacheRatio,
 		}
-		hasLimitedWindow := false
-		for _, window := range windows {
-			if window.Limit <= 0 {
-				continue
-			}
-			hasLimitedWindow = true
-			if window.Used >= window.Limit {
-				snapshot.Blocked = true
-			}
+		data["unlimited_quota"] = false
+	case model.BillingModeWallet:
+		data["wallet"] = gin.H{
+			"balance":     snapshot.WalletBalance,
+			"balance_usd": snapshot.WalletBalanceUSD,
 		}
-		data["plan"] = snapshot
-		if hasLimitedWindow {
-			data["unlimited_quota"] = false
+		data["unlimited_quota"] = false
+	default:
+		if snapshot.SubscriptionId > 0 {
+			data["plan"] = snapshot
+			for _, window := range snapshot.Windows {
+				if window.Limit > 0 {
+					data["unlimited_quota"] = false
+					break
+				}
+			}
 		}
 	}
 
@@ -297,22 +302,37 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	token := request.Token
-	// 创建密钥必须绑定套餐
-	if request.PlanId <= 0 {
-		common.ApiErrorT(c, "创建密钥必须先选择套餐")
-		return
-	}
-	plan, planErr := model.GetPlanById(request.PlanId)
-	if planErr != nil || plan == nil {
-		common.ApiErrorT(c, "套餐不存在或已删除")
-		return
-	}
-	if plan.Status != model.PlanStatusEnabled {
-		common.ApiErrorT(c, "套餐已停用，请选择其他套餐")
-		return
-	}
-	if request.PlanDays < 0 {
-		common.ApiErrorT(c, "有效天数不能为负数")
+	billingMode := model.NormalizeBillingMode(token.BillingMode)
+	if billingMode == model.BillingModePlan {
+		// 套餐模式必须绑定套餐
+		if request.PlanId <= 0 {
+			common.ApiErrorT(c, "创建密钥必须先选择套餐")
+			return
+		}
+		plan, planErr := model.GetPlanById(request.PlanId)
+		if planErr != nil || plan == nil {
+			common.ApiErrorT(c, "套餐不存在或已删除")
+			return
+		}
+		if plan.Status != model.PlanStatusEnabled {
+			common.ApiErrorT(c, "套餐已停用，请选择其他套餐")
+			return
+		}
+		if request.PlanDays < 0 {
+			common.ApiErrorT(c, "有效天数不能为负数")
+			return
+		}
+	} else if billingMode == model.BillingModeTokenPack {
+		if token.TokenPackTotal <= 0 {
+			common.ApiErrorT(c, "Token 包额度必须大于 0")
+			return
+		}
+		if token.TokenPackCacheRatio < 0 || token.TokenPackCacheRatio > 1 {
+			common.ApiErrorT(c, "缓存计入比例必须在 0 到 1 之间")
+			return
+		}
+	} else if token.WalletBalance < 0 {
+		common.ApiErrorT(c, "钱包余额不能为负数")
 		return
 	}
 	if len(token.Name) > 50 {
@@ -350,30 +370,39 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	cleanToken := model.Token{
-		UserId:             c.GetInt("id"),
-		Name:               token.Name,
-		Key:                key,
-		CreatedTime:        common.GetTimestamp(),
-		AccessedTime:       common.GetTimestamp(),
-		ExpiredTime:        token.ExpiredTime,
-		UnlimitedQuota:     true,
-		ModelLimitsEnabled: token.ModelLimitsEnabled,
-		ModelLimits:        token.ModelLimits,
-		AllowIps:           token.AllowIps,
-		Group:              token.Group,
-		CrossGroupRetry:    token.CrossGroupRetry,
-		AutoGroups:         token.AutoGroups,
+		UserId:              c.GetInt("id"),
+		Name:                token.Name,
+		Key:                 key,
+		CreatedTime:         common.GetTimestamp(),
+		AccessedTime:        common.GetTimestamp(),
+		ExpiredTime:         token.ExpiredTime,
+		UnlimitedQuota:      true,
+		ModelLimitsEnabled:  token.ModelLimitsEnabled,
+		ModelLimits:         token.ModelLimits,
+		AllowIps:            token.AllowIps,
+		Group:               token.Group,
+		CrossGroupRetry:     token.CrossGroupRetry,
+		BillingMode:         billingMode,
+		TokenPackTotal:      token.TokenPackTotal,
+		TokenPackUsed:       0,
+		TokenPackCacheRatio: token.TokenPackCacheRatio,
+		WalletBalance:       token.WalletBalance,
+		AutoGroups:          token.AutoGroups,
 	}
 	err = cleanToken.Insert()
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	// 绑定套餐（原子性不做强要求：失败时把刚建的 key 一并删掉，避免出现无套餐的裸 key）
-	if _, subErr := model.AssignSubscription(cleanToken.Id, request.PlanId, request.PlanDays, "创建密钥时绑定", c.GetInt("id")); subErr != nil {
-		_ = cleanToken.Delete()
-		common.ApiError(c, subErr)
-		return
+	// 套餐模式绑定套餐；Token包/钱包模式直接使用密钥上的计费配置。
+	if billingMode == model.BillingModePlan {
+		if _, subErr := model.AssignSubscription(cleanToken.Id, request.PlanId, request.PlanDays, "创建密钥时绑定", c.GetInt("id")); subErr != nil {
+			_ = cleanToken.Delete()
+			common.ApiError(c, subErr)
+			return
+		}
+	} else if billingMode == model.BillingModeWallet && cleanToken.WalletBalance > 0 {
+		_ = model.RecordInitialWalletBalance(cleanToken.Id, cleanToken.WalletBalance, c.GetInt("id"))
 	}
 	params["id"] = cleanToken.Id
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
@@ -563,4 +592,11 @@ func GetTokenKeysBatch(c *gin.Context) {
 	params["returned_ids"] = returnedIDs
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
 	common.ApiSuccess(c, gin.H{"keys": keysMap})
+}
+
+func maxInt64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
 }

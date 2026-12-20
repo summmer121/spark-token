@@ -375,6 +375,7 @@ func migrateDB() error {
 		&Subscription{},
 		&PlanUsage{},
 		&PlanBlockLog{},
+		&TokenWalletTransaction{},
 		&ModelRoute{},
 		&ModelRouteTarget{},
 		&ModelAlias{},

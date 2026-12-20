@@ -1,0 +1,274 @@
+package model
+
+import (
+	"errors"
+	"math"
+
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
+)
+
+// 每个密钥同一时间只有一种生效的计费模式。
+const (
+	BillingModePlan      = "plan"
+	BillingModeTokenPack = "token_pack"
+	BillingModeWallet    = "wallet"
+)
+
+func NormalizeBillingMode(mode string) string {
+	switch mode {
+	case BillingModeTokenPack:
+		return BillingModeTokenPack
+	case BillingModeWallet:
+		return BillingModeWallet
+	default:
+		return BillingModePlan
+	}
+}
+
+// TokenWalletTransaction 记录管理员对密钥钱包余额的调整，便于审计。
+type TokenWalletTransaction struct {
+	Id           int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	TokenId      int    `json:"token_id" gorm:"index"`
+	Amount       int64  `json:"amount"`
+	BalanceAfter int64  `json:"balance_after"`
+	Type         string `json:"type" gorm:"size:32;default:''"`
+	Note         string `json:"note" gorm:"size:255;default:''"`
+	OperatorId   int    `json:"operator_id" gorm:"default:0"`
+	CreatedAt    int64  `json:"created_at" gorm:"index"`
+}
+
+// WeightedTokenUsage 按套餐规则折算 token：输入/输出 100%，缓存读取按 cache_ratio 折算。
+func WeightedTokenUsage(promptTokens, completionTokens, cacheTokens int, cacheRatio float64) int64 {
+	prompt := int64(promptTokens)
+	completion := int64(completionTokens)
+	cache := int64(cacheTokens)
+	if prompt < 0 {
+		prompt = 0
+	}
+	if completion < 0 {
+		completion = 0
+	}
+	if cache < 0 {
+		cache = 0
+	}
+	if cache > prompt {
+		cache = prompt
+	}
+	if cacheRatio < 0 {
+		cacheRatio = 0
+	}
+	if cacheRatio > 1 {
+		cacheRatio = 1
+	}
+	return prompt + completion - cache + int64(math.Round(float64(cache)*cacheRatio))
+}
+
+// RecordTokenBillingUsage 根据密钥当前计费模式记账或扣费。
+func RecordTokenBillingUsage(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int) {
+	token, err := GetTokenById(tokenId)
+	if err != nil || token == nil {
+		return
+	}
+	switch NormalizeBillingMode(token.BillingMode) {
+	case BillingModeTokenPack:
+		weighted := WeightedTokenUsage(promptTokens, completionTokens, cacheTokens, token.TokenPackCacheRatio)
+		if weighted <= 0 {
+			return
+		}
+		if err := DB.Model(&Token{}).Where("id = ?", tokenId).
+			UpdateColumn("token_pack_used", gorm.Expr("token_pack_used + ?", weighted)).Error; err != nil {
+			common.SysError(common.LogText("failed to record token pack usage: %s", err.Error()))
+		}
+	case BillingModeWallet:
+		if quota <= 0 {
+			return
+		}
+		// 余额不足时最后一笔请求最多扣到 0，下一次请求由前置校验拒绝。
+		if err := DB.Model(&Token{}).Where("id = ?", tokenId).
+			UpdateColumn("wallet_balance", gorm.Expr("CASE WHEN wallet_balance > ? THEN wallet_balance - ? ELSE 0 END", quota, quota)).Error; err != nil {
+			common.SysError(common.LogText("failed to deduct wallet balance: %s", err.Error()))
+		}
+	default:
+		RecordPlanUsage(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens)
+	}
+}
+
+func GetTokenBillingStatus(token *Token) *PlanStatusSnapshot {
+	if token == nil {
+		return nil
+	}
+	mode := NormalizeBillingMode(token.BillingMode)
+	snap := &PlanStatusSnapshot{
+		BillingMode:         mode,
+		TokenPackTotal:      token.TokenPackTotal,
+		TokenPackUsed:       token.TokenPackUsed,
+		TokenPackCacheRatio: token.TokenPackCacheRatio,
+		WalletBalance:       token.WalletBalance,
+		Windows:             []PlanWindowStatus{},
+	}
+	if common.QuotaPerUnit > 0 {
+		snap.WalletBalanceUSD = float64(token.WalletBalance) / common.QuotaPerUnit
+	}
+	switch mode {
+	case BillingModeTokenPack:
+		snap.Blocked = token.TokenPackTotal <= 0 || token.TokenPackUsed >= token.TokenPackTotal
+	case BillingModeWallet:
+		snap.Blocked = token.WalletBalance <= 0
+	default:
+		sub, plan, err := GetActiveSubscriptionByToken(token.Id)
+		if err == nil && sub != nil && plan != nil {
+			snap.SubscriptionId = sub.Id
+			snap.PlanId = plan.Id
+			snap.PlanTitle = plan.Title
+			snap.EndAt = sub.EndAt
+			snap.CacheRatio = plan.CacheRatio
+			snap.Windows = PlanUsageSummary(sub, plan)
+			for _, window := range snap.Windows {
+				if window.Limit > 0 && window.Used >= window.Limit {
+					snap.Blocked = true
+				}
+			}
+		}
+	}
+	return snap
+}
+
+func invalidateTokenCacheByTokens(tokens []Token) {
+	for _, token := range tokens {
+		if token.Key == "" {
+			continue
+		}
+		if err := invalidateTokenCacheForMutation(token.Key); err != nil {
+			common.SysLog(common.LogText("failed to invalidate token cache: %s", err.Error()))
+		}
+	}
+}
+
+func RecordInitialWalletBalance(tokenId int, balance int64, operatorId int) error {
+	return DB.Create(&TokenWalletTransaction{
+		TokenId:      tokenId,
+		Amount:       balance,
+		BalanceAfter: balance,
+		Type:         "initial",
+		Note:         "创建密钥时设置",
+		OperatorId:   operatorId,
+		CreatedAt:    common.GetTimestamp(),
+	}).Error
+}
+
+func AssignTokenPack(tokenIds []int, totalTokens int64, cacheRatio float64, note string, createdBy int) error {
+	if len(tokenIds) == 0 {
+		return errors.New("请选择密钥")
+	}
+	if totalTokens <= 0 {
+		return errors.New("Token 包额度必须大于 0")
+	}
+	if cacheRatio < 0 || cacheRatio > 1 {
+		return errors.New("缓存计入比例必须在 0 到 1 之间")
+	}
+	tx := DB.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+	tokens := make([]Token, 0, len(tokenIds))
+	for _, tokenId := range tokenIds {
+		var token Token
+		if err := tx.First(&token, tokenId).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Model(&Subscription{}).
+			Where("token_id = ? and status = ?", tokenId, SubscriptionActive).
+			Update("status", SubscriptionInactive).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Model(&Token{}).Where("id = ?", tokenId).Updates(map[string]any{
+			"billing_mode":           BillingModeTokenPack,
+			"token_pack_total":       totalTokens,
+			"token_pack_used":        0,
+			"token_pack_cache_ratio": cacheRatio,
+		}).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+		tokens = append(tokens, token)
+	}
+	if err := tx.Commit().Error; err != nil {
+		return err
+	}
+	invalidateTokenCacheByTokens(tokens)
+	return nil
+}
+
+func AssignTokenWallet(tokenIds []int, balance int64, note string, createdBy int) error {
+	if len(tokenIds) == 0 {
+		return errors.New("请选择密钥")
+	}
+	if balance < 0 {
+		return errors.New("钱包余额不能为负数")
+	}
+	tx := DB.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+	tokens := make([]Token, 0, len(tokenIds))
+	now := common.GetTimestamp()
+	for _, tokenId := range tokenIds {
+		var token Token
+		if err := tx.First(&token, tokenId).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+		oldBalance := token.WalletBalance
+		oldMode := NormalizeBillingMode(token.BillingMode)
+		if err := tx.Model(&Subscription{}).
+			Where("token_id = ? and status = ?", tokenId, SubscriptionActive).
+			Update("status", SubscriptionInactive).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Model(&Token{}).Where("id = ?", tokenId).Updates(map[string]any{
+			"billing_mode":   BillingModeWallet,
+			"wallet_balance": balance,
+		}).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+		delta := balance - oldBalance
+		if delta != 0 || oldMode != BillingModeWallet {
+			record := TokenWalletTransaction{
+				TokenId:      tokenId,
+				Amount:       delta,
+				BalanceAfter: balance,
+				Type:         "set",
+				Note:         note,
+				OperatorId:   createdBy,
+				CreatedAt:    now,
+			}
+			if err := tx.Create(&record).Error; err != nil {
+				tx.Rollback()
+				return err
+			}
+		}
+		tokens = append(tokens, token)
+	}
+	if err := tx.Commit().Error; err != nil {
+		return err
+	}
+	invalidateTokenCacheByTokens(tokens)
+	return nil
+}

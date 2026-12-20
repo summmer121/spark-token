@@ -13,6 +13,13 @@ func (token Token) cacheMAC() (string, error) {
 	key := getTokenCacheKey(token.Key)
 	token.Key = ""
 	token.AccessedTime = 0
+	// 计费模式字段变化频繁（每次请求可能扣减余额/包用量），且鉴权链路不依赖它们，
+	// 不写入认证缓存 MAC，业务校验直接查数据库。
+	token.BillingMode = ""
+	token.TokenPackTotal = 0
+	token.TokenPackUsed = 0
+	token.TokenPackCacheRatio = 0
+	token.WalletBalance = 0
 	if token.AllowIps != nil && *token.AllowIps == "" {
 		token.AllowIps = nil
 	}

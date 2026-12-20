@@ -633,7 +633,7 @@ func TestGetTokenUsageWithoutUserQuotaAndWithIPWhitelist(t *testing.T) {
 			}
 			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
 			require.True(t, response.Code, recorder.Body.String())
-			fields := []string{"expires_at", "model_limits", "model_limits_enabled", "name", "object", "unlimited_quota"}
+			fields := []string{"billing_mode", "blocked", "expires_at", "model_limits", "model_limits_enabled", "name", "object", "unlimited_quota"}
 			assert.Equal(t, fields, slices.Sorted(maps.Keys(response.Data)))
 		})
 	}

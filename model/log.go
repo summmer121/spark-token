@@ -441,13 +441,13 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	// not consume logs are kept.
 	common.SetContextKey(c, constant.ContextKeyConsumeLog, &params)
 
-	// 套餐用量独立于日志开关：即使不保存消费日志也要计量
-	if params.TokenId > 0 && params.Quota > 0 {
+	// 各计费模式独立于日志开关：即使不保存消费日志也要计量/扣费。
+	if params.TokenId > 0 && (params.Quota > 0 || params.PromptTokens > 0 || params.CompletionTokens > 0) {
 		cacheTokens := 0
 		if params.Other != nil {
 			cacheTokens = int(numericFromOther(params.Other.public["cache_tokens"]))
 		}
-		RecordPlanUsage(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens)
+		RecordTokenBillingUsage(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota)
 	}
 	if !common.LogConsumeEnabled {
 		return
