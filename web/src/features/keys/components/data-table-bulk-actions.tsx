@@ -117,14 +117,14 @@ export function DataTableBulkActions<TData>({
                 size='icon'
                 className='size-8'
                 onClick={() => setShowPlanDialog(true)}
-                aria-label={t('Assign plan')}
+                aria-label={t('设置计费模式')}
               />
             }
           >
             <Package className='size-4' />
           </TooltipTrigger>
           <TooltipContent>
-            <p>{t('Assign plan')}</p>
+            <p>{t('设置计费模式')}</p>
           </TooltipContent>
         </Tooltip>
 

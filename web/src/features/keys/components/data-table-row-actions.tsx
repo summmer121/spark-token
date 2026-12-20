@@ -261,7 +261,7 @@ export function DataTableRowActions<TData>({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => setPlanDialogOpen(true)}>
-              {t('Assign plan')}
+              {t('设置计费模式')}
               <DropdownMenuShortcut>
                 <Link size={16} />
               </DropdownMenuShortcut>
