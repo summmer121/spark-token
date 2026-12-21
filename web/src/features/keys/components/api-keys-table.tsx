@@ -20,7 +20,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
 import { flexRender, type Table as TanstackTable } from '@tanstack/react-table'
 import { Database } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -57,6 +57,10 @@ import {
   IpRestrictionsCell,
 } from './api-keys-cells'
 import { useApiKeysColumns } from './api-keys-columns'
+import {
+  TokenBillingStatusContext,
+  useTokenBillingStatuses,
+} from './api-key-plan-cell'
 import { useApiKeys } from './api-keys-provider'
 import { DataTableBulkActions } from './data-table-bulk-actions'
 import { DataTableRowActions } from './data-table-row-actions'
@@ -292,6 +296,8 @@ export function ApiKeysTable() {
   })
 
   const apiKeys = data?.items || []
+  const tokenIds = useMemo(() => apiKeys.map((k) => k.id), [apiKeys])
+  const { data: billingStatuses = {} } = useTokenBillingStatuses(tokenIds)
 
   const { table } = useDataTable({
     data: apiKeys,
@@ -328,8 +334,9 @@ export function ApiKeysTable() {
   }, [columnVisibility, table])
 
   return (
-    <DataTablePage
-      table={table}
+    <TokenBillingStatusContext value={billingStatuses}>
+      <DataTablePage
+        table={table}
       columns={columns}
       isLoading={isLoading}
       isFetching={isFetching}
@@ -356,7 +363,8 @@ export function ApiKeysTable() {
       getRowClassName={(row) =>
         isDisabledApiKeyRow(row.original) ? DISABLED_ROW_DESKTOP : undefined
       }
-      bulkActions={<DataTableBulkActions table={table} />}
-    />
+        bulkActions={<DataTableBulkActions table={table} />}
+      />
+    </TokenBillingStatusContext>
   )
 }

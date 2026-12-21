@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
+import { createContext, useContext } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { fetchTokenPlanStatus } from '@/features/plans/api'
+import { fetchTokenPlanStatus, type PlanStatus } from '@/features/plans/api'
 import { formatM } from '@/features/plans/format'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 
@@ -11,17 +12,30 @@ function compact(value: number): string {
   return String(value)
 }
 
+export const TokenBillingStatusContext = createContext<
+  Record<string, PlanStatus>
+>({})
+
+/** 列表级一次性拉取所有密钥的计费状态，避免逐行轮询导致接口限流。 */
+export function useTokenBillingStatuses(ids: number[]) {
+  const sortedIds = [...new Set(ids)].sort((a, b) => a - b)
+  return useQuery({
+    queryKey: ['token-plan-status', 'batch', sortedIds.join(',')],
+    enabled: sortedIds.length > 0,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
+    queryFn: () => fetchTokenPlanStatus(sortedIds),
+    staleTime: 0,
+    retry: false,
+    meta: { errorToast: false },
+  })
+}
+
 /** 令牌列表里的计费模式列：套餐窗口 / 一次性 Token 包 / 钱包余额 */
 export function ApiKeyPlanCell(props: { tokenId: number }) {
   const { t } = useTranslation()
-  const { data } = useQuery({
-    queryKey: ['token-plan-status', props.tokenId],
-    refetchInterval: 5_000,
-    refetchOnWindowFocus: true,
-    queryFn: () => fetchTokenPlanStatus([props.tokenId]),
-    staleTime: 0,
-  })
-  const status = data?.[String(props.tokenId)]
+  const statuses = useContext(TokenBillingStatusContext)
+  const status = statuses?.[String(props.tokenId)]
   if (!status) {
     return <span className='text-muted-foreground text-xs'>—</span>
   }
