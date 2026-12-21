@@ -29,6 +29,9 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { getUserModels } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { resolveApiKeyModels } from '../../lib/api-key-models'
+import type { ApiKey } from '../../types'
+import { getServerAddress } from '@/lib/server-address'
 
 const APP_CONFIGS = {
   claude: {
@@ -54,19 +57,6 @@ const APP_CONFIGS = {
 } as const
 
 type AppType = keyof typeof APP_CONFIGS
-
-function getServerAddress(): string {
-  try {
-    const raw = localStorage.getItem('status')
-    if (raw) {
-      const status = JSON.parse(raw)
-      if (status.server_address) return status.server_address
-    }
-  } catch {
-    /* empty */
-  }
-  return window.location.origin
-}
 
 function buildCCSwitchURL(
   app: string,
@@ -94,6 +84,7 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   tokenKey: string
+  apiKey?: ApiKey
 }
 
 export function CCSwitchDialog(props: Props) {
@@ -103,8 +94,20 @@ export function CCSwitchDialog(props: Props) {
   const [models, setModels] = useState<Record<string, string>>({})
 
   const { data: modelsData } = useQuery({
-    queryKey: ['user-models-ccswitch'],
-    queryFn: async () => requireServerSuccess(await getUserModels()),
+    queryKey: props.apiKey
+      ? [
+          'api-key-models-ccswitch',
+          props.apiKey.id,
+          props.apiKey.model_limits_enabled,
+          props.apiKey.model_limits,
+          props.apiKey.group,
+          props.apiKey.auto_groups?.join(','),
+        ]
+      : ['user-models-ccswitch'],
+    queryFn: async () =>
+      props.apiKey
+        ? { success: true, data: await resolveApiKeyModels(props.apiKey) }
+        : requireServerSuccess(await getUserModels()),
     enabled: props.open,
     staleTime: 5 * 60 * 1000,
   })

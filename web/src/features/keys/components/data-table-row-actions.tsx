@@ -43,80 +43,19 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
 import { PlanBindDialog } from './plan-bind-dialog'
+import { resolveApiKeyModels } from '../lib/api-key-models'
+import { getServerAddress } from '@/lib/server-address'
 import { CopyConnectionDialog } from './dialogs/copy-connection-dialog'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { updateApiKeyStatus } from '../api'
 import { API_KEY_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
-import { apiKeySchema, type ApiKey } from '../types'
+import { apiKeySchema } from '../types'
 import { useAuthStore } from '@/stores/auth-store'
 import { useApiKeys } from './api-keys-provider'
-
-/**
- * 复制出去给客户端用的地址：优先系统设置里的 server_address，
- * 但如果它指向 localhost（服务端自己是 localhost 视角）而浏览器不是，
- * 就用浏览器地址，否则复制出来在别的机器上根本连不上。
- */
-function getServerAddress(): string {
-  const origin = window.location.origin
-  let configured = ''
-  try {
-    const raw = localStorage.getItem('status')
-    if (raw) {
-      const status = JSON.parse(raw)
-      if (typeof status.server_address === 'string') {
-        // 兼容被包了一层的写法，比如 @url:`http://localhost:3000`
-        const match = status.server_address.match(/`([^`]+)`/)
-        configured = (match ? match[1] : status.server_address).trim()
-      }
-    }
-  } catch {
-    /* empty */
-  }
-  if (!configured) return origin
-  // 配置成 localhost 的地址对别的机器没意义，一律用浏览器当前地址
-  if (/^https?:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(configured)) return origin
-  return configured.replace(/\/+$/, '')
-}
-
-/** 这个 key 允许的模型：限定了就用限定列表，否则取用户分组下所有可用模型 */
-async function resolveAllowedModels(apiKey: ApiKey): Promise<string[]> {
-  if (apiKey.model_limits_enabled) {
-    return (apiKey.model_limits || '')
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean)
-  }
-  // 多分组密钥使用 group=auto + auto_groups 快照，需要按每个实际分组分别取模型
-  const groups =
-    apiKey.group === 'auto'
-      ? apiKey.auto_groups?.length
-        ? apiKey.auto_groups
-        : ['auto']
-      : [apiKey.group || '']
-  try {
-    const responses = await Promise.all(
-      groups.map((group) =>
-        api.get<{ success: boolean; data?: string[] }>('/api/user/models', {
-          params: { group },
-        })
-      )
-    )
-    const merged = new Set<string>()
-    for (const res of responses) {
-      for (const item of res.data.data ?? []) {
-        if (typeof item === 'string' && item) merged.add(item)
-      }
-    }
-    return [...merged]
-  } catch {
-    return []
-  }
-}
 
 type DataTableRowActionsProps<TData> = {
   row: Row<TData>
@@ -249,7 +188,7 @@ export function DataTableRowActions<TData>({
           onClick={async () => {
             const realKey = await resolveRealKey(apiKey.id)
             if (!realKey) return
-            const models = await resolveAllowedModels(apiKey)
+            const models = await resolveApiKeyModels(apiKey)
             setConnectionKey(realKey)
             setConnectionModels(models)
             setConnectionDialogOpen(true)

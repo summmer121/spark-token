@@ -264,6 +264,8 @@ func AssignTokenPack(tokenIds []int, totalTokens int64, cacheRatio float64, note
 			"billing_mode":           BillingModeTokenPack,
 			"token_pack_total":       totalTokens,
 			"token_pack_cache_ratio": cacheRatio,
+			// 切换为非套餐模式后不再受原套餐到期时间约束
+			"expired_time": int64(-1),
 		}
 		if !preserveUsed {
 			updates["token_pack_used"] = 0
@@ -317,6 +319,7 @@ func AssignTokenWallet(tokenIds []int, balance int64, note string, createdBy int
 		if err := tx.Model(&Token{}).Where("id = ?", tokenId).Updates(map[string]any{
 			"billing_mode":   BillingModeWallet,
 			"wallet_balance": balance,
+			"expired_time":   int64(-1),
 		}).Error; err != nil {
 			tx.Rollback()
 			return err

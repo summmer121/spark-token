@@ -70,13 +70,14 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { useStatus } from '@/hooks/use-status'
-import { getUserModels, getUserGroups } from '@/lib/api'
+import { getUserGroups } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import {
   requireServerSuccess,
   translateServerText,
 } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+import { fetchModelsForGroups } from '../lib/api-key-models'
 
 import {
   createApiKey,
@@ -144,14 +145,6 @@ export function ApiKeysMutateDrawer({
   >(null)
   const defaultUseAutoGroup = status?.default_use_auto_group === true
 
-  // Fetch models
-  const { data: modelsData } = useQuery({
-    queryKey: ['user-models'],
-    queryFn: async () => requireServerSuccess(await getUserModels()),
-    enabled: open,
-    staleTime: 0,
-  })
-
   // Fetch groups
   const {
     data: groupsData,
@@ -197,7 +190,6 @@ export function ApiKeysMutateDrawer({
     staleTime: 0,
   })
 
-  const models = modelsData?.data || []
   const groups = useMemo<ApiKeyGroupOption[]>(
     () =>
       Object.entries(groupsData?.data || {}).map(([key, info]) => ({
@@ -325,6 +317,32 @@ export function ApiKeysMutateDrawer({
   const isFormInitialized = initializedTarget === formTarget
   const selectedGroup = form.watch('group')
   const watchedAutoGroups = form.watch('auto_groups')
+  // 模型限选项跟随当前表单选择的分组（多分组 auto 密钥取 auto_groups 快照）
+  const watchedGroup = form.watch('group')
+  const watchedAutoGroupsMode = form.watch('auto_groups_mode')
+  const watchedAutoGroupsKey = Array.isArray(watchedAutoGroups)
+    ? watchedAutoGroups.join(',')
+    : ''
+  const modelGroups = useMemo(() => {
+    if (watchedGroup === 'auto') {
+      if (watchedAutoGroupsMode === 'custom') {
+        const custom = watchedAutoGroupsKey.split(',').filter(Boolean)
+        return custom.length ? custom : ['auto']
+      }
+      return globalAutoGroups.length ? globalAutoGroups : ['auto']
+    }
+    return [watchedGroup || '']
+  }, [watchedGroup, watchedAutoGroupsMode, watchedAutoGroupsKey, globalAutoGroups])
+  const { data: modelsData } = useQuery({
+    queryKey: ['user-models', modelGroups.join(',')],
+    queryFn: () => fetchModelsForGroups(modelGroups),
+    enabled: open,
+    staleTime: 0,
+    retry: false,
+    meta: { errorToast: false },
+  })
+  const models = modelsData ?? []
+
   const selectedGroups = useMemo(() => {
     if (selectedGroup === 'auto') {
       return watchedAutoGroups.length > 0
@@ -491,8 +509,12 @@ export function ApiKeysMutateDrawer({
           }
         }
         toast.success(t(SUCCESS_MESSAGES.API_KEY_UPDATED))
-        await queryClient.invalidateQueries({ queryKey: ['token-plan-status'] })
-        await queryClient.invalidateQueries({ queryKey: ['api-key', currentRow.id] })
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['token-plan-status'] }),
+          queryClient.invalidateQueries({ queryKey: ['api-key', currentRow.id] }),
+          queryClient.invalidateQueries({ queryKey: ['subscription-details'] }),
+          queryClient.invalidateQueries({ queryKey: ['plan-report'] }),
+        ])
         onOpenChange(false)
         triggerRefresh()
       } else {

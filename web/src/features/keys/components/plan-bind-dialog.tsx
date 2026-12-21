@@ -171,9 +171,14 @@ export function PlanBindDialog(props: Props) {
         }
       }
       toast.success('计费模式已保存')
-      await queryClient.invalidateQueries({ queryKey: ['token-plan-status'] })
-      await queryClient.invalidateQueries({ queryKey: ['keys'] })
-      await queryClient.invalidateQueries({ queryKey: ['api-key'] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['token-plan-status'] }),
+        queryClient.invalidateQueries({ queryKey: ['keys'] }),
+        queryClient.invalidateQueries({ queryKey: ['api-key'] }),
+        queryClient.invalidateQueries({ queryKey: ['subscription-details'] }),
+        queryClient.invalidateQueries({ queryKey: ['plan-report'] }),
+        queryClient.invalidateQueries({ queryKey: ['plan-quota-overview'] }),
+      ])
       props.onOpenChange(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
