@@ -178,6 +178,7 @@ export function PlanBindDialog(props: Props) {
         queryClient.invalidateQueries({ queryKey: ['subscription-details'] }),
         queryClient.invalidateQueries({ queryKey: ['plan-report'] }),
         queryClient.invalidateQueries({ queryKey: ['plan-quota-overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['billing-overview'] }),
       ])
       props.onOpenChange(false)
     } catch (error) {

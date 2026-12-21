@@ -305,7 +305,28 @@ func AssignSubscription(tokenId, planId int, days int, note string, createdBy in
 }
 
 func RevokeSubscription(id int) error {
-	return DB.Model(&Subscription{}).Where("id = ?", id).Update("status", SubscriptionInactive).Error
+	var sub Subscription
+	if err := DB.First(&sub, id).Error; err != nil {
+		return err
+	}
+	if err := DB.Model(&Subscription{}).Where("id = ?", id).Update("status", SubscriptionInactive).Error; err != nil {
+		return err
+	}
+	// 撤销套餐后同步停用对应密钥，避免回退为「未分配套餐不限量」。
+	var token Token
+	if err := DB.Select("id", "key", "billing_mode").First(&token, sub.TokenId).Error; err == nil {
+		if NormalizeBillingMode(token.BillingMode) == BillingModePlan {
+			if err := DB.Model(&Token{}).Where("id = ?", token.Id).Update("status", common.TokenStatusDisabled).Error; err != nil {
+				return err
+			}
+			if token.Key != "" {
+				if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
+					common.SysLog(common.LogText("failed to invalidate token cache after revoke: %s", cacheErr.Error()))
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------- 用量

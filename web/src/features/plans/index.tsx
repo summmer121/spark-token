@@ -93,6 +93,7 @@ export function PlansPage() {
         queryClient.invalidateQueries({ queryKey: ['plans'] }),
         queryClient.invalidateQueries({ queryKey: ['token-plan-status'] }),
         queryClient.invalidateQueries({ queryKey: ['plan-quota-overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['billing-overview'] }),
       ])
       setEditing(null)
     } catch (error) {

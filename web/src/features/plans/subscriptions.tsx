@@ -97,6 +97,7 @@ export function SubscriptionsContent() {
       toast.success(t('Revoked'))
       await queryClient.invalidateQueries({ queryKey: ['subscription-details'] })
       await queryClient.invalidateQueries({ queryKey: ['plan-quota-overview'] })
+      await queryClient.invalidateQueries({ queryKey: ['billing-overview'] })
       await queryClient.invalidateQueries({ queryKey: ['token-plan-status'] })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
@@ -109,6 +110,7 @@ export function SubscriptionsContent() {
       toast.success(t('Traffic reset'))
       await queryClient.invalidateQueries({ queryKey: ['subscription-details'] })
       await queryClient.invalidateQueries({ queryKey: ['plan-quota-overview'] })
+      await queryClient.invalidateQueries({ queryKey: ['billing-overview'] })
       await queryClient.invalidateQueries({ queryKey: ['token-plan-status'] })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))

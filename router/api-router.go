@@ -214,6 +214,7 @@ func SetApiRouter(router *gin.Engine) {
 		modelRoute.POST("/aliases/save", controller.SaveModelAlias)
 		modelRoute.DELETE("/aliases/:id", controller.DeleteModelAlias)
 		planRoute.GET("/quota-overview", middleware.AdminAuth(), controller.GetPlanQuotaOverview)
+		planRoute.GET("/billing-overview", middleware.AdminAuth(), controller.GetBillingOverview)
 		planRoute.GET("/subscriptions/detail", middleware.AdminAuth(), controller.GetSubscriptionDetails)
 		planRoute.GET("/blocked-logs", middleware.AdminAuth(), controller.GetPlanBlockLogs)
 

@@ -94,6 +94,87 @@ func RecordTokenBillingUsage(tokenId int, modelName, group string, promptTokens,
 	}
 }
 
+type TokenPackOverviewRow struct {
+	TokenId    int     `json:"token_id"`
+	TokenName  string  `json:"token_name"`
+	Total      int64   `json:"total"`
+	Used       int64   `json:"used"`
+	Remaining  int64   `json:"remaining"`
+	CacheRatio float64 `json:"cache_ratio"`
+	Blocked    bool    `json:"blocked"`
+	Enabled    bool    `json:"enabled"`
+}
+
+type WalletOverviewRow struct {
+	TokenId    int     `json:"token_id"`
+	TokenName  string  `json:"token_name"`
+	Balance    int64   `json:"balance"`
+	BalanceUSD float64 `json:"balance_usd"`
+	Blocked    bool    `json:"blocked"`
+	Enabled    bool    `json:"enabled"`
+}
+
+type BillingOverview struct {
+	Subscriptions []SubscriptionDetailRow `json:"subscriptions"`
+	TokenPacks    []TokenPackOverviewRow  `json:"token_packs"`
+	Wallets       []WalletOverviewRow     `json:"wallets"`
+}
+
+// GetBillingOverview 管理端统一计费总览：按套餐窗口 / 一次性Token包 / 钱包余额分模块返回。
+func GetBillingOverview() (*BillingOverview, error) {
+	status := SubscriptionActive
+	subs, err := ListSubscriptionDetails(&status)
+	if err != nil {
+		return nil, err
+	}
+	overview := &BillingOverview{
+		Subscriptions: subs,
+		TokenPacks:    make([]TokenPackOverviewRow, 0),
+		Wallets:       make([]WalletOverviewRow, 0),
+	}
+
+	var packTokens []Token
+	if err := DB.Where("billing_mode = ?", BillingModeTokenPack).Order("id desc").Find(&packTokens).Error; err != nil {
+		return nil, err
+	}
+	for _, token := range packTokens {
+		remaining := token.TokenPackTotal - token.TokenPackUsed
+		if remaining < 0 {
+			remaining = 0
+		}
+		overview.TokenPacks = append(overview.TokenPacks, TokenPackOverviewRow{
+			TokenId:    token.Id,
+			TokenName:  token.Name,
+			Total:      token.TokenPackTotal,
+			Used:       token.TokenPackUsed,
+			Remaining:  remaining,
+			CacheRatio: token.TokenPackCacheRatio,
+			Blocked:    token.TokenPackTotal <= 0 || token.TokenPackUsed >= token.TokenPackTotal,
+			Enabled:    token.Status == common.TokenStatusEnabled,
+		})
+	}
+
+	var walletTokens []Token
+	if err := DB.Where("billing_mode = ?", BillingModeWallet).Order("id desc").Find(&walletTokens).Error; err != nil {
+		return nil, err
+	}
+	for _, token := range walletTokens {
+		usd := 0.0
+		if common.QuotaPerUnit > 0 {
+			usd = float64(token.WalletBalance) / common.QuotaPerUnit
+		}
+		overview.Wallets = append(overview.Wallets, WalletOverviewRow{
+			TokenId:    token.Id,
+			TokenName:  token.Name,
+			Balance:    token.WalletBalance,
+			BalanceUSD: usd,
+			Blocked:    token.WalletBalance <= 0,
+			Enabled:    token.Status == common.TokenStatusEnabled,
+		})
+	}
+	return overview, nil
+}
+
 func GetTokenBillingStatus(token *Token) *PlanStatusSnapshot {
 	if token == nil {
 		return nil

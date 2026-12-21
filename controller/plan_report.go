@@ -74,6 +74,16 @@ func GetPlanQuotaOverview(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": rows})
 }
 
+// GetBillingOverview 管理端统一计费总览（套餐窗口 / Token 包 / 钱包余额）。
+func GetBillingOverview(c *gin.Context) {
+	overview, err := model.GetBillingOverview()
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": overview})
+}
+
 // GetSubscriptionDetails 管理端订阅明细。
 func GetSubscriptionDetails(c *gin.Context) {
 	var status *int

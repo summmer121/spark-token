@@ -15,27 +15,23 @@ export function getApiKeyModelGroups(apiKey: ApiKeyModelSource): string[] {
   return [apiKey.group || '']
 }
 
-/** 按分组列表并行拉取模型，单个分组失败不影响其他分组。 */
+/** 按分组拉取模型；多分组一次请求由后端合并去重。 */
 export async function fetchModelsForGroups(groups: string[]): Promise<string[]> {
-  const unique = [...new Set(groups.map((group) => group.trim()))]
+  const unique = [...new Set(groups.map((group) => group.trim()).filter(Boolean))]
   if (unique.length === 0) unique.push('')
-  const results = await Promise.allSettled(
-    unique.map((group) =>
-      api.get<{ success: boolean; data?: string[] }>('/api/user/models', {
-        params: { group },
-      })
+  const params =
+    unique.length > 1 ? { groups: unique.join(',') } : { group: unique[0] }
+  try {
+    const res = await api.get<{ success: boolean; data?: string[] }>(
+      '/api/user/models',
+      { params }
     )
-  )
-  const merged = new Set<string>()
-  let succeeded = 0
-  for (const result of results) {
-    if (result.status !== 'fulfilled') continue
-    succeeded++
-    for (const item of result.value.data.data ?? []) {
-      if (typeof item === 'string' && item) merged.add(item)
-    }
+    return (res.data.data ?? []).filter(
+      (item): item is string => typeof item === 'string' && item.length > 0
+    )
+  } catch {
+    return []
   }
-  return succeeded === 0 ? [] : [...merged]
 }
 
 /** 解析某个密钥可用模型：优先使用 model_limits，否则按其实际分组拉取并合并。 */

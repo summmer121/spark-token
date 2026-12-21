@@ -514,6 +514,7 @@ export function ApiKeysMutateDrawer({
           queryClient.invalidateQueries({ queryKey: ['api-key', currentRow.id] }),
           queryClient.invalidateQueries({ queryKey: ['subscription-details'] }),
           queryClient.invalidateQueries({ queryKey: ['plan-report'] }),
+          queryClient.invalidateQueries({ queryKey: ['billing-overview'] }),
         ])
         onOpenChange(false)
         triggerRefresh()

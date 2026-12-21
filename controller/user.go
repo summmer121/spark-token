@@ -345,21 +345,53 @@ func GetUserModels(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	groups := service.GetUserUsableGroups(user.Group)
-	group := c.Query("group")
+	usableGroups := service.GetUserUsableGroups(user.Group)
+	group := strings.TrimSpace(c.Query("group"))
+	groupsParam := strings.TrimSpace(c.Query("groups"))
+	if groupsParam == "" {
+		groupsParam = strings.TrimSpace(c.Query("auto_groups"))
+	}
 	var groupsToQuery []string
-	switch {
-	case group == "":
-		for g := range groups {
-			groupsToQuery = append(groupsToQuery, g)
+	seen := make(map[string]struct{})
+	addGroup := func(g string) {
+		g = strings.TrimSpace(g)
+		if g == "" || g == "auto" {
+			return
 		}
-	case group == "auto":
-		if _, ok := groups[group]; ok {
-			groupsToQuery = service.GetUserAutoGroup(user.Group)
+		if _, ok := usableGroups[g]; !ok {
+			return
 		}
-	default:
-		if _, ok := groups[group]; ok {
-			groupsToQuery = []string{group}
+		if _, ok := seen[g]; ok {
+			return
+		}
+		seen[g] = struct{}{}
+		groupsToQuery = append(groupsToQuery, g)
+	}
+	if groupsParam != "" {
+		// 显式传入分组列表，例如多分组 auto 密钥的 auto_groups 快照
+		for _, g := range strings.Split(groupsParam, ",") {
+			addGroup(g)
+		}
+	} else {
+		switch group {
+		case "":
+			for g := range usableGroups {
+				addGroup(g)
+			}
+		case "auto":
+			autoGroups := service.GetUserAutoGroup(user.Group)
+			if len(autoGroups) > 0 {
+				for _, g := range autoGroups {
+					addGroup(g)
+				}
+			} else {
+				// 没有全局 auto 顺序时退化为所有可用分组，避免返回空列表
+				for g := range usableGroups {
+					addGroup(g)
+				}
+			}
+		default:
+			addGroup(group)
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{

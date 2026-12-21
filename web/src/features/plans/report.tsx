@@ -17,6 +17,7 @@ import {
 import { HeaderFilterInput } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
 import { api } from '@/lib/api'
+import { formatQuotaWithCurrency } from '@/lib/currency'
 
 import { DualAxisChart, StackedDailyChart, TopRankChart, WindowHeatmap } from './charts'
 import { formatM } from './format'
@@ -55,6 +56,32 @@ type SubscriptionRow = {
   note: string
   blocked: boolean
   windows: QuotaWindow[]
+}
+
+type TokenPackRow = {
+  token_id: number
+  token_name: string
+  total: number
+  used: number
+  remaining: number
+  cache_ratio: number
+  blocked: boolean
+  enabled: boolean
+}
+
+type WalletRow = {
+  token_id: number
+  token_name: string
+  balance: number
+  balance_usd: number
+  blocked: boolean
+  enabled: boolean
+}
+
+type BillingOverviewData = {
+  subscriptions: SubscriptionRow[]
+  token_packs: TokenPackRow[]
+  wallets: WalletRow[]
 }
 
 type ReportPayload = {
@@ -107,22 +134,27 @@ export function PlanUsageReportPage() {
     },
   })
 
-  // 订阅明细与「订阅明细」页共用同一接口和缓存键，保证两处数据一致
+  // 统一计费总览：套餐窗口 / 一次性 Token 包 / 钱包余额
   const {
-    data: subscriptionRows = [],
+    data: billingOverview,
     isFetching: quotaLoading,
-    refetch: refetchSubscriptions,
+    refetch: refetchOverview,
   } = useQuery({
-    queryKey: ['subscription-details', '1'],
+    queryKey: ['billing-overview'],
     refetchInterval: 60_000,
     queryFn: async () => {
-      const res = await api.get<{ success: boolean; data?: SubscriptionRow[] }>(
-        '/api/plan/subscriptions/detail',
-        { params: { status: '1' } }
+      const res = await api.get<{ success: boolean; data?: BillingOverviewData }>(
+        '/api/plan/billing-overview'
       )
-      return res.data.data ?? []
+      return (
+        res.data.data ?? { subscriptions: [], token_packs: [], wallets: [] }
+      )
     },
   })
+
+  const subscriptionRows = billingOverview?.subscriptions ?? []
+  const tokenPackRows = billingOverview?.token_packs ?? []
+  const walletRows = billingOverview?.wallets ?? []
 
   const filteredSubscriptions = useMemo(() => {
     const q = keyword.trim().toLowerCase()
@@ -134,6 +166,20 @@ export function PlanUsageReportPage() {
           row.plan_title.toLowerCase().includes(q))
     )
   }, [subscriptionRows, planId, keyword])
+
+  const filteredTokenPacks = useMemo(() => {
+    const q = keyword.trim().toLowerCase()
+    return tokenPackRows.filter(
+      (row) => !q || row.token_name.toLowerCase().includes(q)
+    )
+  }, [tokenPackRows, keyword])
+
+  const filteredWallets = useMemo(() => {
+    const q = keyword.trim().toLowerCase()
+    return walletRows.filter(
+      (row) => !q || row.token_name.toLowerCase().includes(q)
+    )
+  }, [walletRows, keyword])
 
   const quotaRows: QuotaOverviewRow[] = useMemo(
     () =>
@@ -224,7 +270,7 @@ export function PlanUsageReportPage() {
             <ArrowLeft className='mr-1 size-4' />
             {t('Plans')}
           </Button>
-          <Button size='sm' variant='outline' onClick={() => void Promise.all([refetch(), refetchSubscriptions()])}>
+          <Button size='sm' variant='outline' onClick={() => void Promise.all([refetch(), refetchOverview()])}>
             <RefreshCw className={`mr-1 size-4 ${isFetching || quotaLoading ? 'animate-spin' : ''}`} />
             {t('Refresh')}
           </Button>
@@ -276,112 +322,242 @@ export function PlanUsageReportPage() {
             </span>
           </div>
 
-          {/* 订阅明细：与「订阅明细」页共用同一接口，四窗口用量保持实时一致 */}
+          {/* 统一计费总览：按计费模块分段展示 */}
           <div className='rounded-lg border'>
-            <div className='flex items-center justify-between border-b px-3 py-2'>
-              <span className='text-sm font-semibold'>{t('Subscription details')}</span>
+            <div className='flex items-center gap-2 border-b px-3 py-2'>
+              <span className='text-sm font-semibold'>统一计费总览</span>
               <span className='text-muted-foreground text-xs'>
-                {filteredSubscriptions.length} {t('keys')}
+                {filteredSubscriptions.length + filteredTokenPacks.length + filteredWallets.length}{' '}
+                {t('keys')}
               </span>
             </div>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>
-                    <HeaderFilterInput
-                      label={t('Key')}
-                      value={keyword}
-                      onChange={setKeyword}
-                      placeholder={t('Filter by key name')}
-                    />
-                  </TableHead>
-                  <TableHead>{t('Plan')}</TableHead>
-                  <TableHead>{t('Status')}</TableHead>
-                  {['5h', '1d', '7d', '30d'].map((kind) => (
-                    <TableHead key={kind} className='text-right'>
-                      {kind === '5h' ? '5 小时' : kind === '1d' ? '1 天' : kind === '7d' ? '7 天' : '30 天'}
-                    </TableHead>
-                  ))}
-                  <TableHead className='text-right'>{t('Start')}</TableHead>
-                  <TableHead className='text-right'>{t('Expires')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredSubscriptions.length === 0 ? (
+
+            {/* 套餐窗口 */}
+            <div className='border-b'>
+              <div className='bg-muted/30 flex items-center justify-between px-3 py-2'>
+                <span className='text-xs font-semibold'>套餐窗口</span>
+                <span className='text-muted-foreground text-[11px]'>
+                  {filteredSubscriptions.length} {t('keys')}
+                </span>
+              </div>
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={9} className='text-muted-foreground py-6 text-center text-sm'>
-                      {quotaLoading ? t('Loading') : t('No active plan subscriptions')}
-                    </TableCell>
+                    <TableHead>
+                      <HeaderFilterInput
+                        label={t('Key')}
+                        value={keyword}
+                        onChange={setKeyword}
+                        placeholder={t('Filter by key name')}
+                      />
+                    </TableHead>
+                    <TableHead>{t('Plan')}</TableHead>
+                    <TableHead>{t('Status')}</TableHead>
+                    {['5h', '1d', '7d', '30d'].map((kind) => (
+                      <TableHead key={kind} className='text-right'>
+                        {kind === '5h' ? '5 小时' : kind === '1d' ? '1 天' : kind === '7d' ? '7 天' : '30 天'}
+                      </TableHead>
+                    ))}
+                    <TableHead className='text-right'>{t('Start')}</TableHead>
+                    <TableHead className='text-right'>{t('Expires')}</TableHead>
                   </TableRow>
-                ) : (
-                  filteredSubscriptions.map((row) => {
-                    const expired =
-                      row.status === 1 && row.end_at > 0 && row.end_at < Date.now() / 1000
-                    const active = row.status === 1 && !expired
-                    return (
-                      <TableRow key={row.id} title={row.note || undefined}>
-                        <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
-                        <TableCell>{row.plan_title}</TableCell>
-                        <TableCell>
-                          {expired ? (
-                            <Badge variant='outline'>{t('Expired')}</Badge>
-                          ) : active ? (
-                            row.blocked ? (
-                              <Badge variant='destructive'>{t('Exhausted')}</Badge>
+                </TableHeader>
+                <TableBody>
+                  {filteredSubscriptions.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={9} className='text-muted-foreground py-5 text-center text-sm'>
+                        {quotaLoading ? t('Loading') : '暂无套餐窗口密钥'}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredSubscriptions.map((row) => {
+                      const expired =
+                        row.status === 1 && row.end_at > 0 && row.end_at < Date.now() / 1000
+                      const active = row.status === 1 && !expired
+                      return (
+                        <TableRow key={row.id} title={row.note || undefined}>
+                          <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
+                          <TableCell>{row.plan_title}</TableCell>
+                          <TableCell>
+                            {expired ? (
+                              <Badge variant='outline'>{t('Expired')}</Badge>
+                            ) : active ? (
+                              row.blocked ? (
+                                <Badge variant='destructive'>{t('Exhausted')}</Badge>
+                              ) : (
+                                <Badge variant='secondary'>{t('Active')}</Badge>
+                              )
                             ) : (
-                              <Badge variant='secondary'>{t('Active')}</Badge>
-                            )
-                          ) : (
-                            <Badge variant='outline'>{t('Revoked')}</Badge>
-                          )}
-                        </TableCell>
-                        {['5h', '1d', '7d', '30d'].map((kind) => {
-                          const window = row.windows.find((item) => item.kind === kind)
-                          if (!window || window.limit <= 0) {
+                              <Badge variant='outline'>{t('Revoked')}</Badge>
+                            )}
+                          </TableCell>
+                          {['5h', '1d', '7d', '30d'].map((kind) => {
+                            const window = row.windows.find((item) => item.kind === kind)
+                            if (!window || window.limit <= 0) {
+                              return (
+                                <TableCell key={kind} className='text-muted-foreground text-right text-xs'>
+                                  不限
+                                </TableCell>
+                              )
+                            }
+                            const ratio = Math.min(1, window.used / window.limit)
+                            const range =
+                              window.start_at && window.end_at
+                                ? `${new Date(window.start_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} → ${new Date(window.end_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                                : undefined
                             return (
-                              <TableCell key={kind} className='text-muted-foreground text-right text-xs'>
-                                不限
+                              <TableCell key={kind} title={range ? `本周期：${range}` : undefined} className='text-right'>
+                                <div className='ml-auto w-24 space-y-1'>
+                                  <div className='text-[11px] tabular-nums'>
+                                    <span className={ratio >= 0.9 ? 'text-destructive font-medium' : ''}>
+                                      {formatM(window.used)}
+                                    </span>
+                                    <span className='text-muted-foreground'> / {formatM(window.limit)}</span>
+                                  </div>
+                                  <div className='bg-muted h-1 overflow-hidden rounded-full'>
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        ratio >= 0.9 ? 'bg-destructive' : ratio >= 0.7 ? 'bg-amber-500' : 'bg-primary'
+                                      }`}
+                                      style={{ width: `${Math.max(2, ratio * 100)}%` }}
+                                    />
+                                  </div>
+                                </div>
                               </TableCell>
                             )
-                          }
-                          const ratio = Math.min(1, window.used / window.limit)
-                          const range =
-                            window.start_at && window.end_at
-                              ? `${new Date(window.start_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} → ${new Date(window.end_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
-                              : undefined
-                          return (
-                            <TableCell key={kind} title={range ? `本周期：${range}` : undefined} className='text-right'>
-                              <div className='ml-auto w-24 space-y-1'>
-                                <div className='text-[11px] tabular-nums'>
-                                  <span className={ratio >= 0.9 ? 'text-destructive font-medium' : ''}>
-                                    {formatM(window.used)}
-                                  </span>
-                                  <span className='text-muted-foreground'> / {formatM(window.limit)}</span>
-                                </div>
-                                <div className='bg-muted h-1 overflow-hidden rounded-full'>
-                                  <div
-                                    className={`h-full rounded-full ${
-                                      ratio >= 0.9 ? 'bg-destructive' : ratio >= 0.7 ? 'bg-amber-500' : 'bg-primary'
-                                    }`}
-                                    style={{ width: `${Math.max(2, ratio * 100)}%` }}
-                                  />
-                                </div>
+                          })}
+                          <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
+                            {formatDate(row.start_at)}
+                          </TableCell>
+                          <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
+                            {row.end_at ? new Date(row.end_at * 1000).toLocaleDateString('zh-CN') : '—'}
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+
+            {/* 一次性 Token 包 */}
+            <div className='border-b'>
+              <div className='bg-muted/30 flex items-center justify-between px-3 py-2'>
+                <span className='text-xs font-semibold'>一次性 Token 包</span>
+                <span className='text-muted-foreground text-[11px]'>
+                  {filteredTokenPacks.length} {t('keys')}
+                </span>
+              </div>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('Key')}</TableHead>
+                    <TableHead>{t('Status')}</TableHead>
+                    <TableHead className='text-right'>总额</TableHead>
+                    <TableHead className='text-right'>已用</TableHead>
+                    <TableHead className='text-right'>剩余</TableHead>
+                    <TableHead className='text-right'>缓存计入</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredTokenPacks.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className='text-muted-foreground py-5 text-center text-sm'>
+                        {quotaLoading ? t('Loading') : '暂无一次性 Token 包密钥'}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredTokenPacks.map((row) => {
+                      const ratio = row.total > 0 ? Math.min(1, row.used / row.total) : 1
+                      return (
+                        <TableRow key={row.token_id}>
+                          <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
+                          <TableCell>
+                            {!row.enabled ? (
+                              <Badge variant='outline'>已停用</Badge>
+                            ) : row.blocked ? (
+                              <Badge variant='destructive'>已用完</Badge>
+                            ) : (
+                              <Badge variant='secondary'>{t('Active')}</Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className='text-right text-xs tabular-nums'>{formatM(row.total)}</TableCell>
+                          <TableCell className='text-right text-xs tabular-nums'>{formatM(row.used)}</TableCell>
+                          <TableCell className='text-right text-xs tabular-nums'>
+                            <div className='ml-auto w-24 space-y-1'>
+                              <div className={row.blocked ? 'text-destructive font-medium' : ''}>
+                                {formatM(row.remaining)}
                               </div>
-                            </TableCell>
-                          )
-                        })}
-                        <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
-                          {formatDate(row.start_at)}
+                              <div className='bg-muted h-1 overflow-hidden rounded-full'>
+                                <div
+                                  className={`h-full rounded-full ${
+                                    ratio >= 0.9 ? 'bg-destructive' : ratio >= 0.7 ? 'bg-amber-500' : 'bg-primary'
+                                  }`}
+                                  style={{ width: `${Math.max(2, ratio * 100)}%` }}
+                                />
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className='text-right text-xs tabular-nums'>
+                            {Math.round((row.cache_ratio ?? 1) * 100)}%
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+
+            {/* 钱包余额 */}
+            <div>
+              <div className='bg-muted/30 flex items-center justify-between px-3 py-2'>
+                <span className='text-xs font-semibold'>钱包余额</span>
+                <span className='text-muted-foreground text-[11px]'>
+                  {filteredWallets.length} {t('keys')}
+                </span>
+              </div>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t('Key')}</TableHead>
+                    <TableHead>{t('Status')}</TableHead>
+                    <TableHead className='text-right'>当前余额</TableHead>
+                    <TableHead className='text-right'>约 USD</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredWallets.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={4} className='text-muted-foreground py-5 text-center text-sm'>
+                        {quotaLoading ? t('Loading') : '暂无钱包余额密钥'}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredWallets.map((row) => (
+                      <TableRow key={row.token_id}>
+                        <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
+                        <TableCell>
+                          {!row.enabled ? (
+                            <Badge variant='outline'>已停用</Badge>
+                          ) : row.blocked ? (
+                            <Badge variant='destructive'>余额不足</Badge>
+                          ) : (
+                            <Badge variant='secondary'>{t('Active')}</Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className='text-right text-xs tabular-nums'>
+                          {formatQuotaWithCurrency(row.balance)}
                         </TableCell>
                         <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
-                          {row.end_at ? new Date(row.end_at * 1000).toLocaleDateString('zh-CN') : '—'}
+                          ${Number(row.balance_usd ?? 0).toFixed(4)}
                         </TableCell>
                       </TableRow>
-                    )
-                  })
-                )}
-              </TableBody>
-            </Table>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
           </div>
 
           {/* 区间报表 */}
