@@ -45,8 +45,8 @@ import {
 } from '@/components/ui/tooltip'
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
-import { buildCurlSnippet } from '@/lib/channel-connection-info'
 import { PlanBindDialog } from './plan-bind-dialog'
+import { CopyConnectionDialog } from './dialogs/copy-connection-dialog'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
 
@@ -114,6 +114,9 @@ export function DataTableRowActions<TData>({
   const role = useAuthStore((state) => state.auth.user?.role)
   const isAdmin = Boolean(role && role >= ROLE.ADMIN)
   const [planDialogOpen, setPlanDialogOpen] = useState(false)
+  const [connectionDialogOpen, setConnectionDialogOpen] = useState(false)
+  const [connectionKey, setConnectionKey] = useState('')
+  const [connectionModels, setConnectionModels] = useState<string[]>([])
   const apiKey = apiKeySchema.parse(row.original)
   const {
     setOpen,
@@ -232,9 +235,9 @@ export function DataTableRowActions<TData>({
             const realKey = await resolveRealKey(apiKey.id)
             if (!realKey) return
             const models = await resolveAllowedModels(apiKey)
-            const connStr = buildCurlSnippet(realKey, getServerAddress(), models)
-            const ok = await copyToClipboard(connStr)
-            if (ok) toast.success(t('Copied'))
+            setConnectionKey(realKey)
+            setConnectionModels(models)
+            setConnectionDialogOpen(true)
           }}
         >
           {t('Copy Connection Info')}
@@ -288,6 +291,13 @@ export function DataTableRowActions<TData>({
         onOpenChange={setPlanDialogOpen}
         tokenIds={[apiKey.id]}
         tokenLabel={apiKey.name}
+      />
+      <CopyConnectionDialog
+        open={connectionDialogOpen}
+        onOpenChange={setConnectionDialogOpen}
+        tokenKey={connectionKey}
+        models={connectionModels}
+        serverAddress={getServerAddress()}
       />
     </div>
   )

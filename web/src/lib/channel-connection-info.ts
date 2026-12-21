@@ -67,22 +67,62 @@ export function parseChannelConnectionInfo(
   return null
 }
 
-/** 生成可直接粘贴执行的 curl 示例 */
-export function buildCurlSnippet(key: string, url: string, models: string[] = []): string {
+export type ConnectionProtocol = 'chat_completions' | 'responses' | 'messages'
+
+export const CONNECTION_PROTOCOLS: Array<{
+  value: ConnectionProtocol
+  label: string
+  path: string
+}> = [
+  { value: 'chat_completions', label: 'Chat Completions', path: '/v1/chat/completions' },
+  { value: 'responses', label: 'Responses', path: '/v1/responses' },
+  { value: 'messages', label: 'Messages (Anthropic)', path: '/v1/messages' },
+]
+
+function quoteShellSingle(value: string): string {
+  return value.replace(/'/g, `'\\''`)
+}
+
+/** 生成可直接粘贴执行的 curl 示例，按模型与协议生成对应请求体 */
+export function buildCurlSnippet(
+  key: string,
+  url: string,
+  model: string,
+  protocol: ConnectionProtocol = 'chat_completions'
+): string {
   const base = url.replace(/\/+$/, '')
-  const model = models[0] || 'your-model-name'
-  const modelHint = models.length > 1 ? `# 可用模型：${models.join(', ')}\n` : ''
-  return `${modelHint}# Base URL：${base}
-# 兼容接口：/v1/chat/completions、/v1/responses、/v1/messages
-curl ${base}/v1/chat/completions \\
-  -H "Authorization: Bearer ${key}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "model": "${model}",
-    "messages": [
-      {"role": "user", "content": "你好，简单介绍一下你自己"}
-    ],
-    "stream": false
-  }'
-`
+  const modelId = model.trim() || 'your-model-name'
+  let path = '/v1/chat/completions'
+  const headers = [`Authorization: Bearer ${key}`, 'Content-Type: application/json']
+  let body: unknown
+
+  if (protocol === 'responses') {
+    path = '/v1/responses'
+    body = {
+      model: modelId,
+      input: '你好，简单介绍一下你自己',
+      stream: false,
+    }
+  } else if (protocol === 'messages') {
+    path = '/v1/messages'
+    headers.splice(0, 1, `x-api-key: ${key}`, 'anthropic-version: 2023-06-01')
+    body = {
+      model: modelId,
+      max_tokens: 1024,
+      messages: [{ role: 'user', content: '你好，简单介绍一下你自己' }],
+      stream: false,
+    }
+  } else {
+    body = {
+      model: modelId,
+      messages: [{ role: 'user', content: '你好，简单介绍一下你自己' }],
+      stream: false,
+    }
+  }
+
+  const json = quoteShellSingle(JSON.stringify(body, null, 2))
+  const headerLines = headers.map((header) => `  -H "${header}" \\`).join('\n')
+  return `curl ${base}${path} \\
+${headerLines}
+  -d '${json}'`
 }
