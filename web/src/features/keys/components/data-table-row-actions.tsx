@@ -91,13 +91,28 @@ async function resolveAllowedModels(apiKey: ApiKey): Promise<string[]> {
       .map((item) => item.trim())
       .filter(Boolean)
   }
+  // 多分组密钥使用 group=auto + auto_groups 快照，需要按每个实际分组分别取模型
+  const groups =
+    apiKey.group === 'auto'
+      ? apiKey.auto_groups?.length
+        ? apiKey.auto_groups
+        : ['auto']
+      : [apiKey.group || '']
   try {
-    const res = await api.get<{ success: boolean; data?: string[] }>(
-      '/api/user/models',
-      { params: { group: apiKey.group || '' } }
+    const responses = await Promise.all(
+      groups.map((group) =>
+        api.get<{ success: boolean; data?: string[] }>('/api/user/models', {
+          params: { group },
+        })
+      )
     )
-    const list = res.data.data ?? []
-    return list.filter((item) => typeof item === 'string' && item)
+    const merged = new Set<string>()
+    for (const res of responses) {
+      for (const item of res.data.data ?? []) {
+        if (typeof item === 'string' && item) merged.add(item)
+      }
+    }
+    return [...merged]
   } catch {
     return []
   }
