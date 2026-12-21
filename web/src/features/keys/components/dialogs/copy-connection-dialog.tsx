@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Combobox } from '@/components/ui/combobox'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
@@ -36,6 +36,11 @@ export function CopyConnectionDialog(props: Props) {
     setModel(props.models[0] ?? '')
     setProtocol('chat_completions')
   }, [props.open, props.models])
+
+  const modelOptions = useMemo(
+    () => props.models.map((item) => ({ value: item, label: item })),
+    [props.models]
+  )
 
   const snippet = useMemo(
     () => buildCurlSnippet(props.tokenKey, props.serverAddress, model, protocol),
@@ -71,22 +76,18 @@ export function CopyConnectionDialog(props: Props) {
       <div className='space-y-4'>
         <div className='space-y-2'>
           <Label htmlFor='copy-connection-model'>{t('Model ID')}</Label>
-          <Input
+          <Combobox
             id='copy-connection-model'
-            list='copy-connection-models'
+            aria-label={t('Model ID')}
+            options={modelOptions}
             value={model}
-            onChange={(event) => setModel(event.target.value)}
-            placeholder={t('输入模型 ID')}
-            autoComplete='off'
+            onValueChange={(value) => setModel(value ?? '')}
+            placeholder={t('请选择模型')}
+            emptyText={t('No models found')}
           />
-          <datalist id='copy-connection-models'>
-            {props.models.map((item) => (
-              <option key={item} value={item} />
-            ))}
-          </datalist>
-          {props.models.length > 0 && (
+          {props.models.length === 0 && (
             <p className='text-muted-foreground text-xs'>
-              {t('可用模型')}: {props.models.join(', ')}
+              当前密钥没有可用模型，请先检查分组模型配置
             </p>
           )}
         </div>
