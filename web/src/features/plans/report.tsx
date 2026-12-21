@@ -15,9 +15,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { HeaderFilterInput } from '@/components/data-table'
+import { Badge } from '@/components/ui/badge'
 import { api } from '@/lib/api'
 
 import { DualAxisChart, StackedDailyChart, TopRankChart, WindowHeatmap } from './charts'
+import { formatM } from './format'
 
 type ReportRow = {
   token_id: number
@@ -37,6 +39,20 @@ type QuotaOverviewRow = {
   token_name: string
   plan_title: string
   end_at: number
+  blocked: boolean
+  windows: QuotaWindow[]
+}
+
+type SubscriptionRow = {
+  id: number
+  token_id: number
+  token_name: string
+  plan_id: number
+  plan_title: string
+  status: number
+  start_at: number
+  end_at: number
+  note: string
   blocked: boolean
   windows: QuotaWindow[]
 }
@@ -67,6 +83,11 @@ function formatTime(unix: number): string {
   return new Date(unix * 1000).toLocaleString('zh-CN', { hour12: false })
 }
 
+function formatDate(unix: number): string {
+  if (!unix) return '永久'
+  return new Date(unix * 1000).toLocaleDateString('zh-CN')
+}
+
 export function PlanUsageReportPage() {
   const { t } = useTranslation()
   const [days, setDays] = useState(7)
@@ -86,15 +107,47 @@ export function PlanUsageReportPage() {
     },
   })
 
-  const { data: quotaRows = [], isFetching: quotaLoading } = useQuery({
-    queryKey: ['plan-quota-overview'],
+  // 订阅明细与「订阅明细」页共用同一接口和缓存键，保证两处数据一致
+  const {
+    data: subscriptionRows = [],
+    isFetching: quotaLoading,
+    refetch: refetchSubscriptions,
+  } = useQuery({
+    queryKey: ['subscription-details', '1'],
+    refetchInterval: 60_000,
     queryFn: async () => {
-      const res = await api.get<{ success: boolean; data?: QuotaOverviewRow[] }>(
-        '/api/plan/quota-overview'
+      const res = await api.get<{ success: boolean; data?: SubscriptionRow[] }>(
+        '/api/plan/subscriptions/detail',
+        { params: { status: '1' } }
       )
       return res.data.data ?? []
     },
   })
+
+  const filteredSubscriptions = useMemo(() => {
+    const q = keyword.trim().toLowerCase()
+    return subscriptionRows.filter(
+      (row) =>
+        (!planId || row.plan_id === planId) &&
+        (!q ||
+          row.token_name.toLowerCase().includes(q) ||
+          row.plan_title.toLowerCase().includes(q))
+    )
+  }, [subscriptionRows, planId, keyword])
+
+  const quotaRows: QuotaOverviewRow[] = useMemo(
+    () =>
+      filteredSubscriptions.map((row) => ({
+        subscription_id: row.id,
+        token_id: row.token_id,
+        token_name: row.token_name,
+        plan_title: row.plan_title,
+        end_at: row.end_at,
+        blocked: row.blocked,
+        windows: row.windows,
+      })),
+    [filteredSubscriptions]
+  )
 
   const { data, isFetching, refetch } = useQuery({
     queryKey: ['plan-report', range.start, range.end, planId, keyword],
@@ -171,8 +224,8 @@ export function PlanUsageReportPage() {
             <ArrowLeft className='mr-1 size-4' />
             {t('Plans')}
           </Button>
-          <Button size='sm' variant='outline' onClick={() => void refetch()}>
-            <RefreshCw className={`mr-1 size-4 ${isFetching ? 'animate-spin' : ''}`} />
+          <Button size='sm' variant='outline' onClick={() => void Promise.all([refetch(), refetchSubscriptions()])}>
+            <RefreshCw className={`mr-1 size-4 ${isFetching || quotaLoading ? 'animate-spin' : ''}`} />
             {t('Refresh')}
           </Button>
           <Button size='sm' onClick={exportCsv} disabled={rows.length === 0}>
@@ -223,95 +276,109 @@ export function PlanUsageReportPage() {
             </span>
           </div>
 
-          {/* 当前额度：四窗口实时用量表 */}
+          {/* 订阅明细：与「订阅明细」页共用同一接口，四窗口用量保持实时一致 */}
           <div className='rounded-lg border'>
             <div className='flex items-center justify-between border-b px-3 py-2'>
-              <span className='text-sm font-semibold'>{t('Current plan quota')}</span>
+              <span className='text-sm font-semibold'>{t('Subscription details')}</span>
               <span className='text-muted-foreground text-xs'>
-                {quotaRows.length} {t('keys')}
+                {filteredSubscriptions.length} {t('keys')}
               </span>
             </div>
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>
-                  <HeaderFilterInput
-                    label={t('Key')}
-                    value={keyword}
-                    onChange={setKeyword}
-                    placeholder={t('Filter by key name')}
-                  />
-                </TableHead>
+                    <HeaderFilterInput
+                      label={t('Key')}
+                      value={keyword}
+                      onChange={setKeyword}
+                      placeholder={t('Filter by key name')}
+                    />
+                  </TableHead>
                   <TableHead>{t('Plan')}</TableHead>
+                  <TableHead>{t('Status')}</TableHead>
                   {['5h', '1d', '7d', '30d'].map((kind) => (
                     <TableHead key={kind} className='text-right'>
                       {kind === '5h' ? '5 小时' : kind === '1d' ? '1 天' : kind === '7d' ? '7 天' : '30 天'}
                     </TableHead>
                   ))}
+                  <TableHead className='text-right'>{t('Start')}</TableHead>
                   <TableHead className='text-right'>{t('Expires')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {quotaRows.length === 0 ? (
+                {filteredSubscriptions.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className='text-muted-foreground py-6 text-center text-sm'>
+                    <TableCell colSpan={9} className='text-muted-foreground py-6 text-center text-sm'>
                       {quotaLoading ? t('Loading') : t('No active plan subscriptions')}
                     </TableCell>
                   </TableRow>
                 ) : (
-                  quotaRows.map((row) => (
-                    <TableRow key={row.subscription_id}>
-                      <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
-                      <TableCell>
-                        <span className='flex items-center gap-1.5'>
-                          {row.plan_title}
-                          {row.blocked && (
-                            <span className='text-destructive text-[10px] font-medium'>
-                              {t('Exhausted')}
-                            </span>
+                  filteredSubscriptions.map((row) => {
+                    const expired =
+                      row.status === 1 && row.end_at > 0 && row.end_at < Date.now() / 1000
+                    const active = row.status === 1 && !expired
+                    return (
+                      <TableRow key={row.id} title={row.note || undefined}>
+                        <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
+                        <TableCell>{row.plan_title}</TableCell>
+                        <TableCell>
+                          {expired ? (
+                            <Badge variant='outline'>{t('Expired')}</Badge>
+                          ) : active ? (
+                            row.blocked ? (
+                              <Badge variant='destructive'>{t('Exhausted')}</Badge>
+                            ) : (
+                              <Badge variant='secondary'>{t('Active')}</Badge>
+                            )
+                          ) : (
+                            <Badge variant='outline'>{t('Revoked')}</Badge>
                           )}
-                        </span>
-                      </TableCell>
-                      {['5h', '1d', '7d', '30d'].map((kind) => {
-                        const window = row.windows.find((item) => item.kind === kind)
-                        if (!window || window.limit <= 0) {
+                        </TableCell>
+                        {['5h', '1d', '7d', '30d'].map((kind) => {
+                          const window = row.windows.find((item) => item.kind === kind)
+                          if (!window || window.limit <= 0) {
+                            return (
+                              <TableCell key={kind} className='text-muted-foreground text-right text-xs'>
+                                不限
+                              </TableCell>
+                            )
+                          }
+                          const ratio = Math.min(1, window.used / window.limit)
+                          const range =
+                            window.start_at && window.end_at
+                              ? `${new Date(window.start_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} → ${new Date(window.end_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                              : undefined
                           return (
-                            <TableCell key={kind} className='text-muted-foreground text-right text-xs'>
-                              不限
+                            <TableCell key={kind} title={range ? `本周期：${range}` : undefined} className='text-right'>
+                              <div className='ml-auto w-24 space-y-1'>
+                                <div className='text-[11px] tabular-nums'>
+                                  <span className={ratio >= 0.9 ? 'text-destructive font-medium' : ''}>
+                                    {formatM(window.used)}
+                                  </span>
+                                  <span className='text-muted-foreground'> / {formatM(window.limit)}</span>
+                                </div>
+                                <div className='bg-muted h-1 overflow-hidden rounded-full'>
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      ratio >= 0.9 ? 'bg-destructive' : ratio >= 0.7 ? 'bg-amber-500' : 'bg-primary'
+                                    }`}
+                                    style={{ width: `${Math.max(2, ratio * 100)}%` }}
+                                  />
+                                </div>
+                              </div>
                             </TableCell>
                           )
-                        }
-                        const ratio = Math.min(1, window.used / window.limit)
-                        const range =
-                          window.start_at && window.end_at
-                            ? `${new Date(window.start_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} → ${new Date(window.end_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`
-                            : undefined
-                        return (
-                          <TableCell key={kind} title={range ? `本周期：${range}` : undefined} className='text-right'>
-                            <div className='ml-auto w-24 space-y-1'>
-                              <div className='text-[11px] tabular-nums'>
-                                <span className={ratio >= 0.9 ? 'text-destructive font-medium' : ''}>
-                                  {compact(window.used)}
-                                </span>
-                                <span className='text-muted-foreground'> / {compact(window.limit)}</span>
-                              </div>
-                              <div className='bg-muted h-1 overflow-hidden rounded-full'>
-                                <div
-                                  className={`h-full rounded-full ${
-                                    ratio >= 0.9 ? 'bg-destructive' : ratio >= 0.7 ? 'bg-amber-500' : 'bg-primary'
-                                  }`}
-                                  style={{ width: `${Math.max(2, ratio * 100)}%` }}
-                                />
-                              </div>
-                            </div>
-                          </TableCell>
-                        )
-                      })}
-                      <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
-                        {row.end_at ? new Date(row.end_at * 1000).toLocaleDateString('zh-CN') : '—'}
-                      </TableCell>
-                    </TableRow>
-                  ))
+                        })}
+                        <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
+                          {formatDate(row.start_at)}
+                        </TableCell>
+                        <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
+                          {row.end_at ? new Date(row.end_at * 1000).toLocaleDateString('zh-CN') : '—'}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })
                 )}
               </TableBody>
             </Table>
