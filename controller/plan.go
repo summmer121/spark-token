@@ -131,6 +131,7 @@ func AssignTokenBilling(c *gin.Context) {
 		TokenPackTotal      int64   `json:"token_pack_total"`
 		TokenPackCacheRatio float64 `json:"token_pack_cache_ratio"`
 		WalletBalance       int64   `json:"wallet_balance"`
+		WalletDelta         int64   `json:"wallet_delta"`
 	}
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
@@ -153,7 +154,13 @@ func AssignTokenBilling(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{"success": true})
 	case model.BillingModeWallet:
-		if err := model.AssignTokenWallet(tokenIds, payload.WalletBalance, payload.Note, c.GetInt("id")); err != nil {
+		var err error
+		if payload.WalletDelta != 0 {
+			err = model.AdjustTokenWalletBalance(tokenIds, payload.WalletDelta, payload.Note, c.GetInt("id"))
+		} else {
+			err = model.AssignTokenWallet(tokenIds, payload.WalletBalance, payload.Note, c.GetInt("id"))
+		}
+		if err != nil {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 			return
 		}

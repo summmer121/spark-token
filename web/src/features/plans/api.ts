@@ -85,6 +85,7 @@ export async function assignBilling(payload: {
   token_pack_total?: number
   token_pack_cache_ratio?: number
   wallet_balance?: number
+  wallet_delta?: number
 }) {
   const res = await api.post<{ success: boolean; message?: string; data?: unknown }>(
     '/api/plan/assign-billing',

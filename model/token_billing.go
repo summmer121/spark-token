@@ -145,6 +145,71 @@ func invalidateTokenCacheByTokens(tokens []Token) {
 	}
 }
 
+func AdjustTokenWalletBalance(tokenIds []int, delta int64, note string, operatorId int) error {
+	if len(tokenIds) == 0 {
+		return errors.New("请选择密钥")
+	}
+	if delta == 0 {
+		return nil
+	}
+	tx := DB.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+			panic(r)
+		}
+	}()
+	tokens := make([]Token, 0, len(tokenIds))
+	now := common.GetTimestamp()
+	for _, tokenId := range tokenIds {
+		var token Token
+		if err := tx.First(&token, tokenId).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+		if NormalizeBillingMode(token.BillingMode) != BillingModeWallet {
+			tx.Rollback()
+			return errors.New("仅钱包余额模式支持充值或调整余额")
+		}
+		newBalance := token.WalletBalance + delta
+		if newBalance < 0 {
+			tx.Rollback()
+			return errors.New("调整后余额不能为负数")
+		}
+		if err := tx.Model(&Token{}).Where("id = ?", tokenId).UpdateColumn("wallet_balance", newBalance).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+		txType := "adjust"
+		if delta > 0 {
+			txType = "topup"
+		} else if delta < 0 {
+			txType = "deduct"
+		}
+		if err := tx.Create(&TokenWalletTransaction{
+			TokenId:      tokenId,
+			Amount:       delta,
+			BalanceAfter: newBalance,
+			Type:         txType,
+			Note:         note,
+			OperatorId:   operatorId,
+			CreatedAt:    now,
+		}).Error; err != nil {
+			tx.Rollback()
+			return err
+		}
+		tokens = append(tokens, token)
+	}
+	if err := tx.Commit().Error; err != nil {
+		return err
+	}
+	invalidateTokenCacheByTokens(tokens)
+	return nil
+}
+
 func RecordInitialWalletBalance(tokenId int, balance int64, operatorId int) error {
 	return DB.Create(&TokenWalletTransaction{
 		TokenId:      tokenId,
@@ -190,12 +255,20 @@ func AssignTokenPack(tokenIds []int, totalTokens int64, cacheRatio float64, note
 			tx.Rollback()
 			return err
 		}
-		if err := tx.Model(&Token{}).Where("id = ?", tokenId).Updates(map[string]any{
+		preserveUsed := NormalizeBillingMode(token.BillingMode) == BillingModeTokenPack
+		if preserveUsed && totalTokens < token.TokenPackUsed {
+			tx.Rollback()
+			return errors.New("Token 包总额不能小于已用量")
+		}
+		updates := map[string]any{
 			"billing_mode":           BillingModeTokenPack,
 			"token_pack_total":       totalTokens,
-			"token_pack_used":        0,
 			"token_pack_cache_ratio": cacheRatio,
-		}).Error; err != nil {
+		}
+		if !preserveUsed {
+			updates["token_pack_used"] = 0
+		}
+		if err := tx.Model(&Token{}).Where("id = ?", tokenId).Updates(updates).Error; err != nil {
 			tx.Rollback()
 			return err
 		}

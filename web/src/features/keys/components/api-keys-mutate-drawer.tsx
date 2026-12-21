@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, KeyRound, Settings2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useForm, type SubmitErrorHandler } from 'react-hook-form'
@@ -25,8 +25,13 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { DateTimePicker } from '@/components/datetime-picker'
-import { fetchPlans, type BillingMode } from '@/features/plans/api'
-import { formatM, fromM } from '@/features/plans/format'
+import {
+  assignBilling,
+  fetchPlans,
+  fetchTokenPlanStatus,
+  type BillingMode,
+} from '@/features/plans/api'
+import { formatM, fromM, toM } from '@/features/plans/format'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 import {
@@ -126,6 +131,7 @@ export function ApiKeysMutateDrawer({
     enabled: open && !isUpdate,
   })
   const currentRowId = currentRow?.id
+  const queryClient = useQueryClient()
   const { triggerRefresh } = useApiKeys()
   const { status, loading: statusLoading } = useStatus()
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -133,6 +139,9 @@ export function ApiKeysMutateDrawer({
   const [initializedTarget, setInitializedTarget] = useState<string | null>(
     null
   )
+  const [billingInitializedTarget, setBillingInitializedTarget] = useState<
+    string | null
+  >(null)
   const defaultUseAutoGroup = status?.default_use_auto_group === true
 
   // Fetch models
@@ -167,6 +176,16 @@ export function ApiKeysMutateDrawer({
     staleTime: 0,
   })
 
+
+  const { data: billingStatusData } = useQuery({
+    queryKey: ['token-plan-status', currentRowId],
+    queryFn: () => fetchTokenPlanStatus([currentRowId ?? 0]),
+    enabled: open && isUpdate && currentRowId !== undefined,
+    staleTime: 0,
+  })
+  const billingStatus = currentRowId
+    ? billingStatusData?.[String(currentRowId)]
+    : undefined
   const {
     data: autoGroupsData,
     isFetched: autoGroupsFetched,
@@ -274,6 +293,33 @@ export function ApiKeysMutateDrawer({
     initializedTarget,
   ])
 
+  // 编辑时加载当前计费模式配置，用于修改 Token 包大小或钱包余额
+  useEffect(() => {
+    if (!open) {
+      setBillingInitializedTarget(null)
+      return
+    }
+    if (!isUpdate || !currentRow || !billingStatus) return
+    const target = `update:${currentRow.id}`
+    if (billingInitializedTarget === target) return
+    const mode = (billingStatus.billing_mode ?? 'plan') as BillingMode
+    setBillingMode(mode)
+    if (mode === 'token_pack') {
+      setPackMText(String(toM(billingStatus.token_pack_total ?? 0)))
+      setPackCacheRatio(Number(billingStatus.token_pack_cache_ratio ?? 1))
+    }
+    if (mode === 'wallet') {
+      setWalletUsdText('0')
+    }
+    setBillingInitializedTarget(target)
+  }, [
+    open,
+    isUpdate,
+    currentRow,
+    billingStatus,
+    billingInitializedTarget,
+  ])
+
   const formTarget =
     isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
   const isFormInitialized = initializedTarget === formTarget
@@ -365,6 +411,37 @@ export function ApiKeysMutateDrawer({
         }
       }
     }
+    if (isUpdate && currentRow && billingStatus) {
+      const mode = billingStatus.billing_mode ?? 'plan'
+      if (mode === 'token_pack') {
+        const total = fromM(Number(packMText) || 0)
+        if (total <= 0) {
+          toast.error('Token 包总额必须大于 0')
+          return
+        }
+        if (total < Number(billingStatus.token_pack_used ?? 0)) {
+          toast.error('Token 包总额不能小于已用量')
+          return
+        }
+        if (packCacheRatio < 0 || packCacheRatio > 1) {
+          toast.error('缓存计入比例必须在 0 到 1 之间')
+          return
+        }
+      } else if (mode === 'wallet') {
+        const deltaUsd = Number(walletUsdText)
+        if (!Number.isFinite(deltaUsd)) {
+          toast.error('请输入有效的充值/调整金额')
+          return
+        }
+        const newBalance =
+          Number(billingStatus.wallet_balance ?? 0) +
+          Math.round(deltaUsd * quotaPerUnit)
+        if (newBalance < 0) {
+          toast.error('调整后余额不能为负数')
+          return
+        }
+      }
+    }
     setIsSubmitting(true)
     try {
       const basePayload = {
@@ -378,13 +455,46 @@ export function ApiKeysMutateDrawer({
           ...basePayload,
           id: currentRow.id,
         })
-        if (result.success) {
-          toast.success(t(SUCCESS_MESSAGES.API_KEY_UPDATED))
-          onOpenChange(false)
-          triggerRefresh()
-        } else {
+        if (!result.success) {
           handleServerError(result, t(ERROR_MESSAGES.UPDATE_FAILED))
+          return
         }
+        if (billingStatus) {
+          const mode = billingStatus.billing_mode ?? 'plan'
+          if (mode === 'token_pack') {
+            const res = await assignBilling({
+              token_ids: [currentRow.id],
+              mode: 'token_pack',
+              token_pack_total: fromM(Number(packMText) || 0),
+              token_pack_cache_ratio: Math.max(0, Math.min(1, packCacheRatio)),
+              note: '编辑密钥修改 Token 包',
+            })
+            if (!res.success) {
+              toast.error(res.message || '计费配置保存失败')
+              return
+            }
+          } else if (mode === 'wallet') {
+            const deltaUsd = Number(walletUsdText) || 0
+            const delta = Math.round(deltaUsd * quotaPerUnit)
+            if (delta !== 0) {
+              const res = await assignBilling({
+                token_ids: [currentRow.id],
+                mode: 'wallet',
+                wallet_delta: delta,
+                note: delta > 0 ? '编辑密钥充值' : '编辑密钥调整余额',
+              })
+              if (!res.success) {
+                toast.error(res.message || '余额保存失败')
+                return
+              }
+            }
+          }
+        }
+        toast.success(t(SUCCESS_MESSAGES.API_KEY_UPDATED))
+        await queryClient.invalidateQueries({ queryKey: ['token-plan-status'] })
+        await queryClient.invalidateQueries({ queryKey: ['api-key', currentRow.id] })
+        onOpenChange(false)
+        triggerRefresh()
       } else {
         // Create mode - handle batch creation
         const count = data.tokenCount || 1
@@ -611,6 +721,138 @@ export function ApiKeysMutateDrawer({
                 />
               )}
             </SideDrawerSection>
+
+            {isUpdate && (
+              <SideDrawerSection>
+                <SideDrawerSectionHeader
+                  title='计费设置'
+                  description='修改 Token 包大小或钱包余额（充值 / 调整）'
+                  icon={<KeyRound className='size-4' />}
+                  iconTone='warning'
+                />
+                {!billingStatus ? (
+                  <p className='text-muted-foreground text-xs'>正在加载计费状态...</p>
+                ) : billingStatus.billing_mode === 'token_pack' ? (
+                  <div className='grid gap-3'>
+                    <div className='bg-muted/40 rounded-md border px-3 py-2 text-xs'>
+                      <div className='flex flex-wrap gap-x-4 gap-y-1 tabular-nums'>
+                        <span>
+                          当前总额：{formatM(Number(billingStatus.token_pack_total ?? 0))}
+                        </span>
+                        <span>已用：{formatM(Number(billingStatus.token_pack_used ?? 0))}</span>
+                        <span>
+                          剩余：
+                          {formatM(
+                            Math.max(
+                              0,
+                              Number(billingStatus.token_pack_total ?? 0) -
+                                Number(billingStatus.token_pack_used ?? 0)
+                            )
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                    <label className='grid gap-1.5'>
+                      <span className='text-sm font-medium'>修改 Token 包总额</span>
+                      <div className='relative'>
+                        <Input
+                          value={packMText}
+                          onChange={(event) => {
+                            let raw = event.target.value.replace(/[^\d.]/g, '')
+                            raw = raw.replace(/^0+(?=\d)/, '')
+                            setPackMText(raw)
+                          }}
+                          className='pr-8 tabular-nums'
+                        />
+                        <span className='text-muted-foreground pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs'>
+                          M
+                        </span>
+                      </div>
+                      <span className='text-muted-foreground text-[11px]'>
+                        调整后剩余约{' '}
+                        {formatM(
+                          Math.max(
+                            0,
+                            fromM(Number(packMText) || 0) -
+                              Number(billingStatus.token_pack_used ?? 0)
+                          )
+                        )}
+                        （保持已用量不变，相当于给 Token 包扩容/缩容）
+                      </span>
+                    </label>
+                    <label className='grid gap-1.5'>
+                      <span className='flex items-center justify-between text-sm font-medium'>
+                        <span>缓存计入比例</span>
+                        <span className='text-muted-foreground text-[11px] tabular-nums'>
+                          {Math.round((packCacheRatio || 0) * 100)}%
+                        </span>
+                      </span>
+                      <Input
+                        type='number'
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={packCacheRatio}
+                        onChange={(event) =>
+                          setPackCacheRatio(
+                            Math.max(0, Math.min(1, Number(event.target.value) || 0))
+                          )
+                        }
+                        className='tabular-nums'
+                      />
+                      <span className='text-muted-foreground text-[11px]'>
+                        输入/输出 100% 计入，缓存读取按该比例折算
+                      </span>
+                    </label>
+                  </div>
+                ) : billingStatus.billing_mode === 'wallet' ? (
+                  <div className='grid gap-3'>
+                    <div className='bg-muted/40 rounded-md border px-3 py-2 text-xs'>
+                      <div className='flex flex-wrap gap-x-4 gap-y-1 tabular-nums'>
+                        <span>
+                          当前余额：
+                          {formatQuotaWithCurrency(Number(billingStatus.wallet_balance ?? 0))}
+                        </span>
+                        <span>
+                          约 ${Number(billingStatus.wallet_balance_usd ?? 0).toFixed(4)}
+                        </span>
+                      </div>
+                    </div>
+                    <label className='grid gap-1.5'>
+                      <span className='text-sm font-medium'>充值 / 调整金额（USD）</span>
+                      <div className='relative'>
+                        <span className='text-muted-foreground pointer-events-none absolute inset-y-0 left-2 flex items-center text-xs'>
+                          $
+                        </span>
+                        <Input
+                          type='number'
+                          step={0.01}
+                          value={walletUsdText}
+                          onChange={(event) => setWalletUsdText(event.target.value)}
+                          placeholder='正数充值，负数扣减'
+                          className='pl-6 tabular-nums'
+                        />
+                      </div>
+                      <span className='text-muted-foreground text-[11px]'>
+                        调整后余额约{' '}
+                        {formatQuotaWithCurrency(
+                          Math.max(
+                            0,
+                            Number(billingStatus.wallet_balance ?? 0) +
+                              Math.round((Number(walletUsdText) || 0) * quotaPerUnit)
+                          )
+                        )}
+                        ；留 0 表示不调整
+                      </span>
+                    </label>
+                  </div>
+                ) : (
+                  <p className='text-muted-foreground text-xs'>
+                    当前为套餐窗口模式，请在密钥列表的「设置计费模式」中调整套餐。
+                  </p>
+                )}
+              </SideDrawerSection>
+            )}
 
             <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
               <SideDrawerSection>
