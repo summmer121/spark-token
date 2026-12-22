@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { getGroups } from '@/lib/api'
 import { getChannels } from '@/features/channels/api'
 import type { Channel } from '@/features/channels/types'
 
@@ -74,6 +75,7 @@ const HINTS = {
   weight: '权重，不是百分比。填 5 / 3 / 2 就是 50% / 30% / 20%，不用凑满 100。',
   role: '主备策略下只能有一个主用，其余为备用；主用优先，备用兜底。',
   enabled: '关掉只是暂时不参与分流，配置不会删除。',
+  groups: '选择这个路由对哪些分组可见。只有启用的后端渠道覆盖了该分组时才能添加到该分组；不选则默认添加到所有后端渠道所在分组。',
 }
 
 function Hint({ text }: { text: string }) {
@@ -106,6 +108,7 @@ const emptyRoute = (): Partial<ModelRoute> => ({
   cooldown_seconds: 60,
   enabled: true,
   remark: '',
+  groups: [],
   targets: [],
 })
 
@@ -124,6 +127,7 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
   const [tab, setTab] = useState('routes')
   const [routes, setRoutes] = useState<ModelRoute[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
+  const [availableGroups, setAvailableGroups] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<Partial<ModelRoute> | null>(null)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
@@ -133,12 +137,18 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
   const load = async () => {
     setLoading(true)
     try {
-      const [rs, ch] = await Promise.all([
+      const [rs, ch, groupRes] = await Promise.all([
         fetchModelRoutes(),
         getChannels({ p: 0, page_size: 100 } as never),
+        getGroups().catch(() => ({ success: false, data: [] as string[] })),
       ])
       setRoutes(rs)
       setChannels((ch as { data?: { items?: Channel[] } })?.data?.items ?? [])
+      setAvailableGroups(
+        Array.isArray(groupRes?.data)
+          ? groupRes.data.filter((g) => typeof g === 'string' && g && g !== 'auto')
+          : []
+      )
     } catch {
       toast.error('加载失败')
     } finally {
@@ -203,6 +213,41 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
     [routes]
   )
 
+  const channelGroups = (channel?: Channel): string[] => {
+    const raw = String(channel?.group ?? 'default')
+    const list = raw
+      .split(',')
+      .map((g) => g.trim())
+      .filter((g) => g && g !== 'auto')
+    return list.length > 0 ? list : ['default']
+  }
+
+  // 当前启用的后端渠道覆盖到的分组
+  const coveredGroups = useMemo(() => {
+    const set = new Set<string>()
+    for (const target of editing?.targets ?? []) {
+      if (target.channel_id <= 0 || target.enabled === false) continue
+      const channel = channels.find((c) => c.id === target.channel_id)
+      if (!channel) continue
+      for (const group of channelGroups(channel)) set.add(group)
+    }
+    return [...set].sort((a, b) =>
+      a === 'default' ? -1 : b === 'default' ? 1 : a.localeCompare(b)
+    )
+  }, [editing?.targets, channels])
+
+  const groupChoices = useMemo(() => {
+    const set = new Set<string>([
+      ...availableGroups,
+      ...channels.flatMap((c) => channelGroups(c)),
+      ...(editing?.groups ?? []),
+    ])
+    set.delete('auto')
+    return [...set].sort((a, b) =>
+      a === 'default' ? -1 : b === 'default' ? 1 : a.localeCompare(b)
+    )
+  }, [availableGroups, channels, editing?.groups])
+
   const handleSave = async () => {
     if (!editing) return
     if (!String(editing.name ?? '').trim()) {
@@ -245,6 +290,17 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
       targets = normalizeFailoverTargets(targets)
     } else {
       targets = targets.map((t, i) => ({ ...t, sort_order: i + 1 }))
+    }
+    const selectedGroups = editing.groups ?? []
+    if (selectedGroups.length > 0) {
+      const covered = new Set(coveredGroups)
+      const invalidGroups = selectedGroups.filter((g) => !covered.has(g))
+      if (invalidGroups.length > 0) {
+        toast.error(
+          `分组 ${invalidGroups.join('、')} 没有启用的后端渠道覆盖，请调整后端或取消选择`
+        )
+        return
+      }
     }
     setSaving(true)
     try {
@@ -454,6 +510,15 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
                         </span>
                       )}
                       {!r.enabled && <Badge variant='outline'>已停用</Badge>}
+                      {(r.groups ?? []).map((group) => (
+                        <Badge
+                          key={group}
+                          variant='outline'
+                          className='h-4 px-1.5 text-[10px] font-normal'
+                        >
+                          分组 {group}
+                        </Badge>
+                      ))}
                       <button
                         type='button'
                         onClick={() => setTab('logs')}
@@ -635,6 +700,62 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
                   )
                 })}
               </div>
+            </div>
+
+            <div>
+              <Label className='text-xs'>分组设置 <Hint text={HINTS.groups} /></Label>
+              <p className='text-muted-foreground mt-1 text-[11px]'>
+                选择这个路由添加到哪些分组；只有启用的后端渠道覆盖的分组可选。不选则默认添加到所有后端渠道所在分组。
+              </p>
+              <div className='mt-2 flex flex-wrap gap-2'>
+                {groupChoices.map((group) => {
+                  const covered = coveredGroups.includes(group)
+                  const selected = (editing?.groups ?? []).includes(group)
+                  return (
+                    <button
+                      key={group}
+                      type='button'
+                      disabled={!covered && !selected}
+                      title={
+                        selected
+                          ? `点击取消分组 ${group}`
+                          : covered
+                            ? `点击添加分组 ${group}`
+                            : '当前没有启用的后端渠道属于该分组'
+                      }
+                      onClick={() => {
+                        if (!covered && !selected) return
+                        const current = editing?.groups ?? []
+                        const next = selected
+                          ? current.filter((g) => g !== group)
+                          : [...current, group]
+                        setEditing({ ...(editing ?? {}), groups: next })
+                      }}
+                      className={`rounded-md border px-2.5 py-1 text-xs transition ${
+                        selected
+                          ? 'border-primary bg-primary/10 text-primary font-medium'
+                          : covered
+                            ? 'hover:border-primary/60'
+                            : 'text-muted-foreground cursor-not-allowed border-dashed opacity-50'
+                      }`}
+                    >
+                      {group}
+                      {!covered && <span className='ml-1 text-[10px]'>无可用后端</span>}
+                    </button>
+                  )
+                })}
+                {groupChoices.length === 0 && (
+                  <span className='text-muted-foreground text-xs'>暂无可用分组</span>
+                )}
+              </div>
+              {(editing?.groups ?? []).length === 0 && (
+                <p className='text-muted-foreground mt-1.5 text-[11px]'>
+                  未显式选择，保存时默认添加到：
+                  {coveredGroups.length > 0
+                    ? coveredGroups.join('、')
+                    : '（请先选择至少一个启用的后端）'}
+                </p>
+              )}
             </div>
 
             {isFailoverEditing && (

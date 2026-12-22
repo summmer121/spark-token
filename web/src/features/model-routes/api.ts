@@ -23,6 +23,7 @@ export type ModelRoute = {
   cooldown_seconds: number
   enabled: boolean
   remark: string
+  groups: string[]
   created_at: number
   updated_at: number
   targets: ModelRouteTarget[]

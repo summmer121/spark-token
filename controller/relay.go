@@ -475,6 +475,9 @@ func pickChannelByModelRoute(c *gin.Context, info *relaycommon.RelayInfo) (*mode
 			}
 		}
 	}
+	if !route.AllowsGroup(requestGroup) {
+		return nil, true, newModelRouteUnavailableError()
+	}
 
 	// 按路由后端（target id）记录本次请求已试过的后端。
 	// 不能用渠道 id：同一渠道上可能挂多个不同模型，主模型坏了应能换到同渠道的备用模型。

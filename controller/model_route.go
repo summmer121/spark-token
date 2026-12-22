@@ -38,6 +38,7 @@ type modelRoutePayload struct {
 	CooldownSeconds int                       `json:"cooldown_seconds"`
 	Enabled         bool                      `json:"enabled"`
 	Remark          string                    `json:"remark"`
+	Groups          []string                  `json:"groups"`
 	Targets         []modelRouteTargetPayload `json:"targets"`
 }
 
@@ -56,6 +57,7 @@ func SaveModelRoute(c *gin.Context) {
 		CooldownSeconds: payload.CooldownSeconds,
 		Enabled:         payload.Enabled,
 		Remark:          payload.Remark,
+		Groups:          strings.Join(payload.Groups, ","),
 	}
 	for _, t := range payload.Targets {
 		route.Targets = append(route.Targets, model.ModelRouteTarget{

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -35,17 +36,71 @@ const (
 )
 
 type ModelRoute struct {
-	Id              int                `json:"id" gorm:"primaryKey"`
-	Name            string             `json:"name" gorm:"size:255;uniqueIndex"`
-	Strategy        string             `json:"strategy" gorm:"size:32;default:'balance'"`
-	StickyWindow    int                `json:"sticky_window" gorm:"default:1800"`
-	FailThreshold   int                `json:"fail_threshold" gorm:"default:3"`
-	CooldownSeconds int                `json:"cooldown_seconds" gorm:"default:60"`
-	Enabled         bool               `json:"enabled" gorm:"default:true;index"`
-	Remark          string             `json:"remark" gorm:"size:255;default:''"`
-	CreatedAt       int64              `json:"created_at" gorm:"bigint;default:0"`
-	UpdatedAt       int64              `json:"updated_at" gorm:"bigint;default:0"`
-	Targets         []ModelRouteTarget `json:"targets" gorm:"foreignKey:RouteId"`
+	Id              int    `json:"id" gorm:"primaryKey"`
+	Name            string `json:"name" gorm:"size:255;uniqueIndex"`
+	Strategy        string `json:"strategy" gorm:"size:32;default:'balance'"`
+	StickyWindow    int    `json:"sticky_window" gorm:"default:1800"`
+	FailThreshold   int    `json:"fail_threshold" gorm:"default:3"`
+	CooldownSeconds int    `json:"cooldown_seconds" gorm:"default:60"`
+	Enabled         bool   `json:"enabled" gorm:"default:true;index"`
+	Remark          string `json:"remark" gorm:"size:255;default:''"`
+	// Groups 存储添加到哪些分组（逗号分隔）；GroupList 用于 API JSON 输出。
+	Groups    string             `json:"-" gorm:"column:group_scope;size:255;default:''"`
+	GroupList []string           `json:"groups" gorm:"-"`
+	CreatedAt int64              `json:"created_at" gorm:"bigint;default:0"`
+	UpdatedAt int64              `json:"updated_at" gorm:"bigint;default:0"`
+	Targets   []ModelRouteTarget `json:"targets" gorm:"foreignKey:RouteId"`
+}
+
+// parseRouteGroupScope 解析路由分组列表，去空去重。
+func parseRouteGroupScope(raw string) []string {
+	seen := make(map[string]struct{})
+	out := make([]string, 0)
+	for _, item := range strings.Split(raw, ",") {
+		group := strings.TrimSpace(item)
+		if group == "" || group == "auto" {
+			continue
+		}
+		if _, ok := seen[group]; ok {
+			continue
+		}
+		seen[group] = struct{}{}
+		out = append(out, group)
+	}
+	return out
+}
+
+func sortedGroupNames(groups map[string]int) []string {
+	names := make([]string, 0, len(groups))
+	for name := range groups {
+		if name == "auto" || name == "" {
+			continue
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// AllowsGroup 判断路由是否对指定分组开放；老数据未设置分组时默认跟随后端渠道分组。
+func (route *ModelRoute) AllowsGroup(group string) bool {
+	if route == nil {
+		return false
+	}
+	selected := parseRouteGroupScope(route.Groups)
+	if len(selected) == 0 {
+		return true
+	}
+	group = strings.TrimSpace(group)
+	if group == "" || group == "auto" {
+		return true
+	}
+	for _, g := range selected {
+		if g == group {
+			return true
+		}
+	}
+	return false
 }
 
 type ModelRouteTarget struct {
@@ -101,6 +156,11 @@ func ListModelRoutes() ([]ModelRoute, error) {
 		}
 		fillTargetChannelNames(targets)
 		routes[i].Targets = targets
+		selected := parseRouteGroupScope(routes[i].Groups)
+		if len(selected) == 0 {
+			selected = sortedGroupNames(routeGroupChannels(DB, &routes[i]))
+		}
+		routes[i].GroupList = selected
 	}
 	return routes, nil
 }
@@ -160,6 +220,11 @@ func GetModelRouteByName(name string) (*ModelRoute, error) {
 		return nil, err
 	}
 	route.Targets = targets
+	selected := parseRouteGroupScope(route.Groups)
+	if len(selected) == 0 {
+		selected = sortedGroupNames(routeGroupChannels(DB, &route))
+	}
+	route.GroupList = selected
 
 	routeCacheMu.Lock()
 	routeCache[name] = routeCacheEntry{route: &route, expires: now.Add(routeCacheTTL)}
@@ -209,6 +274,7 @@ func SaveModelRoute(route *ModelRoute) error {
 		return errors.New("至少需要配置一个后端")
 	}
 	enabledTargets := 0
+	coveredGroups := make(map[string]int)
 	for i := range route.Targets {
 		t := &route.Targets[i]
 		t.UpstreamModel = strings.TrimSpace(t.UpstreamModel)
@@ -219,7 +285,7 @@ func SaveModelRoute(route *ModelRoute) error {
 			return fmt.Errorf("第 %d 个后端未填写上游模型", i+1)
 		}
 		var channel Channel
-		if err := DB.Select("id", "status").Where("id = ?", t.ChannelId).First(&channel).Error; err != nil {
+		if err := DB.Select("id", "status", "\"group\"").Where("id = ?", t.ChannelId).First(&channel).Error; err != nil {
 			return fmt.Errorf("第 %d 个后端渠道不存在", i+1)
 		}
 		if t.Enabled {
@@ -227,11 +293,28 @@ func SaveModelRoute(route *ModelRoute) error {
 				return fmt.Errorf("第 %d 个后端渠道未启用", i+1)
 			}
 			enabledTargets++
+			for _, g := range channelGroupNames(&channel) {
+				if _, ok := coveredGroups[g]; !ok {
+					coveredGroups[g] = channel.Id
+				}
+			}
 		}
 	}
 	if enabledTargets == 0 {
 		return errors.New("至少需要一个启用的后端")
 	}
+	selectedGroups := parseRouteGroupScope(route.Groups)
+	if len(selectedGroups) == 0 {
+		selectedGroups = sortedGroupNames(coveredGroups)
+	} else {
+		for _, g := range selectedGroups {
+			if _, ok := coveredGroups[g]; !ok {
+				return fmt.Errorf("分组 %s 没有启用的后端渠道覆盖", g)
+			}
+		}
+	}
+	route.Groups = strings.Join(selectedGroups, ",")
+	route.GroupList = selectedGroups
 	now := time.Now().Unix()
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var exist ModelRoute
@@ -262,6 +345,7 @@ func SaveModelRoute(route *ModelRoute) error {
 				"cooldown_seconds": route.CooldownSeconds,
 				"enabled":          route.Enabled,
 				"remark":           route.Remark,
+				"group_scope":      route.Groups,
 				"updated_at":       now,
 			}).Error; err != nil {
 				return err
@@ -405,6 +489,22 @@ func routeGroupChannels(tx *gorm.DB, route *ModelRoute) map[string]int {
 	return result
 }
 
+// routeSelectedGroupChannels 只返回路由显式选择的分组（老数据未设置时保留全部覆盖分组）。
+func routeSelectedGroupChannels(tx *gorm.DB, route *ModelRoute) map[string]int {
+	groupChannels := routeGroupChannels(tx, route)
+	selected := parseRouteGroupScope(route.Groups)
+	if len(selected) == 0 {
+		return groupChannels
+	}
+	filtered := make(map[string]int, len(selected))
+	for _, group := range selected {
+		if channelId, ok := groupChannels[group]; ok {
+			filtered[group] = channelId
+		}
+	}
+	return filtered
+}
+
 func syncRouteAbility(tx *gorm.DB, route *ModelRoute) error {
 	if route == nil {
 		return nil
@@ -422,7 +522,7 @@ func syncRouteAbility(tx *gorm.DB, route *ModelRoute) error {
 	if route.Name == "" || !route.Enabled || len(route.Targets) == 0 {
 		return nil
 	}
-	groupChannels := routeGroupChannels(tx, route)
+	groupChannels := routeSelectedGroupChannels(tx, route)
 	if len(groupChannels) == 0 {
 		return nil
 	}
@@ -484,7 +584,7 @@ func syncAliasAbilityWithRoute(tx *gorm.DB, aliasId int, alias string, modelName
 		if !route.Enabled {
 			return nil
 		}
-		groupChannels = routeGroupChannels(tx, route)
+		groupChannels = routeSelectedGroupChannels(tx, route)
 	} else {
 		var abilities []Ability
 		if err := tx.Where("model = ? AND enabled = ? AND route_id = 0 AND alias_id = 0", modelName, true).
