@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -501,9 +500,6 @@ func pickChannelByModelRoute(c *gin.Context, info *relaycommon.RelayInfo) (*mode
 			if chErr != nil || ch == nil || ch.Status != common.ChannelStatusEnabled {
 				continue
 			}
-			if !routeChannelSupportsGroup(ch, requestGroup) {
-				continue
-			}
 			channel = ch
 			target = t
 			return true
@@ -578,22 +574,6 @@ func pickChannelByModelRoute(c *gin.Context, info *relaycommon.RelayInfo) (*mode
 		}
 	}
 	return channel, true, nil
-}
-
-func routeChannelSupportsGroup(channel *model.Channel, group string) bool {
-	if channel == nil || group == "" || group == "auto" {
-		return true
-	}
-	groups := channelGroupList(channel)
-	return slices.Contains(groups, group)
-}
-
-func channelGroupList(channel *model.Channel) []string {
-	groups := channel.GetGroups()
-	if len(groups) == 0 {
-		return []string{"default"}
-	}
-	return groups
 }
 
 func newModelRouteUnavailableError() *types.NewAPIError {

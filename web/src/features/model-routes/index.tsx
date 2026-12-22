@@ -75,7 +75,7 @@ const HINTS = {
   weight: '权重，不是百分比。填 5 / 3 / 2 就是 50% / 30% / 20%，不用凑满 100。',
   role: '主备策略下只能有一个主用，其余为备用；主用优先，备用兜底。',
   enabled: '关掉只是暂时不参与分流，配置不会删除。',
-  groups: '选择这个路由对哪些分组可见。只有启用的后端渠道覆盖了该分组时才能添加到该分组；不选则默认添加到所有后端渠道所在分组。',
+  groups: '选择这个路由对哪些分组可见：分组的 key 只获得路由对外模型名的调用权；路由内部会按配置顺序依次调用所有后端，不再按后端渠道分组过滤。不选则默认跟随后端渠道所在分组。',
 }
 
 function Hint({ text }: { text: string }) {
@@ -290,17 +290,6 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
       targets = normalizeFailoverTargets(targets)
     } else {
       targets = targets.map((t, i) => ({ ...t, sort_order: i + 1 }))
-    }
-    const selectedGroups = editing.groups ?? []
-    if (selectedGroups.length > 0) {
-      const covered = new Set(coveredGroups)
-      const invalidGroups = selectedGroups.filter((g) => !covered.has(g))
-      if (invalidGroups.length > 0) {
-        toast.error(
-          `分组 ${invalidGroups.join('、')} 没有启用的后端渠道覆盖，请调整后端或取消选择`
-        )
-        return
-      }
     }
     setSaving(true)
     try {
@@ -705,26 +694,17 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
             <div>
               <Label className='text-xs'>分组设置 <Hint text={HINTS.groups} /></Label>
               <p className='text-muted-foreground mt-1 text-[11px]'>
-                选择这个路由添加到哪些分组；只有启用的后端渠道覆盖的分组可选。不选则默认添加到所有后端渠道所在分组。
+                选择这个路由添加到哪些分组。命中分组的 key 可以调用路由名，路由内部按配置顺序调用所有后端，后端渠道自身属于哪个分组不影响路由调度；不选则默认跟随后端渠道所在分组。
               </p>
               <div className='mt-2 flex flex-wrap gap-2'>
                 {groupChoices.map((group) => {
-                  const covered = coveredGroups.includes(group)
                   const selected = (editing?.groups ?? []).includes(group)
                   return (
                     <button
                       key={group}
                       type='button'
-                      disabled={!covered && !selected}
-                      title={
-                        selected
-                          ? `点击取消分组 ${group}`
-                          : covered
-                            ? `点击添加分组 ${group}`
-                            : '当前没有启用的后端渠道属于该分组'
-                      }
+                      title={`点击${selected ? '取消' : '添加'}分组 ${group}`}
                       onClick={() => {
-                        if (!covered && !selected) return
                         const current = editing?.groups ?? []
                         const next = selected
                           ? current.filter((g) => g !== group)
@@ -734,13 +714,10 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
                       className={`rounded-md border px-2.5 py-1 text-xs transition ${
                         selected
                           ? 'border-primary bg-primary/10 text-primary font-medium'
-                          : covered
-                            ? 'hover:border-primary/60'
-                            : 'text-muted-foreground cursor-not-allowed border-dashed opacity-50'
+                          : 'hover:border-primary/60'
                       }`}
                     >
                       {group}
-                      {!covered && <span className='ml-1 text-[10px]'>无可用后端</span>}
                     </button>
                   )
                 })}

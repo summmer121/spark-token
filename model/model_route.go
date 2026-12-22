@@ -305,13 +305,9 @@ func SaveModelRoute(route *ModelRoute) error {
 	}
 	selectedGroups := parseRouteGroupScope(route.Groups)
 	if len(selectedGroups) == 0 {
+		// 未显式设置时保持兼容：默认跟随后端渠道所在分组。
+		// 显式设置时以路由分组为唯一访问授权，不再要求后端渠道属于这些分组。
 		selectedGroups = sortedGroupNames(coveredGroups)
-	} else {
-		for _, g := range selectedGroups {
-			if _, ok := coveredGroups[g]; !ok {
-				return fmt.Errorf("分组 %s 没有启用的后端渠道覆盖", g)
-			}
-		}
 	}
 	route.Groups = strings.Join(selectedGroups, ",")
 	route.GroupList = selectedGroups
@@ -489,20 +485,47 @@ func routeGroupChannels(tx *gorm.DB, route *ModelRoute) map[string]int {
 	return result
 }
 
-// routeSelectedGroupChannels 只返回路由显式选择的分组（老数据未设置时保留全部覆盖分组）。
-func routeSelectedGroupChannels(tx *gorm.DB, route *ModelRoute) map[string]int {
-	groupChannels := routeGroupChannels(tx, route)
-	selected := parseRouteGroupScope(route.Groups)
-	if len(selected) == 0 {
-		return groupChannels
+// firstEnabledRouteChannelID 返回路由第一个启用且渠道状态启用的目标渠道，
+// 作为路由 ability 行的占位渠道；真正的后端顺序仍由路由策略决定。
+func firstEnabledRouteChannelID(tx *gorm.DB, route *ModelRoute) int {
+	if route == nil || !route.Enabled {
+		return 0
 	}
-	filtered := make(map[string]int, len(selected))
-	for _, group := range selected {
-		if channelId, ok := groupChannels[group]; ok {
-			filtered[group] = channelId
+	for _, t := range route.Targets {
+		if !t.Enabled || t.ChannelId <= 0 {
+			continue
+		}
+		var channel Channel
+		if err := tx.Select("id", "status").Where("id = ?", t.ChannelId).First(&channel).Error; err != nil {
+			continue
+		}
+		if channel.Status == common.ChannelStatusEnabled {
+			return channel.Id
 		}
 	}
-	return filtered
+	return 0
+}
+
+// routeSelectedGroupChannels 生成路由分组 -> 占位渠道 ID 的映射。
+// 路由分组独立于后端渠道分组：只要路由显式加入了分组，就在该分组发布路由名，
+// 后端渠道本身属于哪个分组不影响路由内部顺序调用；老数据未设置分组时保留旧逻辑。
+func routeSelectedGroupChannels(tx *gorm.DB, route *ModelRoute) map[string]int {
+	if route == nil || !route.Enabled {
+		return map[string]int{}
+	}
+	selected := parseRouteGroupScope(route.Groups)
+	if len(selected) == 0 {
+		return routeGroupChannels(tx, route)
+	}
+	placeholder := firstEnabledRouteChannelID(tx, route)
+	if placeholder <= 0 {
+		return map[string]int{}
+	}
+	result := make(map[string]int, len(selected))
+	for _, group := range selected {
+		result[group] = placeholder
+	}
+	return result
 }
 
 func syncRouteAbility(tx *gorm.DB, route *ModelRoute) error {
