@@ -204,6 +204,11 @@ func ExtractRequestText(body []byte) string {
 		}
 	}
 
+	// 生图 / 编辑图接口通常只传 prompt，没有 messages/input/contents。
+	if prompt := extractTextOf(object["prompt"]); prompt != "" {
+		appendMessage(&builder, "user", prompt)
+	}
+
 	return builder.String()
 }
 
@@ -296,6 +301,38 @@ func extractReplyFromValue(root any, raw bool) string {
 			}
 		}
 	}
+	// OpenAI Images: data[].url / revised_prompt；不保存 b64_json 图片正文。
+	if data, ok := object["data"].([]any); ok && len(data) > 0 {
+		var builder strings.Builder
+		for _, entry := range data {
+			item, ok := entry.(map[string]any)
+			if !ok {
+				continue
+			}
+			line := ""
+			if url := extractString(item, "url"); url != "" {
+				line = url
+			} else if b64, _ := item["b64_json"].(string); b64 != "" {
+				line = "[base64 image omitted]"
+			}
+			if revised := extractTextOf(item["revised_prompt"]); revised != "" {
+				if line != "" {
+					line += "\nrevised prompt: " + revised
+				} else {
+					line = "revised prompt: " + revised
+				}
+			}
+			if line != "" {
+				if builder.Len() > 0 {
+					builder.WriteString("\n")
+				}
+				builder.WriteString(line)
+			}
+		}
+		if builder.Len() > 0 {
+			return builder.String()
+		}
+	}
 	// Embedding and other non-chat replies carry no answer text.
 	return ""
 }
@@ -384,6 +421,11 @@ func ExtractResponseDetail(body []byte) ResponseDetail {
 	// Non-streaming: one JSON document.
 	var root any
 	if err := common.Unmarshal(body, &root); err != nil {
+		// 生图响应常因 base64 图片超过 256KB 抓包上限而被截断成非法 JSON；
+		// 不强求完整解析，给详情页一个明确标记，避免显示成空响应。
+		if strings.Contains(raw, `"b64_json"`) || (strings.Contains(raw, `"data"`) && strings.Contains(raw, `"created"`)) {
+			return ResponseDetail{Answer: "[image response truncated; base64 omitted]"}
+		}
 		return ResponseDetail{}
 	}
 	detail := ResponseDetail{Answer: extractReplyFromValue(root, false)}

@@ -45,6 +45,11 @@ func TestExtractRequestText(t *testing.T) {
 			expect: "system: gemini system\n\nuser: gemini ask",
 		},
 		{
+			name:   "openai images generations prompt",
+			body:   `{"model":"qwen-image-2.1-turbo","prompt":"a red cat in the snow","size":"1024x1024","n":1}`,
+			expect: "user: a red cat in the snow",
+		},
+		{
 			name:   "empty body",
 			body:   ``,
 			expect: "",
@@ -114,6 +119,16 @@ func TestExtractResponseText(t *testing.T) {
 			expect: "",
 		},
 		{
+			name:   "openai images url response",
+			body:   `{"created":1,"data":[{"url":"https://example.com/a.png"}]}`,
+			expect: "https://example.com/a.png",
+		},
+		{
+			name:   "openai images base64 marker without dumping image",
+			body:   `{"created":1,"data":[{"b64_json":"AAAA"}]}`,
+			expect: "[base64 image omitted]",
+		},
+		{
 			name:   "empty body",
 			body:   ``,
 			expect: "",
@@ -148,6 +163,12 @@ func TestBoundExtractedText(t *testing.T) {
 // isReplacementFree reports whether a string contains no invalid rune marker.
 func isReplacementFree(text string) bool {
 	return !strings.ContainsRune(text, '\uFFFD')
+}
+
+func TestExtractResponseDetailTruncatedImageBody(t *testing.T) {
+	body := []byte(`{"created":1,"data":[{"b64_json":"AAAA`)
+	detail := ExtractResponseDetail(body)
+	assert.Equal(t, "[image response truncated; base64 omitted]", detail.Answer)
 }
 
 func TestBuildExtractedTextCombinesBothSides(t *testing.T) {
