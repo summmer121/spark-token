@@ -45,10 +45,12 @@ export function ModelUsageCombo({
   const { bars, line } = useMemo(() => {
     const barMap = new Map<string, ComboBar>()
     const lineMap = new Map<string, number>()
+    const timeOrder = new Map<string, number>()
     let sum = 0
 
     for (const row of data) {
-      const x = formatChartTime(Number(row.created_at), granularity)
+      const ts = Number(row.created_at)
+      const x = formatChartTime(ts, granularity)
       const model = row.model_name || 'unknown'
       const value =
         metric === 'tokens'
@@ -65,12 +67,18 @@ export function ModelUsageCombo({
         barMap.set(key, { x, series: model, value })
       }
       lineMap.set(x, (lineMap.get(x) ?? 0) + Number(row.count ?? 0))
+      const existingOrder = timeOrder.get(x)
+      if (existingOrder === undefined || ts < existingOrder) timeOrder.set(x, ts)
       sum += value
     }
 
-    const order = [...lineMap.keys()]
+    // 按真实时间戳排序，避免后端返回顺序导致横轴乱序（跨年时不能按字符串排）
+    const order = [...lineMap.keys()].sort(
+      (a, b) => (timeOrder.get(a) ?? 0) - (timeOrder.get(b) ?? 0)
+    )
+    const orderIndex = new Map(order.map((x, i) => [x, i]))
     const bars = [...barMap.values()].sort(
-      (a, b) => order.indexOf(a.x) - order.indexOf(b.x)
+      (a, b) => (orderIndex.get(a.x) ?? 0) - (orderIndex.get(b.x) ?? 0)
     )
     const line = order.map((x) => ({ x, value: lineMap.get(x) ?? 0 }))
     return { bars, line }

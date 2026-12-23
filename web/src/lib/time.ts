@@ -164,15 +164,16 @@ export function formatChartTime(
   granularity: TimeGranularity = 'day'
 ): string {
   const d = dayjs(timestamp * 1000)
+  if (granularity === 'week') {
+    // 同一自然周（周一至周日）的内所有记录必须落到同一个桶
+    const monday = d.subtract((d.day() + 6) % 7, 'day').startOf('day')
+    const sunday = monday.add(6, 'day')
+    return `${monday.format('MM-DD')} - ${sunday.format('MM-DD')}`
+  }
   let result = d.format('MM-DD')
-
   if (granularity === 'hour') {
     result += ` ${d.format('HH')}:00`
-  } else if (granularity === 'week') {
-    const weekEnd = d.add(6, 'day')
-    result += ` - ${weekEnd.format('MM-DD')}`
   }
-
   return result
 }
 
