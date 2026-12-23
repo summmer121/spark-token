@@ -372,7 +372,8 @@ export function useCommonLogsColumns(
           return value.includes(String(row.original.type))
         },
         enableHiding: false,
-        size: 180,
+        size: 148,
+        minSize: 118,
       },
     ]
 
@@ -418,10 +419,10 @@ export function useCommonLogsColumns(
                 <Tooltip>
                   <TooltipTrigger
                     render={
-                      <div className='flex max-w-[160px] flex-col gap-0.5' />
+                      <div className='flex min-w-0 flex-col gap-0.5 whitespace-normal' />
                     }
                   >
-                    <div className='relative inline-flex w-fit items-center gap-1'>
+                    <div className='relative inline-flex w-fit max-w-full flex-wrap items-center gap-1'>
                       <StatusBadge
                         label={channelIdDisplay}
                         autoColor={String(log.channel)}
@@ -495,7 +496,7 @@ export function useCommonLogsColumns(
                       )}
                     </div>
                     {log.channel_name && (
-                      <span className='text-muted-foreground/70 truncate [font-family:var(--font-body)] !text-xs'>
+                      <span className='text-muted-foreground/70 whitespace-normal [overflow-wrap:anywhere] [font-family:var(--font-body)] !text-xs'>
                         {channelName}
                       </span>
                     )}
@@ -537,6 +538,8 @@ export function useCommonLogsColumns(
               </TooltipProvider>
             )
           },
+          size: 104,
+          minSize: 80,
         },
       )
     }
@@ -557,12 +560,13 @@ export function useCommonLogsColumns(
         if (!tokenName) return null
 
         return (
-          <span className='block max-w-[200px] truncate text-sm'>
+          <span className='block text-sm whitespace-normal [overflow-wrap:anywhere]'>
             {sensitiveVisible ? tokenName : '••••'}
           </span>
         )
       },
-      size: 160,
+      size: 96,
+      minSize: 70,
     })
     columns.push(
       {
@@ -578,11 +582,12 @@ export function useCommonLogsColumns(
           const requestPlugins = parseLogOther(log.other)?.request_plugins
 
           return (
-            <div className='flex w-fit flex-col gap-0.5'>
+            <div className='flex w-full min-w-0 flex-col gap-0.5 whitespace-normal'>
               <ModelBadge
                 modelName={modelInfo.name}
                 actualModel={modelInfo.actualModel}
                 responseModel={modelInfo.responseModel}
+                wrapText
               />
               {requestPlugins?.length ? (
                 <RequestPluginLogMarker items={requestPlugins} />
@@ -591,6 +596,8 @@ export function useCommonLogsColumns(
           )
         },
         meta: { mobileTitle: true },
+        size: 176,
+        minSize: 110,
       },
       {
         id: 'call_kind',
@@ -616,6 +623,8 @@ export function useCommonLogsColumns(
             </span>
           )
         },
+        size: 124,
+        minSize: 94,
       },
       {
         accessorKey: 'is_stream',
@@ -653,6 +662,8 @@ export function useCommonLogsColumns(
           )
         },
         meta: { label: t('Stream') },
+        size: 90,
+        minSize: 74,
       },
       {
         accessorKey: 'prompt_tokens',
@@ -700,6 +711,8 @@ export function useCommonLogsColumns(
             </div>
           )
         },
+        size: 130,
+        minSize: 104,
       },
       {
         accessorKey: 'quota',
@@ -714,6 +727,8 @@ export function useCommonLogsColumns(
             <LogCostDisplay quota={quota} other={other} />
           )
         },
+        size: 92,
+        minSize: 74,
       },
 
       {
@@ -735,6 +750,8 @@ export function useCommonLogsColumns(
             />
           )
         },
+        size: 130,
+        minSize: 104,
       },
 
       {
@@ -780,7 +797,7 @@ export function useCommonLogsColumns(
             detailPreview = (
               <span
                 className={cn(
-                  'truncate leading-snug group-hover:underline',
+                  'whitespace-normal break-words leading-snug group-hover:underline',
                   primaryTextClass
                 )}
               >
@@ -794,7 +811,7 @@ export function useCommonLogsColumns(
             )
           } else if (log.content) {
             detailPreview = (
-              <span className='text-muted-foreground truncate group-hover:underline'>
+              <span className='text-muted-foreground group-hover:underline whitespace-normal break-words'>
                 {renderLogContent(other, t) ?? log.content}
               </span>
             )
@@ -804,7 +821,7 @@ export function useCommonLogsColumns(
             <>
               <button
                 type='button'
-                className='group flex max-w-[200px] items-center gap-1 text-left text-xs'
+                className='group flex w-full min-w-0 items-start gap-1 text-left text-xs whitespace-normal'
                 onClick={() => setDialogOpen(true)}
                 title={t('Click to view full details')}
               >
@@ -820,8 +837,8 @@ export function useCommonLogsColumns(
             </>
           )
         },
-        size: 180,
-        maxSize: 200,
+        size: 168,
+        minSize: 110,
       },
 
       // The request-detail column comes last so the operational columns stay
@@ -836,8 +853,8 @@ export function useCommonLogsColumns(
                   requestDetailId={row.original.request_detail_id}
                 />
               ),
-              size: 90,
-              maxSize: 110,
+              size: 74,
+              minSize: 60,
             } as ColumnDef<UsageLog>,
           ]
         : [])
