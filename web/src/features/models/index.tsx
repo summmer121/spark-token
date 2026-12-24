@@ -31,6 +31,7 @@ import { ModelsProvider, useModels } from './components/models-provider'
 import { ModelsTable } from './components/models-table'
 import { VendorsTable } from './components/vendors-table'
 import { ModelRoutesPanel } from '@/features/model-routes'
+import { ModelGroupsPanel } from '@/features/model-groups'
 import {
   type ModelsSectionId,
   MODELS_DEFAULT_SECTION,
@@ -51,6 +52,10 @@ const SECTION_META: Record<
   routes: {
     titleKey: 'Model Routes',
     tabKey: 'Model Routes',
+  },
+  groups: {
+    titleKey: 'Model Groups',
+    tabKey: 'Model Groups',
   },
 }
 
@@ -101,6 +106,9 @@ function ModelsContent() {
   } else if (activeSection === 'routes') {
     actions = <></>
     content = <ModelRoutesPanel embedded />
+  } else if (activeSection === 'groups') {
+    actions = <></>
+    content = <ModelGroupsPanel embedded />
   }
 
   return (

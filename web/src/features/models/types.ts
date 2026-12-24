@@ -364,7 +364,7 @@ export type SyncSource = 'official'
 /**
  * Model tab type
  */
-export type ModelTabCategory = 'metadata' | 'vendors' | 'routes'
+export type ModelTabCategory = 'metadata' | 'vendors' | 'routes' | 'groups'
 
 /**
  * Deployment entity from API

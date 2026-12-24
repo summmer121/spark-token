@@ -380,6 +380,7 @@ func migrateDB() error {
 		&ModelRouteTarget{},
 		&ModelAlias{},
 		&ModelRouteLog{},
+		&ModelGroup{},
 	)
 	if err != nil {
 		return err

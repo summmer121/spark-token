@@ -37,6 +37,11 @@ const MODELS_SECTIONS = [
     titleKey: 'Model Routes',
     build: () => null, // Content is rendered directly in the page component
   },
+  {
+    id: 'groups',
+    titleKey: 'Model Groups',
+    build: () => null, // Content is rendered directly in the page component
+  },
 ] as const
 
 export type ModelsSectionId = (typeof MODELS_SECTIONS)[number]['id']

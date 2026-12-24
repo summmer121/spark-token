@@ -8012,6 +8012,7 @@
     "Batch assign": "批量分配",
     "Cache hit": "缓存命中",
     "Model Routes": "模型路由",
+    "Model Groups": "模型分组",
     "Model route": "模型路由",
     "Redirect name for {{model}}": "{{model}} 的重定向名字",
     "Leave blank to keep the official name": "留空保持官方名字",

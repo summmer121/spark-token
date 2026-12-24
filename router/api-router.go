@@ -213,6 +213,12 @@ func SetApiRouter(router *gin.Engine) {
 		modelRoute.GET("/aliases", controller.ListModelAliases)
 		modelRoute.POST("/aliases/save", controller.SaveModelAlias)
 		modelRoute.DELETE("/aliases/:id", controller.DeleteModelAlias)
+
+		// 独立分组管理：分组 → 模型归属
+		modelGroup := apiRouter.Group("/model-group", middleware.AdminAuth())
+		modelGroup.GET("/list", controller.ListModelGroups)
+		modelGroup.POST("/save", controller.SaveModelGroup)
+		modelGroup.DELETE("/:id", controller.DeleteModelGroup)
 		planRoute.GET("/quota-overview", middleware.AdminAuth(), controller.GetPlanQuotaOverview)
 		planRoute.GET("/billing-overview", middleware.AdminAuth(), controller.GetBillingOverview)
 		planRoute.GET("/subscriptions/detail", middleware.AdminAuth(), controller.GetSubscriptionDetails)
