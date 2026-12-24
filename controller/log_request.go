@@ -126,6 +126,10 @@ func attachRequestTokenNames(rows []model.LogRequest) {
 }
 
 func GetLogRequests(c *gin.Context) {
+	if c.GetInt("role") < common.RoleAdminUser {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "无权限查看请求内容"})
+		return
+	}
 	if !operation_setting.GetLogSetting().RequestDetailEnabled {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "Request details are disabled in the system settings"})
 		return
@@ -173,6 +177,10 @@ func GetLogRequests(c *gin.Context) {
 
 // GetLogRequestDetail returns one summary row with its stored bodies.
 func GetLogRequestDetail(c *gin.Context) {
+	if c.GetInt("role") < common.RoleAdminUser {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "无权限查看请求内容"})
+		return
+	}
 	if !operation_setting.GetLogSetting().RequestDetailEnabled {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "Request details are disabled in the system settings"})
 		return

@@ -80,6 +80,11 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.N
 		common.SysError("plan quota check failed: " + err.Error())
 		return nil
 	}
+	// 套餐窗口用尽但用户还有「用户级 token 叠加包」额度时：放行并把本次用量记到叠加包上。
+	if model.TokenUserPackRemaining(relayInfo.TokenId) > 0 {
+		common.SetContextKey(c, constant.ContextKeyUserPackPaid, true)
+		return nil
+	}
 	// 统计超限拒绝次数（报表用）
 	model.RecordPlanBlocked(relayInfo.TokenId)
 	tokenLabel := fmt.Sprintf("#%d", relayInfo.TokenId)

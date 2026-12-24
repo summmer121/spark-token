@@ -1,0 +1,194 @@
+package model
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
+)
+
+// 用户级 token 叠加包申请：用户提交 → 管理员审批 → 通过后加入该用户共享额度池。
+const (
+	PackRequestPending  = 0
+	PackRequestApproved = 1
+	PackRequestRejected = 2
+)
+
+type UserPackRequest struct {
+	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	UserId     int    `json:"user_id" gorm:"index"`
+	Amount     int64  `json:"amount"` // 申请的 token 数
+	Reason     string `json:"reason" gorm:"type:varchar(255);default:''"`
+	Status     int    `json:"status" gorm:"default:0;index"` // 0 待审批 1 已通过 2 已拒绝
+	ReviewNote string `json:"review_note" gorm:"type:varchar(255);default:''"`
+	ReviewerId int    `json:"reviewer_id" gorm:"default:0"`
+	CreatedAt  int64  `json:"created_at" gorm:"bigint;default:0"`
+	ReviewedAt int64  `json:"reviewed_at" gorm:"bigint;default:0"`
+	// 展示用：申请人用户名（不入库）
+	Username string `json:"username" gorm:"-"`
+}
+
+// CreateUserPackRequest 用户提交叠加包申请。
+func CreateUserPackRequest(userId int, amount int64, reason string) (*UserPackRequest, error) {
+	if amount <= 0 {
+		return nil, errors.New("申请数量必须大于 0")
+	}
+	reason = strings.TrimSpace(reason)
+	if len(reason) > 200 {
+		return nil, errors.New("申请理由过长")
+	}
+	req := &UserPackRequest{
+		UserId:    userId,
+		Amount:    amount,
+		Reason:    reason,
+		Status:    PackRequestPending,
+		CreatedAt: common.GetTimestamp(),
+	}
+	if err := DB.Create(req).Error; err != nil {
+		return nil, err
+	}
+	return req, nil
+}
+
+// ListUserPackRequests 用户的申请记录（最新在前）。
+func ListUserPackRequests(userId int, limit int) ([]*UserPackRequest, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var list []*UserPackRequest
+	if err := DB.Where("user_id = ?", userId).Order("id desc").Limit(limit).Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// ListAllPackRequests 管理员查看全部申请。
+func ListAllPackRequests(status *int, limit, offset int) ([]*UserPackRequest, int64, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	query := DB.Model(&UserPackRequest{})
+	if status != nil {
+		query = query.Where("status = ?", *status)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []*UserPackRequest
+	if err := query.Order("status asc, id desc").Limit(limit).Offset(offset).Find(&list).Error; err != nil {
+		return nil, 0, err
+	}
+	// 填充用户名
+	ids := make([]int, 0, len(list))
+	for _, r := range list {
+		ids = append(ids, r.UserId)
+	}
+	if len(ids) > 0 {
+		var users []User
+		DB.Select("id", "username", "display_name").Where("id IN ?", ids).Find(&users)
+		nameByID := make(map[int]string, len(users))
+		for _, u := range users {
+			name := u.Username
+			if u.DisplayName != "" {
+				name = u.DisplayName + " (" + u.Username + ")"
+			}
+			nameByID[u.Id] = name
+		}
+		for _, r := range list {
+			r.Username = nameByID[r.UserId]
+		}
+	}
+	return list, total, nil
+}
+
+// ReviewUserPackRequest 管理员审批：通过时把数量加到用户的共享额度池。
+func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*UserPackRequest, error) {
+	var req UserPackRequest
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.First(&req, id).Error; err != nil {
+			return err
+		}
+		if req.Status != PackRequestPending {
+			return errors.New("该申请已处理")
+		}
+		status := PackRequestRejected
+		if approve {
+			status = PackRequestApproved
+		}
+		updates := map[string]any{
+			"status":      status,
+			"review_note": strings.TrimSpace(note),
+			"reviewer_id": reviewerId,
+			"reviewed_at": common.GetTimestamp(),
+		}
+		if err := tx.Model(&UserPackRequest{}).Where("id = ?", req.Id).Updates(updates).Error; err != nil {
+			return err
+		}
+		if approve {
+			if err := tx.Model(&User{}).Where("id = ?", req.UserId).
+				UpdateColumn("pack_total", gorm.Expr("pack_total + ?", req.Amount)).Error; err != nil {
+				return err
+			}
+		}
+		req.Status = status
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// ---- 用户级叠加包额度池 ----
+
+// UserPackRemaining 返回用户叠加包剩余额度。
+func UserPackRemaining(userId int) int64 {
+	if userId <= 0 {
+		return 0
+	}
+	var user User
+	if err := DB.Select("id", "pack_total", "pack_used").First(&user, userId).Error; err != nil {
+		return 0
+	}
+	remaining := user.PackTotal - user.PackUsed
+	if remaining < 0 {
+		return 0
+	}
+	return remaining
+}
+
+// TokenUserPackRemaining 返回密钥所属用户的叠加包剩余额度。
+func TokenUserPackRemaining(tokenId int) int64 {
+	token, err := GetTokenById(tokenId)
+	if err != nil || token == nil {
+		return 0
+	}
+	return UserPackRemaining(token.UserId)
+}
+
+// ConsumeUserPack 从用户叠加包额度池扣除消耗的 token 数。
+func ConsumeUserPack(userId int, tokens int64) {
+	if userId <= 0 || tokens <= 0 {
+		return
+	}
+	if err := DB.Model(&User{}).Where("id = ?", userId).
+		UpdateColumn("pack_used", gorm.Expr("pack_used + ?", tokens)).Error; err != nil {
+		common.SysError(common.LogText("failed to record user pack usage: %s", err.Error()))
+	}
+}
+
+// RecordUserPackUsage 把一次请求的 token 消耗记到用户级叠加包上。
+func RecordUserPackUsage(tokenId int, promptTokens, completionTokens, cacheTokens int) {
+	token, err := GetTokenById(tokenId)
+	if err != nil || token == nil {
+		return
+	}
+	// 叠加包按注入/输出 100% 计，缓存读取不计（简单口径，后续可按需调整）。
+	weighted := WeightedTokenUsage(promptTokens, completionTokens, cacheTokens, 0)
+	if weighted <= 0 {
+		return
+	}
+	ConsumeUserPack(token.UserId, weighted)
+}

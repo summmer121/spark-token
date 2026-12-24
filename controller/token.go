@@ -352,16 +352,29 @@ func AddToken(c *gin.Context) {
 		common.ApiErrorT(c, "Maximum number of tokens reached ({{max}})", map[string]any{"max": maxTokens})
 		return
 	}
-	if token.Group == "auto" {
-		if !setTokenAutoGroups(c, &token, request.AutoGroups.Groups) {
-			return
+	// 普通用户若绑定了分组：密钥分组固定跟随用户绑定，不能自选。
+	useUserGroups := false
+	if c.GetInt("role") < common.RoleAdminUser {
+		if userGroups := model.GetUserAutoGroups(c.GetInt("id")); len(userGroups) > 0 {
+			useUserGroups = true
+			token.Group = "auto"
+			if !setTokenAutoGroups(c, &token, userGroups) {
+				return
+			}
 		}
-		if !ensureAutoTokenGroups(c, &token) {
-			return
+	}
+	if !useUserGroups {
+		if token.Group == "auto" {
+			if !setTokenAutoGroups(c, &token, request.AutoGroups.Groups) {
+				return
+			}
+			if !ensureAutoTokenGroups(c, &token) {
+				return
+			}
+		} else {
+			token.CrossGroupRetry = false
+			_ = token.SetAutoGroups(nil)
 		}
-	} else {
-		token.CrossGroupRetry = false
-		_ = token.SetAutoGroups(nil)
 	}
 	key, err := common.GenerateKey()
 	if err != nil {
@@ -481,16 +494,29 @@ func UpdateToken(c *gin.Context) {
 		cleanToken.AllowIps = token.AllowIps
 		cleanToken.Group = token.Group
 		cleanToken.CrossGroupRetry = token.CrossGroupRetry
-		if token.Group != "auto" {
-			cleanToken.CrossGroupRetry = false
-			_ = cleanToken.SetAutoGroups(nil)
-		} else if request.AutoGroups.Set {
-			if !setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups) {
-				return
+		// 普通用户若绑定了分组：密钥分组固定跟随用户绑定，不能自选。
+		useUserGroups := false
+		if c.GetInt("role") < common.RoleAdminUser {
+			if userGroups := model.GetUserAutoGroups(c.GetInt("id")); len(userGroups) > 0 {
+				useUserGroups = true
+				cleanToken.Group = "auto"
+				if !setTokenAutoGroups(c, cleanToken, userGroups) {
+					return
+				}
 			}
 		}
-		if !ensureAutoTokenGroups(c, cleanToken) {
-			return
+		if !useUserGroups {
+			if token.Group != "auto" {
+				cleanToken.CrossGroupRetry = false
+				_ = cleanToken.SetAutoGroups(nil)
+			} else if request.AutoGroups.Set {
+				if !setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups) {
+					return
+				}
+			}
+			if !ensureAutoTokenGroups(c, cleanToken) {
+				return
+			}
 		}
 	}
 	err = cleanToken.Update()

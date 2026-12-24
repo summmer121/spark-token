@@ -1,0 +1,380 @@
+package controller
+
+import (
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+	"github.com/xuri/excelize/v2"
+)
+
+// adminUserDTO 管理端用户列表返回结构（绝不包含密码哈希）。
+type adminUserDTO struct {
+	Id           int      `json:"id"`
+	Username     string   `json:"username"`
+	DisplayName  string   `json:"display_name"`
+	Role         int      `json:"role"`
+	Status       int      `json:"status"`
+	Email        string   `json:"email"`
+	Phone        string   `json:"phone"`
+	Department   string   `json:"department"`
+	AutoGroups   []string `json:"auto_groups"`
+	Source       string   `json:"source"`
+	PackTotal    int64    `json:"pack_total"`
+	PackUsed     int64    `json:"pack_used"`
+	CreatedAt    int64    `json:"created_at"`
+	LastLoginAt  int64    `json:"last_login_at"`
+	TokenCount   int64    `json:"token_count"`
+}
+
+func toAdminUserDTO(user *model.User, tokenCount int64) adminUserDTO {
+	return adminUserDTO{
+		Id:          user.Id,
+		Username:    user.Username,
+		DisplayName: user.DisplayName,
+		Role:        user.Role,
+		Status:      user.Status,
+		Email:       user.Email,
+		Phone:       user.Phone,
+		Department:  user.Department,
+		AutoGroups:  user.AutoGroupList(),
+		Source:      user.Source,
+		PackTotal:   user.PackTotal,
+		PackUsed:    user.PackUsed,
+		CreatedAt:   user.CreatedAt,
+		LastLoginAt: user.LastLoginAt,
+		TokenCount:  tokenCount,
+	}
+}
+
+// AdminListUsers 管理端：用户列表（分页 + 关键字 + 状态 + 分组）。
+func AdminListUsers(c *gin.Context) {
+	pageInfo := common.GetPageQuery(c)
+	keyword := c.Query("keyword")
+	group := c.Query("group")
+	var status *int
+	if raw := c.Query("status"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil {
+			status = &v
+		}
+	}
+	users, total, err := model.ListUsersForAdmin(keyword, status, group, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	ids := make([]int, 0, len(users))
+	for _, u := range users {
+		ids = append(ids, u.Id)
+	}
+	counts := make(map[int]int64, len(users))
+	if len(ids) > 0 {
+		var rows []struct {
+			UserId int
+			Count  int64
+		}
+		model.DB.Model(&model.Token{}).Select("user_id, COUNT(*) AS count").
+			Where("user_id IN ?", ids).Group("user_id").Scan(&rows)
+		for _, r := range rows {
+			counts[r.UserId] = r.Count
+		}
+	}
+	items := make([]adminUserDTO, 0, len(users))
+	for _, u := range users {
+		items = append(items, toAdminUserDTO(u, counts[u.Id]))
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"items":     items,
+			"total":     total,
+			"page":      pageInfo.Page,
+			"page_size": pageInfo.GetPageSize(),
+		},
+	})
+}
+
+type adminCreateUserPayload struct {
+	Username    string   `json:"username"`
+	Password    string   `json:"password"`
+	DisplayName string   `json:"display_name"`
+	Email       string   `json:"email"`
+	Phone       string   `json:"phone"`
+	Department  string   `json:"department"`
+	AutoGroups  []string `json:"auto_groups"`
+	Role        int      `json:"role"`
+}
+
+// AdminCreateUser 管理端：新建用户并自动创建一个默认密钥。
+func AdminCreateUser(c *gin.Context) {
+	var payload adminCreateUserPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	username := strings.TrimSpace(payload.Username)
+	if username == "" {
+		common.ApiErrorT(c, "请输入用户名")
+		return
+	}
+	password := strings.TrimSpace(payload.Password)
+	if password == "" {
+		password = common.GetRandomString(12)
+	}
+	if len(password) < 8 {
+		common.ApiErrorT(c, "密码至少 8 位")
+		return
+	}
+	user := &model.User{
+		Username:    username,
+		DisplayName: strings.TrimSpace(payload.DisplayName),
+		Email:       strings.TrimSpace(payload.Email),
+		Phone:       strings.TrimSpace(payload.Phone),
+		Department:  strings.TrimSpace(payload.Department),
+		AutoGroups:  model.JoinGroupNames(payload.AutoGroups),
+		Role:        payload.Role,
+	}
+	if user.Role == 0 {
+		user.Role = common.RoleCommonUser
+	}
+	token, err := model.CreateUserForAdmin(user, password)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"user":     toAdminUserDTO(user, 1),
+			"password": password,
+			"token":    gin.H{"id": token.Id, "key": token.Key},
+		},
+	})
+}
+
+type adminUpdateUserPayload struct {
+	Id          int      `json:"id"`
+	DisplayName string   `json:"display_name"`
+	Email       string   `json:"email"`
+	Phone       string   `json:"phone"`
+	Department  string   `json:"department"`
+	AutoGroups  []string `json:"auto_groups"`
+	Status      int      `json:"status"`
+	Remark      string   `json:"remark"`
+	Password    string   `json:"password"`
+}
+
+// AdminUpdateUser 管理端：编辑用户信息 / 分组绑定 / 状态。
+func AdminUpdateUser(c *gin.Context) {
+	var payload adminUpdateUserPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if payload.Id <= 0 {
+		common.ApiErrorT(c, "缺少用户 ID")
+		return
+	}
+	user, err := model.GetUserForAdmin(payload.Id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if payload.Status == 0 {
+		payload.Status = user.Status
+	}
+	user.DisplayName = strings.TrimSpace(payload.DisplayName)
+	user.Email = strings.TrimSpace(payload.Email)
+	user.Phone = strings.TrimSpace(payload.Phone)
+	user.Department = strings.TrimSpace(payload.Department)
+	user.Remark = payload.Remark
+	user.Status = payload.Status
+	user.AutoGroups = model.JoinGroupNames(payload.AutoGroups)
+	if payload.Password != "" && len(payload.Password) < 8 {
+		common.ApiErrorT(c, "密码至少 8 位")
+		return
+	}
+	if err := model.UpdateUserForAdmin(user, payload.Password); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": toAdminUserDTO(user, 0)})
+}
+
+// AdminDeleteUser 管理端：删除用户。
+func AdminDeleteUser(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "无效的用户 ID")
+		return
+	}
+	if err := model.DeleteUserForAdmin(id); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
+}
+
+type adminResetPasswordPayload struct {
+	Password string `json:"password"`
+}
+
+// AdminResetUserPassword 管理端：重置用户密码。
+func AdminResetUserPassword(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "无效的用户 ID")
+		return
+	}
+	var payload adminResetPasswordPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	password := strings.TrimSpace(payload.Password)
+	if password == "" {
+		password = common.GetRandomString(12)
+	}
+	if len(password) < 8 {
+		common.ApiErrorT(c, "密码至少 8 位")
+		return
+	}
+	if err := model.ResetUserPassword(id, password); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": gin.H{"password": password}})
+}
+
+// excelColumnAliases 列名别名（小写匹配）。
+var excelColumnAliases = map[string][]string{
+	"username":    {"用户名", "账号", "username", "account"},
+	"displayName": {"姓名", "名字", "display_name", "displayname", "name"},
+	"email":       {"邮箱", "电子邮箱", "email", "mail"},
+	"phone":       {"手机", "手机号", "电话", "phone", "mobile"},
+	"department":  {"部门", "department", "dept"},
+	"groups":      {"分组", "可用分组", "groups", "group", "auto_groups"},
+}
+
+func matchExcelColumn(header string) string {
+	normalized := strings.ToLower(strings.TrimSpace(header))
+	if normalized == "" {
+		return ""
+	}
+	for key, aliases := range excelColumnAliases {
+		for _, alias := range aliases {
+			if normalized == strings.ToLower(alias) || strings.Contains(normalized, strings.ToLower(alias)) {
+				return key
+			}
+		}
+	}
+	return ""
+}
+
+// AdminImportUsers 管理端：Excel 批量导入用户（自动生成密码并创建默认密钥）。
+func AdminImportUsers(c *gin.Context) {
+	file, _, err := c.Request.FormFile("file")
+	if err != nil {
+		common.ApiErrorT(c, "请上传 Excel 文件")
+		return
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		common.ApiErrorT(c, "读取文件失败")
+		return
+	}
+	f, err := excelize.OpenReader(strings.NewReader(string(raw)))
+	if err != nil {
+		common.ApiErrorT(c, "解析 Excel 失败")
+		return
+	}
+	defer f.Close()
+	sheet := f.GetSheetName(0)
+	rows, err := f.GetRows(sheet)
+	if err != nil || len(rows) == 0 {
+		common.ApiErrorT(c, "Excel 内容为空")
+		return
+	}
+	// 尝试从表头识别列
+	colIndex := map[string]int{}
+	for idx, cell := range rows[0] {
+		if key := matchExcelColumn(cell); key != "" {
+			if _, exists := colIndex[key]; !exists {
+				colIndex[key] = idx
+			}
+		}
+	}
+	hasHeader := len(colIndex) > 0
+	if !hasHeader {
+		// 无表头：按固定列序 [用户名, 姓名, 邮箱, 手机, 部门, 分组]
+		colIndex = map[string]int{"username": 0, "displayName": 1, "email": 2, "phone": 3, "department": 4, "groups": 5}
+	}
+	cell := func(row []string, key string) string {
+		idx, ok := colIndex[key]
+		if !ok || idx >= len(row) {
+			return ""
+		}
+		return strings.TrimSpace(row[idx])
+	}
+	start := 1
+	if !hasHeader {
+		start = 0
+	}
+	type importRow struct {
+		Username    string `json:"username"`
+		DisplayName string `json:"display_name"`
+		Password    string `json:"password"`
+		TokenKey    string `json:"token_key"`
+		Error       string `json:"error,omitempty"`
+	}
+	results := make([]importRow, 0)
+	successCount, failCount := 0, 0
+	for i := start; i < len(rows); i++ {
+		row := rows[i]
+		username := cell(row, "username")
+		if username == "" {
+			continue
+		}
+		item := importRow{
+			Username:    username,
+			DisplayName: cell(row, "displayName"),
+		}
+		password := common.GetRandomString(12)
+		user := &model.User{
+			Username:    username,
+			DisplayName: item.DisplayName,
+			Email:       cell(row, "email"),
+			Phone:       cell(row, "phone"),
+			Department:  cell(row, "department"),
+			AutoGroups:  model.JoinGroupNames(model.SplitGroupNames(cell(row, "groups"))),
+			Role:        common.RoleCommonUser,
+			Source:      "import",
+		}
+		token, createErr := model.CreateUserForAdmin(user, password)
+		if createErr != nil {
+			item.Error = createErr.Error()
+			failCount++
+		} else {
+			item.Password = password
+			item.TokenKey = token.Key
+			successCount++
+		}
+		results = append(results, item)
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"items":   results,
+			"success": successCount,
+			"failed":  failCount,
+		},
+	})
+}

@@ -104,6 +104,12 @@ type User struct {
 	LinuxDOId            string                     `json:"linux_do_id" gorm:"column:linux_do_id;index"`
 	Setting              string                     `json:"setting" gorm:"type:text;column:setting"`
 	Remark               string                     `json:"remark,omitempty" gorm:"type:varchar(255)" validate:"max=255"`
+	Phone                string                     `json:"phone" gorm:"type:varchar(32);default:''"`
+	Department           string                     `json:"department" gorm:"type:varchar(128);default:''"`
+	AutoGroups           string                     `json:"auto_groups" gorm:"type:text"`                   // 逗号分隔：该用户可用的分组
+	Source               string                     `json:"source" gorm:"type:varchar(16);default:'local'"` // local/ldap/cas/import
+	PackTotal            int64                      `json:"pack_total" gorm:"bigint;default:0"`            // 用户级叠加包总额（token）
+	PackUsed             int64                      `json:"pack_used" gorm:"bigint;default:0"`             // 用户级叠加包已用（token）
 	StripeCustomer       string                     `json:"stripe_customer" gorm:"type:varchar(64);column:stripe_customer;index"`
 	CreatedAt            int64                      `json:"created_at" gorm:"autoCreateTime;column:created_at"`
 	LastLoginAt          int64                      `json:"last_login_at" gorm:"default:0;column:last_login_at"`

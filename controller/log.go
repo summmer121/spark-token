@@ -120,6 +120,9 @@ func GetUserLogs(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if c.GetInt("role") < common.RoleAdminUser {
+		model.HideUserLogContent(logs)
+	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(logs)
 	common.ApiSuccess(c, pageInfo)
@@ -172,7 +175,12 @@ func exportLogs(c *gin.Context, all bool) {
 	c.Status(http.StatusOK)
 
 	count := 0
+	isAdmin := c.GetInt("role") >= common.RoleAdminUser
 	writeLog := func(log *model.Log) error {
+		if !all && !isAdmin {
+			log.Content = ""
+			log.RequestDetailId = 0
+		}
 		line, err := common.Marshal(log)
 		if err != nil {
 			return err

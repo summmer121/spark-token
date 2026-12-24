@@ -381,6 +381,7 @@ func migrateDB() error {
 		&ModelAlias{},
 		&ModelRouteLog{},
 		&ModelGroup{},
+		&UserPackRequest{},
 	)
 	if err != nil {
 		return err

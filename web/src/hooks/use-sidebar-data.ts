@@ -55,9 +55,20 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             icon: FlaskConical,
           },
           {
+            title: t('My Usage'),
+            url: '/my-usage',
+            icon: LayoutDashboard,
+          },
+          {
+            title: t('Token Add-on Pack'),
+            url: '/pack-requests',
+            icon: Package,
+          },
+          {
             title: t('Dashboard'),
             url: '/dashboard/models',
             icon: LayoutDashboard,
+            requiredRole: ROLE.ADMIN,
           },
           {
             title: t('API Keys'),
@@ -110,6 +121,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Models'),
             url: '/models/metadata',
             icon: Box,
+          },
+          {
+            title: t('Users'),
+            url: '/users',
+            icon: User,
           },
           {
             title: t('System Settings'),

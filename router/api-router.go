@@ -46,6 +46,10 @@ func SetApiRouter(router *gin.Engine) {
 			userRoute.POST("/auth/logout", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.AuthLogout)
 			userRoute.GET("/login/encryption-key", middleware.DisableCache(), controller.GetPasswordEncryptionKey)
 			userRoute.POST("/login", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, middleware.TurnstileCheck(), controller.Login)
+			userRoute.POST("/login/ldap", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.LoginLDAP)
+			userRoute.GET("/login/cas", controller.LoginCASRedirect)
+			userRoute.GET("/login/cas/callback", controller.LoginCASCallback)
+			userRoute.GET("/login/providers", middleware.DisableCache(), controller.GetLoginProviders)
 			userRoute.POST("/login/2fa", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.Verify2FALogin)
 			userRoute.POST("/login/verify", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.VerifyLogin)
 			userRoute.GET("/groups", controller.GetUserGroups)
@@ -59,6 +63,7 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/self/groups", controller.GetUserGroups)
 				selfRoute.GET("/self", controller.GetSelf)
 				selfRoute.GET("/models", controller.GetUserModels)
+				selfRoute.GET("/stats", controller.GetMyUsageSummary)
 				selfRoute.PUT("/self", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.UpdateSelf)
 				selfRoute.DELETE("/self", middleware.DisableCache(), controller.DeleteSelf)
 				selfRoute.PUT("/setting", controller.UpdateUserSetting)
@@ -120,6 +125,28 @@ func SetApiRouter(router *gin.Engine) {
 			tokenRoute.DELETE("/:id", controller.DeleteToken)
 			tokenRoute.POST("/batch", controller.DeleteTokenBatch)
 			tokenRoute.POST("/batch/keys", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTokenKeysBatch)
+		}
+
+		// 用户管理（管理员）：用户 CRUD + Excel 导入（创建用户自动建默认密钥）
+		adminUserRoute := apiRouter.Group("/user/admin")
+		adminUserRoute.Use(middleware.AdminAuth())
+		{
+			adminUserRoute.GET("/list", controller.AdminListUsers)
+			adminUserRoute.POST("", controller.AdminCreateUser)
+			adminUserRoute.POST("/import", controller.AdminImportUsers)
+			adminUserRoute.PUT("", controller.AdminUpdateUser)
+			adminUserRoute.DELETE("/:id", controller.AdminDeleteUser)
+			adminUserRoute.POST("/:id/password", controller.AdminResetUserPassword)
+		}
+
+		// 用户级 token 叠加包：用户申请 / 管理员审批
+		packRoute := apiRouter.Group("/pack-request", middleware.UserAuth())
+		{
+			packRoute.POST("/create", controller.CreateUserPackRequest)
+			packRoute.GET("/my", controller.ListMyPackRequests)
+			packRoute.GET("/list", middleware.AdminAuth(), controller.AdminListPackRequests)
+			packRoute.POST("/:id/approve", middleware.AdminAuth(), controller.AdminApprovePackRequest)
+			packRoute.POST("/:id/reject", middleware.AdminAuth(), controller.AdminRejectPackRequest)
 		}
 
 		usageRoute := apiRouter.Group("/usage")
@@ -194,6 +221,7 @@ func SetApiRouter(router *gin.Engine) {
 		// 套餐（订阅额度）：绑定在密钥上，密钥即用户
 		planRoute := apiRouter.Group("/plan", middleware.UserAuth())
 		planRoute.GET("/token-status", controller.GetTokenPlanStatus)
+		planRoute.GET("/my-status", controller.GetMyPlanStatus)
 		planRoute.GET("/plans", middleware.AdminAuth(), controller.ListPlans)
 		planRoute.POST("/plans", middleware.AdminAuth(), controller.SavePlan)
 		planRoute.DELETE("/plans/:id", middleware.AdminAuth(), controller.DeletePlan)

@@ -91,4 +91,7 @@ const (
 	ContextKeyTokenAuditParams ContextKey = "token_audit_params"
 	// ContextKeyTokenAuditSucceeded disambiguates token responses that exceed the audit buffer.
 	ContextKeyTokenAuditSucceeded ContextKey = "token_audit_succeeded"
+
+	// ContextKeyUserPackPaid 标记本次请求由「用户级叠加包」额度兜底放行。
+	ContextKeyUserPackPaid ContextKey = "user_pack_paid"
 )

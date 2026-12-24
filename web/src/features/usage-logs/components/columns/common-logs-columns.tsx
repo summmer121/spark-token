@@ -843,7 +843,7 @@ export function useCommonLogsColumns(
 
       // The request-detail column comes last so the operational columns stay
       // in their familiar order.
-      ...(requestDetailEnabled
+      ...(requestDetailEnabled && isAdmin
         ? [
             {
               id: 'request_detail',

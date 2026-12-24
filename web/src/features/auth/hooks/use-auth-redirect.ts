@@ -63,8 +63,10 @@ export function useAuthRedirect() {
         await i18n.changeLanguage(savedLang)
       }
 
+      const role = useAuthStore.getState().auth.user?.role ?? 0
+      const defaultPath = role >= 10 ? '/dashboard/models' : '/my-usage'
       const targetPath =
-        sanitizeAuthRedirect(redirectTo, window.location.origin) ?? '/dashboard'
+        sanitizeAuthRedirect(redirectTo, window.location.origin) ?? defaultPath
       await navigate({ href: targetPath, replace: true })
     },
     [navigate, sessionID]

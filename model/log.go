@@ -447,7 +447,12 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		if params.Other != nil {
 			cacheTokens = int(numericFromOther(params.Other.public["cache_tokens"]))
 		}
-		RecordTokenBillingUsage(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota)
+		if c != nil && common.GetContextKeyBool(c, constant.ContextKeyUserPackPaid) {
+			// 本次请求由用户级叠加包兜底：消耗记到用户的共享额度池。
+			RecordUserPackUsage(params.TokenId, params.PromptTokens, params.CompletionTokens, cacheTokens)
+		} else {
+			RecordTokenBillingUsage(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota)
+		}
 	}
 	if !common.LogConsumeEnabled {
 		return
@@ -727,6 +732,7 @@ func GetUserLogs(userId int, filter LogFilter, startIdx int, num int) (logs []*L
 	if err != nil {
 		return nil, 0, err
 	}
+	tx = scopeLogsToUser(tx, userId)
 	err = tx.Model(&Log{}).Limit(logSearchCountLimit).Count(&total).Error
 	if err != nil {
 		common.SysError(common.LogText("failed to count user logs: %s", err.Error()))
@@ -788,6 +794,7 @@ func StreamUserLogs(ctx context.Context, userId int, filter LogFilter, fn func(*
 	if err != nil {
 		return err
 	}
+	tx = scopeLogsToUser(tx, userId)
 	count := 0
 	tokenNames := liveTokenNameMap()
 	return streamLogs(tx, "logs.id desc", func(log *Log) error {
@@ -1050,4 +1057,36 @@ func numericFromOther(value any) int64 {
 		}
 	}
 	return 0
+}
+
+// UserTokenIDs 返回用户名下所有未删除密钥的 ID。
+func UserTokenIDs(userId int) []int {
+	if userId <= 0 {
+		return nil
+	}
+	var ids []int
+	if err := DB.Model(&Token{}).Where("user_id = ?", userId).Pluck("id", &ids).Error; err != nil {
+		return nil
+	}
+	return ids
+}
+
+// scopeLogsToUser 把日志查询限定在该用户名下的密钥。
+func scopeLogsToUser(tx *gorm.DB, userId int) *gorm.DB {
+	ids := UserTokenIDs(userId)
+	if len(ids) == 0 {
+		return tx.Where("1 = 0")
+	}
+	return tx.Where("logs.token_id IN ?", ids)
+}
+
+// HideUserLogContent 普通用户日志不允许看到输入输出内容与请求详情入口。
+func HideUserLogContent(logs []*Log) {
+	for _, log := range logs {
+		if log == nil {
+			continue
+		}
+		log.Content = ""
+		log.RequestDetailId = 0
+	}
 }
