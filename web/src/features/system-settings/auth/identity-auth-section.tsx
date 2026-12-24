@@ -1,0 +1,240 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+
+import { SettingsForm } from '../components/settings-form-layout'
+import { SettingsPageFormActions } from '../components/settings-page-context'
+import { SettingsSection } from '../components/settings-section'
+import { useUpdateOption } from '../hooks/use-update-option'
+
+export type IdentityAuthValues = {
+  'identity_setting.ldap_enabled': boolean
+  'identity_setting.ldap_host': string
+  'identity_setting.ldap_port': number
+  'identity_setting.ldap_use_tls': boolean
+  'identity_setting.ldap_start_tls': boolean
+  'identity_setting.ldap_skip_verify': boolean
+  'identity_setting.ldap_bind_dn': string
+  'identity_setting.ldap_bind_password': string
+  'identity_setting.ldap_base_dn': string
+  'identity_setting.ldap_user_filter': string
+  'identity_setting.ldap_email_attr': string
+  'identity_setting.ldap_name_attr': string
+  'identity_setting.ldap_phone_attr': string
+  'identity_setting.ldap_dept_attr': string
+  'identity_setting.cas_enabled': boolean
+  'identity_setting.cas_server_url': string
+  'identity_setting.cas_service_url': string
+  'identity_setting.cas_frontend_url': string
+  'identity_setting.cas_skip_verify': boolean
+  'identity_setting.auto_create_user': boolean
+  'identity_setting.default_groups': string
+}
+
+type Props = {
+  defaultValues: IdentityAuthValues
+}
+
+type TextField = {
+  key: keyof IdentityAuthValues
+  label: string
+  placeholder?: string
+  password?: boolean
+  hint?: string
+}
+
+const LDAP_TEXT_FIELDS: TextField[] = [
+  { key: 'identity_setting.ldap_host', label: 'LDAP 地址', placeholder: 'ldap.example.com' },
+  { key: 'identity_setting.ldap_port', label: 'LDAP 端口', placeholder: '389' },
+  { key: 'identity_setting.ldap_bind_dn', label: 'Bind DN', placeholder: 'cn=admin,dc=example,dc=com' },
+  {
+    key: 'identity_setting.ldap_bind_password',
+    label: 'Bind 密码',
+    password: true,
+    hint: '留空则匿名搜索',
+  },
+  { key: 'identity_setting.ldap_base_dn', label: 'Base DN', placeholder: 'ou=users,dc=example,dc=com' },
+  {
+    key: 'identity_setting.ldap_user_filter',
+    label: '用户过滤器',
+    placeholder: '(uid=%s)',
+    hint: '用 %s 占位用户名，例如 (uid=%s) / (sAMAccountName=%s)',
+  },
+  { key: 'identity_setting.ldap_email_attr', label: '邮箱字段', placeholder: 'mail' },
+  { key: 'identity_setting.ldap_name_attr', label: '姓名字段', placeholder: 'cn' },
+  { key: 'identity_setting.ldap_phone_attr', label: '手机字段', placeholder: 'telephoneNumber' },
+  { key: 'identity_setting.ldap_dept_attr', label: '部门字段', placeholder: 'department' },
+]
+
+const CAS_TEXT_FIELDS: TextField[] = [
+  { key: 'identity_setting.cas_server_url', label: 'CAS 服务地址', placeholder: 'https://cas.example.com/cas' },
+  {
+    key: 'identity_setting.cas_service_url',
+    label: '回调地址（service）',
+    placeholder: 'https://api.example.com/api/user/login/cas/callback',
+  },
+  { key: 'identity_setting.cas_frontend_url', label: '登录成功跳转地址', placeholder: '/dashboard' },
+]
+
+const LDAP_SWITCHES: { key: keyof IdentityAuthValues; label: string; hint?: string }[] = [
+  { key: 'identity_setting.ldap_enabled', label: '启用 LDAP 登录' },
+  { key: 'identity_setting.ldap_use_tls', label: '使用 LDAPS', hint: 'ldaps:// 协议（端口通常 636）' },
+  { key: 'identity_setting.ldap_start_tls', label: 'StartTLS' },
+  { key: 'identity_setting.ldap_skip_verify', label: '跳过证书校验' },
+]
+
+const CAS_SWITCHES: { key: keyof IdentityAuthValues; label: string; hint?: string }[] = [
+  { key: 'identity_setting.cas_enabled', label: '启用 CAS 登录' },
+  { key: 'identity_setting.cas_skip_verify', label: 'CAS 跳过证书校验' },
+]
+
+const COMMON_SWITCHES: { key: keyof IdentityAuthValues; label: string; hint?: string }[] = [
+  {
+    key: 'identity_setting.auto_create_user',
+    label: '首次登录自动创建用户',
+    hint: '关闭时，未在后台建过的 LDAP/CAS 用户会登录失败',
+  },
+]
+
+function SwitchRow({
+  label,
+  hint,
+  checked,
+  onCheckedChange,
+}: {
+  label: string
+  hint?: string
+  checked: boolean
+  onCheckedChange: (next: boolean) => void
+}) {
+  return (
+    <div className='flex items-center justify-between gap-4 rounded-md border px-3 py-2'>
+      <div className='min-w-0'>
+        <div className='text-sm font-medium'>{label}</div>
+        {hint && <div className='text-muted-foreground text-xs'>{hint}</div>}
+      </div>
+      <Switch checked={checked} onCheckedChange={onCheckedChange} />
+    </div>
+  )
+}
+
+/** LDAP / CAS 登录方式配置 */
+export function IdentityAuthSection({ defaultValues }: Props) {
+  const { t } = useTranslation()
+  const updateOption = useUpdateOption()
+  const [values, setValues] = useState<IdentityAuthValues>(defaultValues)
+
+  const setValue = <K extends keyof IdentityAuthValues>(
+    key: K,
+    next: IdentityAuthValues[K]
+  ) => {
+    setValues((prev) => ({ ...prev, [key]: next }))
+  }
+
+  const onSave = async () => {
+    const keys = Object.keys(values) as (keyof IdentityAuthValues)[]
+    for (const key of keys) {
+      if (values[key] !== defaultValues[key]) {
+        await updateOption.mutateAsync({
+          key: String(key),
+          value: values[key],
+        })
+      }
+    }
+  }
+
+  const renderTextFields = (fields: TextField[]) => (
+    <div className='grid gap-3 sm:grid-cols-2'>
+      {fields.map((field) => (
+        <div key={String(field.key)} className='grid gap-1.5'>
+          <Label htmlFor={String(field.key)}>{field.label}</Label>
+          <Input
+            id={String(field.key)}
+            type={field.password ? 'password' : field.key.endsWith('ldap_port') ? 'number' : 'text'}
+            placeholder={field.placeholder}
+            value={String(values[field.key] ?? '')}
+            onChange={(e) => {
+              if (field.key.endsWith('ldap_port')) {
+                const num = Number(e.target.value.replace(/[^\d]/g, '')) || 389
+                setValue(field.key, num as IdentityAuthValues[typeof field.key])
+              } else {
+                setValue(field.key, e.target.value as IdentityAuthValues[typeof field.key])
+              }
+            }}
+          />
+          {field.hint && <span className='text-muted-foreground text-xs'>{field.hint}</span>}
+        </div>
+      ))}
+    </div>
+  )
+
+  const renderSwitches = (
+    switches: { key: keyof IdentityAuthValues; label: string; hint?: string }[]
+  ) => (
+    <div className='grid gap-2'>
+      {switches.map((item) => (
+        <SwitchRow
+          key={String(item.key)}
+          label={item.label}
+          hint={item.hint}
+          checked={Boolean(values[item.key])}
+          onCheckedChange={(next) =>
+            setValue(item.key, next as IdentityAuthValues[typeof item.key])
+          }
+        />
+      ))}
+    </div>
+  )
+
+  return (
+    <SettingsSection title={t('LDAP / CAS')}>
+      <SettingsForm
+        onSubmit={(e) => {
+          e.preventDefault()
+          void onSave()
+        }}
+      >
+        <SettingsPageFormActions
+          onSave={() => void onSave()}
+          isSaving={updateOption.isPending}
+        />
+
+        <div className='grid gap-4'>
+          <h3 className='text-sm font-semibold'>LDAP</h3>
+          {renderSwitches(LDAP_SWITCHES)}
+          {renderTextFields(LDAP_TEXT_FIELDS)}
+        </div>
+
+        <div className='grid gap-4'>
+          <h3 className='text-sm font-semibold'>CAS</h3>
+          {renderSwitches(CAS_SWITCHES)}
+          {renderTextFields(CAS_TEXT_FIELDS)}
+        </div>
+
+        <div className='grid gap-4'>
+          <h3 className='text-sm font-semibold'>通用</h3>
+          {renderSwitches(COMMON_SWITCHES)}
+          <div className='grid gap-1.5 sm:grid-cols-2'>
+            <div className='grid gap-1.5'>
+              <Label htmlFor='identity_setting.default_groups'>默认绑定分组</Label>
+              <Input
+                id='identity_setting.default_groups'
+                placeholder='default'
+                value={String(values['identity_setting.default_groups'] ?? '')}
+                onChange={(e) =>
+                  setValue('identity_setting.default_groups', e.target.value)
+                }
+              />
+              <span className='text-muted-foreground text-xs'>
+                自动创建的新用户默认绑定的分组，多个用逗号分隔
+              </span>
+            </div>
+          </div>
+        </div>
+      </SettingsForm>
+    </SettingsSection>
+  )
+}

@@ -147,6 +147,27 @@ export type SiteSettings = {
 }
 
 export type AuthSettings = {
+  'identity_setting.ldap_enabled': boolean
+  'identity_setting.ldap_host': string
+  'identity_setting.ldap_port': number
+  'identity_setting.ldap_use_tls': boolean
+  'identity_setting.ldap_start_tls': boolean
+  'identity_setting.ldap_skip_verify': boolean
+  'identity_setting.ldap_bind_dn': string
+  'identity_setting.ldap_bind_password': string
+  'identity_setting.ldap_base_dn': string
+  'identity_setting.ldap_user_filter': string
+  'identity_setting.ldap_email_attr': string
+  'identity_setting.ldap_name_attr': string
+  'identity_setting.ldap_phone_attr': string
+  'identity_setting.ldap_dept_attr': string
+  'identity_setting.cas_enabled': boolean
+  'identity_setting.cas_server_url': string
+  'identity_setting.cas_service_url': string
+  'identity_setting.cas_frontend_url': string
+  'identity_setting.cas_skip_verify': boolean
+  'identity_setting.auto_create_user': boolean
+  'identity_setting.default_groups': string
   PasswordLoginEnabled: boolean
   PasswordRegisterEnabled: boolean
   EmailVerificationEnabled: boolean
