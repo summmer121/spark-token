@@ -106,9 +106,12 @@ func ldapAuthenticate(cfg *identity_setting.IdentitySetting, username, password 
 			return nil, err
 		}
 	}
-	filterTemplate := cfg.LDAPUserFilter
+	filterTemplate := strings.TrimSpace(cfg.LDAPUserFilter)
 	if filterTemplate == "" {
 		filterTemplate = "(uid=%s)"
+	}
+	if !strings.Contains(filterTemplate, "%s") {
+		return nil, errors.New("ldap 用户过滤器缺少 %s 占位符")
 	}
 	filter := fmt.Sprintf(filterTemplate, ldap.EscapeFilter(username))
 	attrList := []string{"dn", "cn", "mail", "uid"}

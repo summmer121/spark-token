@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
@@ -183,6 +183,79 @@ export function UsersPage() {
 
   const groups = editing?.auto_groups ?? []
 
+  let tableBody: ReactNode
+  if (isLoading) {
+    tableBody = (
+      <TableRow>
+        <TableCell colSpan={9} className='text-muted-foreground py-6 text-center text-sm'>
+          加载中…
+        </TableCell>
+      </TableRow>
+    )
+  } else if (users.length === 0) {
+    tableBody = (
+      <TableRow>
+        <TableCell colSpan={9} className='text-muted-foreground py-6 text-center text-sm'>
+          暂无用户
+        </TableCell>
+      </TableRow>
+    )
+  } else {
+    tableBody = users.map((u) => (
+                    <TableRow key={u.id}>
+                      <TableCell className='font-medium'>{u.username}</TableCell>
+                      <TableCell>{u.display_name || '-'}</TableCell>
+                      <TableCell>{u.email || '-'}</TableCell>
+                      <TableCell>{u.phone || '-'}</TableCell>
+                      <TableCell>{u.department || '-'}</TableCell>
+                      <TableCell>
+                        <div className='flex flex-wrap gap-1'>
+                          {(u.auto_groups ?? []).length > 0 ? (
+                            u.auto_groups.map((g) => (
+                              <Badge key={g} variant='outline'>
+                                {g}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className='text-muted-foreground text-xs'>default</span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={u.status === 1 ? 'secondary' : 'outline'}>
+                          {u.status === 1 ? '启用' : '禁用'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className='text-right tabular-nums'>{u.token_count}</TableCell>
+                      <TableCell className='text-right'>
+                        <div className='flex justify-end gap-1'>
+                          <Button size='icon' variant='ghost' title='编辑' onClick={() => openEdit(u)}>
+                            <Pencil className='size-4' />
+                          </Button>
+                          <Button
+                            size='icon'
+                            variant='ghost'
+                            title='重置密码'
+                            onClick={() => void resetPassword(u)}
+                          >
+                            <RefreshCw className='size-4' />
+                          </Button>
+                          <Button
+                            size='icon'
+                            variant='ghost'
+                            title='删除'
+                            className='text-destructive'
+                            onClick={() => void remove(u)}
+                          >
+                            <Trash2 className='size-4' />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  
+    ))
+  }
+
   return (
     <>
       <SectionPageLayout>
@@ -238,74 +311,7 @@ export function UsersPage() {
                   <TableHead className='text-right'>操作</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
-                {isLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className='text-muted-foreground py-6 text-center text-sm'>
-                      加载中…
-                    </TableCell>
-                  </TableRow>
-                ) : users.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={9} className='text-muted-foreground py-6 text-center text-sm'>
-                      暂无用户
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  users.map((u) => (
-                    <TableRow key={u.id}>
-                      <TableCell className='font-medium'>{u.username}</TableCell>
-                      <TableCell>{u.display_name || '-'}</TableCell>
-                      <TableCell>{u.email || '-'}</TableCell>
-                      <TableCell>{u.phone || '-'}</TableCell>
-                      <TableCell>{u.department || '-'}</TableCell>
-                      <TableCell>
-                        <div className='flex flex-wrap gap-1'>
-                          {(u.auto_groups ?? []).length > 0 ? (
-                            u.auto_groups.map((g) => (
-                              <Badge key={g} variant='outline'>
-                                {g}
-                              </Badge>
-                            ))
-                          ) : (
-                            <span className='text-muted-foreground text-xs'>default</span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={u.status === 1 ? 'secondary' : 'outline'}>
-                          {u.status === 1 ? '启用' : '禁用'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className='text-right tabular-nums'>{u.token_count}</TableCell>
-                      <TableCell className='text-right'>
-                        <div className='flex justify-end gap-1'>
-                          <Button size='icon' variant='ghost' title='编辑' onClick={() => openEdit(u)}>
-                            <Pencil className='size-4' />
-                          </Button>
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            title='重置密码'
-                            onClick={() => void resetPassword(u)}
-                          >
-                            <RefreshCw className='size-4' />
-                          </Button>
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            title='删除'
-                            className='text-destructive'
-                            onClick={() => void remove(u)}
-                          >
-                            <Trash2 className='size-4' />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
+              <TableBody>{tableBody}</TableBody>
             </Table>
           </div>
 

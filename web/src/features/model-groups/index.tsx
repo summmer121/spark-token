@@ -286,12 +286,11 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
                           type='button'
                           className='min-w-0 flex-1 truncate text-left'
                           onClick={() => {
-                            if (modelGroup) handleSelect(modelGroup)
-                            else
-                              setEditing({
-                                ...emptyGroup(),
-                                name,
-                              })
+                            if (modelGroup) {
+                              handleSelect(modelGroup)
+                            } else {
+                              setEditing({ ...emptyGroup(), name })
+                            }
                           }}
                         >
                           {name}
@@ -384,6 +383,7 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
                     ) : (
                       editing.models.map((model, index) => (
                         <div
+                          // eslint-disable-next-line react/no-array-index-key
                           key={`${index}-${model}`}
                           className='flex items-center gap-1'
                         >
@@ -419,7 +419,7 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
                     </div>
                   )}
                   {channels.map((channel) => {
-                    const unique = Array.from(new Set(channel.models))
+                    const unique = [...new Set(channel.models)]
                     const selectedCount = unique.filter((m) =>
                       selectedSet.has(m)
                     ).length

@@ -449,7 +449,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		}
 		if c != nil && common.GetContextKeyBool(c, constant.ContextKeyUserPackPaid) {
 			// 本次请求由用户级叠加包兜底：消耗记到用户的共享额度池。
-			RecordUserPackUsage(params.TokenId, params.PromptTokens, params.CompletionTokens, cacheTokens)
+			RecordUserPackUsage(userId, params.PromptTokens, params.CompletionTokens, cacheTokens)
 		} else {
 			RecordTokenBillingUsage(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota)
 		}

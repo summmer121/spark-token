@@ -55,7 +55,11 @@ func GetUserUsageSummary(userId int, now int64) (*UserUsageSummary, error) {
 	if userId <= 0 {
 		return summary, nil
 	}
-	loc := time.Now().Location()
+	// 日界线按东八区（北京时间）计算，避免容器默认 UTC 导致「今日」错位。
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		loc = time.FixedZone("CST", 8*3600)
+	}
 	nowTime := time.Unix(now, 0).In(loc)
 	dayStart := time.Date(nowTime.Year(), nowTime.Month(), nowTime.Day(), 0, 0, 0, 0, loc).Unix()
 	weekStart := now - 7*24*3600

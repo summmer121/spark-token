@@ -81,7 +81,7 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.N
 		return nil
 	}
 	// 套餐窗口用尽但用户还有「用户级 token 叠加包」额度时：放行并把本次用量记到叠加包上。
-	if model.TokenUserPackRemaining(relayInfo.TokenId) > 0 {
+	if model.UserPackRemaining(relayInfo.UserId) > 0 {
 		common.SetContextKey(c, constant.ContextKeyUserPackPaid, true)
 		return nil
 	}

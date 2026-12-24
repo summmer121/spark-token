@@ -99,6 +99,12 @@ const COMMON_SWITCHES: { key: keyof IdentityAuthValues; label: string; hint?: st
   },
 ]
 
+function inputTypeFor(field: TextField): 'text' | 'number' | 'password' {
+  if (field.password) return 'password'
+  if (field.key.endsWith('ldap_port')) return 'number'
+  return 'text'
+}
+
 function SwitchRow({
   label,
   hint,
@@ -153,12 +159,12 @@ export function IdentityAuthSection({ defaultValues }: Props) {
           <Label htmlFor={String(field.key)}>{field.label}</Label>
           <Input
             id={String(field.key)}
-            type={field.password ? 'password' : field.key.endsWith('ldap_port') ? 'number' : 'text'}
+            type={inputTypeFor(field)}
             placeholder={field.placeholder}
             value={String(values[field.key] ?? '')}
             onChange={(e) => {
               if (field.key.endsWith('ldap_port')) {
-                const num = Number(e.target.value.replace(/[^\d]/g, '')) || 389
+                const num = Number(e.target.value.replaceAll(/[^\d]/g, '')) || 389
                 setValue(field.key, num as IdentityAuthValues[typeof field.key])
               } else {
                 setValue(field.key, e.target.value as IdentityAuthValues[typeof field.key])

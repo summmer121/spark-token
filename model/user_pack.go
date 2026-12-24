@@ -123,8 +123,14 @@ func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*
 			"reviewer_id": reviewerId,
 			"reviewed_at": common.GetTimestamp(),
 		}
-		if err := tx.Model(&UserPackRequest{}).Where("id = ?", req.Id).Updates(updates).Error; err != nil {
-			return err
+		res := tx.Model(&UserPackRequest{}).
+			Where("id = ? AND status = ?", req.Id, PackRequestPending).
+			Updates(updates)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return errors.New("该申请已处理")
 		}
 		if approve {
 			if err := tx.Model(&User{}).Where("id = ?", req.UserId).
@@ -180,9 +186,9 @@ func ConsumeUserPack(userId int, tokens int64) {
 }
 
 // RecordUserPackUsage 把一次请求的 token 消耗记到用户级叠加包上。
-func RecordUserPackUsage(tokenId int, promptTokens, completionTokens, cacheTokens int) {
-	token, err := GetTokenById(tokenId)
-	if err != nil || token == nil {
+// 直接使用调用方已知的 userId，避免每次请求再查一次密钥表。
+func RecordUserPackUsage(userId, promptTokens, completionTokens, cacheTokens int) {
+	if userId <= 0 {
 		return
 	}
 	// 叠加包按注入/输出 100% 计，缓存读取不计（简单口径，后续可按需调整）。
@@ -190,5 +196,5 @@ func RecordUserPackUsage(tokenId int, promptTokens, completionTokens, cacheToken
 	if weighted <= 0 {
 		return
 	}
-	ConsumeUserPack(token.UserId, weighted)
+	ConsumeUserPack(userId, weighted)
 }

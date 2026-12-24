@@ -682,18 +682,26 @@ export function ChannelMutateDrawer({
 
   // 渠道里可直接新增分组：保存前把未登记的分组补登记到分组配置
   const ensureGroupsRegistered = useCallback(
-    async (selected: string[] | undefined) => {
+    async (selected: string[] | undefined): Promise<boolean> => {
       const known = new Set(groupsData?.data ?? [])
       const missing = (selected ?? []).filter((g) => g && !known.has(g))
-      if (missing.length === 0) return
+      if (missing.length === 0) return true
       for (const name of missing) {
         try {
-          await api.post('/api/group/create', { name })
-        } catch {
-          // 服务端会在渠道保存时报错，这里忽略
+          requireServerSuccess(
+            (await api.post('/api/group/create', { name })).data
+          )
+        } catch (error) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : `分组「${name}」创建失败`
+          )
+          return false
         }
       }
       await queryClient.invalidateQueries({ queryKey: ['groups'] })
+      return true
     },
     [groupsData, queryClient]
   )
@@ -1625,7 +1633,11 @@ export function ChannelMutateDrawer({
       if (loginPlugin) data.key = ''
 
       // 渠道里新加的分组先登记到分组配置（GroupRatio / UserUsableGroups）
-      await ensureGroupsRegistered(data.group)
+      const groupsReady = await ensureGroupsRegistered(data.group)
+      if (!groupsReady) {
+        setConfigurationSection('routing')
+        return
+      }
 
       try {
         const result = await channelMutation.mutateAsync(data)

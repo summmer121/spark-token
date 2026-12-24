@@ -2,7 +2,7 @@ package model
 
 import (
 	"errors"
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -149,7 +149,11 @@ func ListUsersForAdmin(keyword string, status *int, group string, startIdx, num 
 		query = query.Where("status = ?", *status)
 	}
 	if g := strings.TrimSpace(group); g != "" {
-		query = query.Where("auto_groups LIKE ?", "%"+g+"%")
+		// 精确匹配逗号分隔列表中的分组，避免 vip 命中 svip 这类子串误匹配。
+		query = query.Where(
+			"auto_groups = ? OR auto_groups LIKE ? OR auto_groups LIKE ? OR auto_groups LIKE ?",
+			g, g+",%", "%,"+g, "%,"+g+",%",
+		)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -163,11 +167,7 @@ func ListUsersForAdmin(keyword string, status *int, group string, startIdx, num 
 }
 
 func parseIntSafe(s string) (int, error) {
-	var n int
-	if _, err := fmt.Sscanf(strings.TrimSpace(s), "%d", &n); err != nil {
-		return 0, err
-	}
-	return n, nil
+	return strconv.Atoi(strings.TrimSpace(s))
 }
 
 // GetUserForAdmin 管理端单个用户。
@@ -182,16 +182,18 @@ func GetUserForAdmin(id int) (*User, error) {
 // UpdateUserForAdmin 更新管理端可编辑字段。
 func UpdateUserForAdmin(user *User, password string) error {
 	var current User
-	if err := DB.Select("id", "password", "status", "role").First(&current, user.Id).Error; err != nil {
+	if err := DB.Select("id", "password", "status", "role", "auto_groups").First(&current, user.Id).Error; err != nil {
 		return err
 	}
 	sensitive := current.Status != user.Status
+	newGroups := JoinGroupNames(SplitGroupNames(user.AutoGroups))
+	groupsChanged := newGroups != current.AutoGroups
 	updates := map[string]any{
 		"display_name": user.DisplayName,
 		"email":        NormalizeEmail(user.Email),
 		"phone":        user.Phone,
 		"department":   user.Department,
-		"auto_groups":  JoinGroupNames(SplitGroupNames(user.AutoGroups)),
+		"auto_groups":  newGroups,
 		"status":       user.Status,
 		"remark":       user.Remark,
 	}
@@ -215,8 +217,11 @@ func UpdateUserForAdmin(user *User, password string) error {
 		_, _ = RevokeAllUserSessions(user.Id, "user_security_changed")
 	}
 	_ = invalidateUserCache(user.Id)
-	if err := SyncUserTokensGroups(user.Id); err != nil {
-		return err
+	// 只有分组绑定变化时才重写各密钥的分组；普通资料修改不动密钥分组（避免覆盖手工配置）。
+	if groupsChanged {
+		if err := SyncUserTokensGroups(user.Id); err != nil {
+			return err
+		}
 	}
 	return nil
 }

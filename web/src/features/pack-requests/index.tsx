@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/table'
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
 type PackRequest = {
@@ -54,10 +55,16 @@ function fmtTime(ts: number): string {
 
 function fmtTokens(value: number): string {
   if (!value) return '0'
-  if (value >= 1_000_000_000) return (value / 1_000_000_000).toFixed(2) + 'B'
-  if (value >= 1_000_000) return (value / 1_000_000).toFixed(2) + 'M'
-  if (value >= 1_000) return (value / 1_000).toFixed(1) + 'K'
+  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
   return String(value)
+}
+
+function statusVariant(status: number): 'secondary' | 'destructive' | 'outline' {
+  if (status === 1) return 'secondary'
+  if (status === 2) return 'destructive'
+  return 'outline'
 }
 
 /** token 叠加包：用户申请 + 管理员审批 */
@@ -97,7 +104,9 @@ export function PackRequestsPage() {
     }
     setSubmitting(true)
     try {
-      await api.post('/api/pack-request/create', { amount: value, reason })
+      requireServerSuccess(
+        (await api.post('/api/pack-request/create', { amount: value, reason })).data
+      )
       toast.success('已提交申请，等待管理员审批')
       setAmount('')
       setReason('')
@@ -114,9 +123,14 @@ export function PackRequestsPage() {
 
   const review = async (req: PackRequest, approve: boolean) => {
     try {
-      await api.post(`/api/pack-request/${req.id}/${approve ? 'approve' : 'reject'}`, {
-        note: noteMap[req.id] ?? '',
-      })
+      requireServerSuccess(
+        (
+          await api.post(
+            `/api/pack-request/${req.id}/${approve ? 'approve' : 'reject'}`,
+            { note: noteMap[req.id] ?? '' }
+          )
+        ).data
+      )
       toast.success(approve ? '已通过' : '已拒绝')
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['all-pack-requests'] }),
@@ -130,6 +144,42 @@ export function PackRequestsPage() {
 
   const fieldClass =
     'border-border bg-background h-8 rounded-md border px-2 text-sm'
+
+  const mineItems = mine?.items ?? []
+  let mineBody: ReactNode
+  if (isLoading) {
+    mineBody = (
+      <TableRow>
+        <TableCell colSpan={7} className='text-muted-foreground py-6 text-center text-sm'>
+          加载中…
+        </TableCell>
+      </TableRow>
+    )
+  } else if (mineItems.length === 0) {
+    mineBody = (
+      <TableRow>
+        <TableCell colSpan={7} className='text-muted-foreground py-6 text-center text-sm'>
+          暂无申请记录
+        </TableCell>
+      </TableRow>
+    )
+  } else {
+    mineBody = mineItems.map((r) => (
+      <TableRow key={r.id}>
+        <TableCell>{r.id}</TableCell>
+        <TableCell className='text-right tabular-nums'>{fmtTokens(r.amount)}</TableCell>
+        <TableCell>{r.reason || '-'}</TableCell>
+        <TableCell>
+          <Badge variant={statusVariant(r.status)}>
+            {STATUS_LABEL[r.status] ?? r.status}
+          </Badge>
+        </TableCell>
+        <TableCell>{r.review_note || '-'}</TableCell>
+        <TableCell>{fmtTime(r.created_at)}</TableCell>
+        <TableCell>{fmtTime(r.reviewed_at)}</TableCell>
+      </TableRow>
+    ))
+  }
 
   return (
     <SectionPageLayout>
@@ -154,14 +204,14 @@ export function PackRequestsPage() {
             <h3 className='mb-2 text-sm font-semibold'>申请叠加包</h3>
             <div className='flex flex-wrap gap-2'>
               <input
-                className={fieldClass + ' w-48'}
+                className={`${fieldClass} w-48`}
                 placeholder='申请数量（tokens）'
                 value={amount}
-                onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ''))}
+                onChange={(e) => setAmount(e.target.value.replaceAll(/[^\d]/g, ''))}
                 inputMode='numeric'
               />
               <input
-                className={fieldClass + ' min-w-64 flex-1'}
+                className={`${fieldClass} min-w-64 flex-1`}
                 placeholder='申请理由'
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
@@ -188,47 +238,7 @@ export function PackRequestsPage() {
                     <TableHead>审批时间</TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody>
-                  {isLoading ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className='text-muted-foreground py-6 text-center text-sm'>
-                        加载中…
-                      </TableCell>
-                    </TableRow>
-                  ) : (mine?.items ?? []).length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className='text-muted-foreground py-6 text-center text-sm'>
-                        暂无申请记录
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    (mine?.items ?? []).map((r) => (
-                      <TableRow key={r.id}>
-                        <TableCell>{r.id}</TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {fmtTokens(r.amount)}
-                        </TableCell>
-                        <TableCell>{r.reason || '-'}</TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              r.status === 1
-                                ? 'secondary'
-                                : r.status === 2
-                                  ? 'destructive'
-                                  : 'outline'
-                            }
-                          >
-                            {STATUS_LABEL[r.status] ?? r.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{r.review_note || '-'}</TableCell>
-                        <TableCell>{fmtTime(r.created_at)}</TableCell>
-                        <TableCell>{fmtTime(r.reviewed_at)}</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
+                <TableBody>{mineBody}</TableBody>
               </Table>
             </div>
           </div>
@@ -268,15 +278,7 @@ export function PackRequestsPage() {
                           </TableCell>
                           <TableCell>{r.reason || '-'}</TableCell>
                           <TableCell>
-                            <Badge
-                              variant={
-                                r.status === 1
-                                  ? 'secondary'
-                                  : r.status === 2
-                                    ? 'destructive'
-                                    : 'outline'
-                              }
-                            >
+                            <Badge variant={statusVariant(r.status)}>
                               {STATUS_LABEL[r.status] ?? r.status}
                             </Badge>
                           </TableCell>
@@ -286,7 +288,7 @@ export function PackRequestsPage() {
                             {r.status === 0 ? (
                               <div className='flex justify-end gap-1'>
                                 <input
-                                  className={fieldClass + ' w-28'}
+                                  className={`${fieldClass} w-28`}
                                   placeholder='备注'
                                   value={noteMap[r.id] ?? ''}
                                   onChange={(e) =>

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 
 import { SectionPageLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
@@ -61,9 +62,9 @@ type MyStatus = {
 
 function fmtTokens(value: number): string {
   if (!value) return '0'
-  if (value >= 1_000_000_000) return (value / 1_000_000_000).toFixed(2) + 'B'
-  if (value >= 1_000_000) return (value / 1_000_000).toFixed(2) + 'M'
-  if (value >= 1_000) return (value / 1_000).toFixed(1) + 'K'
+  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
   return String(value)
 }
 
@@ -103,6 +104,34 @@ export function MyUsagePage() {
     { key: 'week', label: '最近 7 天', value: stats?.week },
     { key: 'month', label: '最近 30 天', value: stats?.month },
   ]
+
+  const models = stats?.models ?? []
+  let modelBody: ReactNode
+  if (statsLoading) {
+    modelBody = (
+      <TableRow>
+        <TableCell colSpan={3} className='text-muted-foreground py-6 text-center text-sm'>
+          加载中…
+        </TableCell>
+      </TableRow>
+    )
+  } else if (models.length === 0) {
+    modelBody = (
+      <TableRow>
+        <TableCell colSpan={3} className='text-muted-foreground py-6 text-center text-sm'>
+          暂无数据
+        </TableCell>
+      </TableRow>
+    )
+  } else {
+    modelBody = models.map((m) => (
+      <TableRow key={m.model_name}>
+        <TableCell className='font-medium'>{m.model_name}</TableCell>
+        <TableCell className='text-right tabular-nums'>{fmtTokens(m.tokens)}</TableCell>
+        <TableCell className='text-right tabular-nums'>{m.requests}</TableCell>
+      </TableRow>
+    ))
+  }
 
   return (
     <SectionPageLayout>
@@ -195,31 +224,7 @@ export function MyUsagePage() {
                     <TableHead className='text-right'>请求数</TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody>
-                  {statsLoading ? (
-                    <TableRow>
-                      <TableCell colSpan={3} className='text-muted-foreground py-6 text-center text-sm'>
-                        加载中…
-                      </TableCell>
-                    </TableRow>
-                  ) : (stats?.models ?? []).length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={3} className='text-muted-foreground py-6 text-center text-sm'>
-                        暂无数据
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    (stats?.models ?? []).map((m) => (
-                      <TableRow key={m.model_name}>
-                        <TableCell className='font-medium'>{m.model_name}</TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {fmtTokens(m.tokens)}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>{m.requests}</TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
+                <TableBody>{modelBody}</TableBody>
               </Table>
             </div>
           </div>

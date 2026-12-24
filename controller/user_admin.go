@@ -164,8 +164,8 @@ type adminUpdateUserPayload struct {
 	Email       string   `json:"email"`
 	Phone       string   `json:"phone"`
 	Department  string   `json:"department"`
-	AutoGroups  []string `json:"auto_groups"`
-	Status      int      `json:"status"`
+	AutoGroups  *[]string `json:"auto_groups"`
+	Status      int       `json:"status"`
 	Remark      string   `json:"remark"`
 	Password    string   `json:"password"`
 }
@@ -195,7 +195,9 @@ func AdminUpdateUser(c *gin.Context) {
 	user.Department = strings.TrimSpace(payload.Department)
 	user.Remark = payload.Remark
 	user.Status = payload.Status
-	user.AutoGroups = model.JoinGroupNames(payload.AutoGroups)
+	if payload.AutoGroups != nil {
+		user.AutoGroups = model.JoinGroupNames(*payload.AutoGroups)
+	}
 	if payload.Password != "" && len(payload.Password) < 8 {
 		common.ApiErrorT(c, "密码至少 8 位")
 		return
@@ -254,7 +256,7 @@ func AdminResetUserPassword(c *gin.Context) {
 
 // excelColumnAliases 列名别名（小写匹配）。
 var excelColumnAliases = map[string][]string{
-	"username":    {"用户名", "账号", "username", "account"},
+	"username":    {"用户名", "账号", "username", "user name", "user_name", "account"},
 	"displayName": {"姓名", "名字", "display_name", "displayname", "name"},
 	"email":       {"邮箱", "电子邮箱", "email", "mail"},
 	"phone":       {"手机", "手机号", "电话", "phone", "mobile"},
@@ -267,14 +269,21 @@ func matchExcelColumn(header string) string {
 	if normalized == "" {
 		return ""
 	}
+	// 先用精确匹配（避免 "username" 被 "name" 误判成 displayName），
+	// 再做包含匹配并优先最长别名。
+	bestKey, bestLen := "", 0
 	for key, aliases := range excelColumnAliases {
 		for _, alias := range aliases {
-			if normalized == strings.ToLower(alias) || strings.Contains(normalized, strings.ToLower(alias)) {
+			a := strings.ToLower(alias)
+			if normalized == a {
 				return key
+			}
+			if strings.Contains(normalized, a) && len(a) > bestLen {
+				bestKey, bestLen = key, len(a)
 			}
 		}
 	}
-	return ""
+	return bestKey
 }
 
 // AdminImportUsers 管理端：Excel 批量导入用户（自动生成密码并创建默认密钥）。

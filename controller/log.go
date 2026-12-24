@@ -233,6 +233,8 @@ func GetLogByKey(c *gin.Context) {
 		})
 		return
 	}
+	// 密钥级查询仅返回用量概要，不暴露输入输出内容。
+	model.HideUserLogContent(logs)
 	c.JSON(200, gin.H{
 		"success": true,
 		"message": "",
