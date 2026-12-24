@@ -2,7 +2,11 @@ package controller
 
 import (
 	"net/http"
+	"regexp"
+	"sort"
+	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
@@ -21,6 +25,61 @@ func GetGroups(c *gin.Context) {
 		"message": "",
 		"data":    groupNames,
 	})
+}
+
+type createGroupRequest struct {
+	Name  string  `json:"name"`
+	Ratio float64 `json:"ratio"`
+}
+
+var groupNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,32}$`)
+
+// CreateGroup 在渠道/分组选择处快速新建分组：写入 GroupRatio 与 UserUsableGroups 配置。
+func CreateGroup(c *gin.Context) {
+	var req createGroupRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" || !groupNamePattern.MatchString(name) {
+		common.ApiErrorT(c, "分组名称不合法（仅支持字母、数字、_ - .，最长 32 位）")
+		return
+	}
+	if name == "auto" {
+		common.ApiErrorT(c, "auto 为保留分组名")
+		return
+	}
+	groupRatio := ratio_setting.GetGroupRatioCopy()
+	if _, ok := groupRatio[name]; !ok {
+		ratio := req.Ratio
+		if ratio <= 0 {
+			ratio = 1
+		}
+		groupRatio[name] = ratio
+		jsonStr, err := common.Marshal(groupRatio)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if err := model.UpdateOption("GroupRatio", string(jsonStr)); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
+	usable := setting.GetUserUsableGroupsCopy()
+	if _, ok := usable[name]; !ok {
+		usable[name] = name
+		if jsonStr, err := common.Marshal(usable); err == nil {
+			_ = model.UpdateOption("UserUsableGroups", string(jsonStr))
+		}
+	}
+	groupNames := make([]string, 0, len(groupRatio))
+	for g := range groupRatio {
+		groupNames = append(groupNames, g)
+	}
+	sort.Strings(groupNames)
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": groupNames})
 }
 
 func GetUserGroups(c *gin.Context) {

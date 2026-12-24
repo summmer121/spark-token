@@ -135,3 +135,31 @@ func GroupModelNames(name string) []string {
 	sort.Strings(models)
 	return models
 }
+
+// ChannelModelInfo 供分组编辑界面按渠道分类展示候选模型。
+type ChannelModelInfo struct {
+	Id     int      `json:"id"`
+	Name   string   `json:"name"`
+	Status int      `json:"status"`
+	Group  string   `json:"group"`
+	Models []string `json:"models"`
+}
+
+// GetChannelModelInfos 返回全部渠道及其模型列表（按渠道分类）。
+func GetChannelModelInfos() ([]ChannelModelInfo, error) {
+	var channels []Channel
+	if err := DB.Select("id", "name", "status", "group", "models").Order("id asc").Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	out := make([]ChannelModelInfo, 0, len(channels))
+	for _, ch := range channels {
+		out = append(out, ChannelModelInfo{
+			Id:     ch.Id,
+			Name:   ch.Name,
+			Status: ch.Status,
+			Group:  ch.Group,
+			Models: parseModelGroupList(ch.Models),
+		})
+	}
+	return out, nil
+}

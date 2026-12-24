@@ -110,6 +110,7 @@ import {
   parseChannelConnectionInfo,
   type ChannelConnectionInfo,
 } from '@/lib/channel-connection-info'
+import { api } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
 import { resolveLocalizedText } from '@/lib/localized-text'
 import { ROLE } from '@/lib/roles'
@@ -678,6 +679,24 @@ export function ChannelMutateDrawer({
       label: group,
     }))
   }, [groupsData, currentGroups])
+
+  // 渠道里可直接新增分组：保存前把未登记的分组补登记到分组配置
+  const ensureGroupsRegistered = useCallback(
+    async (selected: string[] | undefined) => {
+      const known = new Set(groupsData?.data ?? [])
+      const missing = (selected ?? []).filter((g) => g && !known.has(g))
+      if (missing.length === 0) return
+      for (const name of missing) {
+        try {
+          await api.post('/api/group/create', { name })
+        } catch {
+          // 服务端会在渠道保存时报错，这里忽略
+        }
+      }
+      await queryClient.invalidateQueries({ queryKey: ['groups'] })
+    },
+    [groupsData, queryClient]
+  )
 
   // Parse current models as array
   const currentModelsArray = useMemo(
@@ -1605,6 +1624,9 @@ export function ChannelMutateDrawer({
       const loginPlugin = pluginLogin ? boundTaskPlugin : undefined
       if (loginPlugin) data.key = ''
 
+      // 渠道里新加的分组先登记到分组配置（GroupRatio / UserUsableGroups）
+      await ensureGroupsRegistered(data.group)
+
       try {
         const result = await channelMutation.mutateAsync(data)
         if (!isEditing && loginPlugin && result.channelId) {
@@ -1628,6 +1650,7 @@ export function ChannelMutateDrawer({
       sensitiveLocked,
       channelData,
       form,
+      ensureGroupsRegistered,
       confirmMissingModelMappings,
       confirmStatusCodeRisk,
       channelMutation,
@@ -2933,6 +2956,8 @@ export function ChannelMutateDrawer({
                         selected={field.value}
                         onChange={field.onChange}
                         placeholder={t(FIELD_PLACEHOLDERS.GROUP)}
+                        allowCreate
+                        createLabel='新建分组 "{{value}}"'
                       />
                     )}
                   </FormControl>

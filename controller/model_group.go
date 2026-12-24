@@ -2,9 +2,11 @@ package controller
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -18,7 +20,24 @@ func ListModelGroups(c *gin.Context) {
 	}
 	// 一并返回全量可用模型名，供前端在编辑分组时选择归属模型。
 	candidates := model.GetEnabledModels()
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"groups": groups, "models": candidates}})
+	channels, _ := model.GetChannelModelInfos()
+	if channels == nil {
+		channels = []model.ChannelModelInfo{}
+	}
+	// 现有分组（GroupRatio 已登记的分组名），让分组管理界面能显示系统现有分组。
+	groupNames := make([]string, 0)
+	if ratio := ratio_setting.GetGroupRatioCopy(); ratio != nil {
+		for name := range ratio {
+			groupNames = append(groupNames, name)
+		}
+	}
+	sort.Strings(groupNames)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+		"groups":      groups,
+		"models":      candidates,
+		"channels":    channels,
+		"group_names": groupNames,
+	}})
 }
 
 func SaveModelGroup(c *gin.Context) {

@@ -294,6 +294,7 @@ func SetApiRouter(router *gin.Engine) {
 		groupRoute.Use(middleware.AdminAuth())
 		{
 			groupRoute.GET("/", controller.GetGroups)
+			groupRoute.POST("/create", controller.CreateGroup)
 		}
 
 		modelsRoute := apiRouter.Group("/models")

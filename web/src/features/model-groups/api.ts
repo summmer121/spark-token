@@ -10,15 +10,35 @@ export type ModelGroup = {
   updated_at: number
 }
 
+export type ChannelModelInfo = {
+  id: number
+  name: string
+  status: number
+  group: string
+  models: string[]
+}
+
 export async function fetchModelGroups(): Promise<{
   groups: ModelGroup[]
   models: string[]
+  channels: ChannelModelInfo[]
+  groupNames: string[]
 }> {
   const res = await api.get<{
     success: boolean
-    data: { groups: ModelGroup[]; models: string[] }
+    data: {
+      groups: ModelGroup[]
+      models: string[]
+      channels?: ChannelModelInfo[]
+      group_names?: string[]
+    }
   }>('/api/model-group/list')
-  return { groups: res.data.data?.groups ?? [], models: res.data.data?.models ?? [] }
+  return {
+    groups: res.data.data?.groups ?? [],
+    models: res.data.data?.models ?? [],
+    channels: res.data.data?.channels ?? [],
+    groupNames: res.data.data?.group_names ?? [],
+  }
 }
 
 export async function saveModelGroup(group: Partial<ModelGroup>) {
