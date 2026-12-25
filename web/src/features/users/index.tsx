@@ -806,30 +806,6 @@ export function UsersPage() {
     <>
       <SectionPageLayout>
         <SectionPageLayout.Title>用户管理</SectionPageLayout.Title>
-        <SectionPageLayout.Actions>
-          <div className='flex flex-nowrap items-center gap-2'>
-            <Button
-              size='sm'
-              variant='outline'
-              onClick={() => setShowColumnMenu((v) => !v)}
-            >
-              <Columns3 className='mr-1 size-4' />
-              查看
-            </Button>
-            <Button
-              size='sm'
-              variant='outline'
-              onClick={() => setImportOpen(true)}
-            >
-              <Upload className='mr-1 size-4' />
-              Excel 导入
-            </Button>
-            <Button size='sm' onClick={openCreate}>
-              <Plus className='mr-1 size-4' />
-              新建用户
-            </Button>
-          </div>
-        </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           <div className='mb-3 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1'>
             <input
@@ -902,13 +878,35 @@ export function UsersPage() {
             <Button
               size='sm'
               variant='outline'
-              className='ml-auto shrink-0'
+              className='shrink-0'
               disabled={!fixedLayout}
               onClick={resetColumnWidths}
               title='恢复自适应列宽'
             >
               重置列宽
             </Button>
+            <div className='ml-auto flex shrink-0 items-center gap-2'>
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => setShowColumnMenu((v) => !v)}
+              >
+                <Columns3 className='mr-1 size-4' />
+                查看
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload className='mr-1 size-4' />
+                Excel 导入
+              </Button>
+              <Button size='sm' onClick={openCreate}>
+                <Plus className='mr-1 size-4' />
+                新建用户
+              </Button>
+            </div>
           </div>
 
           {showColumnMenu && (
