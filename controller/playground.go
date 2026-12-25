@@ -56,20 +56,22 @@ func playgroundRelay(c *gin.Context, format types.RelayFormat) {
 
 	userId := c.GetInt("id")
 
-	// 会话测试同样按用户维度准入：账号禁用、未绑定分组或无可用套餐时拒绝，
-	// 避免用户列表中「不可用」的用户绕过 API Key 校验继续在界面里调用模型。
-	if available, reason, checkErr := model.CheckUserAvailableForAI(userId); checkErr != nil {
-		gatewayError = types.NewError(checkErr, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
-		return
-	} else if !available {
-		common.SysLog(common.LogText("playground rejected: user=%d reason=%s", userId, reason))
-		gatewayError = types.NewErrorWithStatusCode(
-			errors.New("无可用套餐"),
-			types.ErrorCode("no_available_plan"),
-			http.StatusForbidden,
-			types.ErrOptionWithSkipRetry(),
-		)
-		return
+	// 会话测试同样按用户维度准入：账号禁用、未绑定分组或无可用套餐时拒绝。
+	// /pg 路由中间件 RequireAvailablePlan 已校验过时直接复用结果，避免重复查库。
+	if !c.GetBool("user_available_checked") {
+		if available, reason, checkErr := model.CheckUserAvailableForAI(userId); checkErr != nil {
+			gatewayError = types.NewError(checkErr, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+			return
+		} else if !available {
+			common.SysLog(common.LogText("playground rejected: user=%d reason=%s", userId, reason))
+			gatewayError = types.NewErrorWithStatusCode(
+				errors.New("无可用套餐"),
+				types.ErrorCode("no_available_plan"),
+				http.StatusForbidden,
+				types.ErrOptionWithSkipRetry(),
+			)
+			return
+		}
 	}
 
 	// Write user context to ensure acceptUnsetRatio is available

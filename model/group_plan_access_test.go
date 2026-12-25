@@ -77,7 +77,7 @@ func TestCheckPlanQuotaForUserAndRecordUsage(t *testing.T) {
 	assert.Equal(t, int64(2), usage.Requests)
 }
 
-func TestBulkAssignSubscriptionsTransactionalAndRestoresToken(t *testing.T) {
+func TestBulkAssignSubscriptionsTransactionalAndKeepsDisabledToken(t *testing.T) {
 	require.NoError(t, DB.AutoMigrate(&Plan{}, &Subscription{}, &PlanUsage{}, &User{}, &Token{}))
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
 	plan := &Plan{Title: "ut-bulk-" + suffix, Window5h: 1000, Status: PlanStatusEnabled}
@@ -101,7 +101,7 @@ func TestBulkAssignSubscriptionsTransactionalAndRestoresToken(t *testing.T) {
 	require.Len(t, subs, 1)
 	var got Token
 	require.NoError(t, DB.First(&got, tok.Id).Error)
-	assert.Equal(t, common.TokenStatusEnabled, got.Status, "重新分配套餐应恢复此前被撤销停用的套餐密钥")
+	assert.Equal(t, common.TokenStatusDisabled, got.Status, "重新分配套餐不能把管理员手动禁用的密钥悄悄恢复")
 
 	_, err = BulkAssignSubscriptions([]int{u2.Id, 99999999}, plan.Id, 1, "ut-rollback", 0)
 	require.Error(t, err)
@@ -135,4 +135,17 @@ func TestRevokeSubscriptionLeavesKeyForNoPlanRejection(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, available)
 	assert.Equal(t, "未分配套餐", reason)
+}
+
+func TestLoadUserAccessRejectsDisabledAdmin(t *testing.T) {
+	require.NoError(t, DB.AutoMigrate(&User{}))
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	admin := &User{Username: "ut-dadmin-" + suffix, Password: "x", Role: common.RoleAdminUser, Status: common.UserStatusDisabled, Group: "default", Source: "local", AffCode: "aff-da-" + suffix}
+	require.NoError(t, DB.Create(admin).Error)
+	t.Cleanup(func() { DB.Unscoped().Delete(admin) })
+	user, available, reason, err := LoadUserAccessForAI(admin.Id)
+	require.NoError(t, err)
+	assert.NotNil(t, user)
+	assert.False(t, available)
+	assert.Equal(t, "账号已禁用", reason)
 }

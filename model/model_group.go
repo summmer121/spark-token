@@ -187,7 +187,8 @@ func GetModelsByGroupNames(names []string) ([]string, bool) {
 	}
 	var groups []ModelGroup
 	if err := DB.Where("name IN ?", clean).Find(&groups).Error; err != nil {
-		return nil, false
+		// 查询失败按「已定义但无模型」处理，避免调用方按未定义分支放行全部模型。
+		return nil, true
 	}
 	byName := make(map[string]ModelGroup, len(groups))
 	for i := range groups {

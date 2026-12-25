@@ -63,8 +63,14 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 			group = common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
 		}
 		if quotaErr := model.CheckPlanQuotaForUser(relayInfo.UserId, relayInfo.OriginModelName, group); quotaErr != nil {
-			message := fmt.Sprintf("套餐额度已耗尽（会话测试）：%s 窗口已用 %s / %s，将于 %s 重置",
-				planWindowLabel(quotaErr.Window), humanTokens(quotaErr.Used), humanTokens(quotaErr.Limit), quotaErr.ResetHint)
+			var message string
+			if quotaErr.Window == "wallet" {
+				message = fmt.Sprintf("套餐钱包余额已耗尽（会话测试）：已用 %s / 额度 %s；%s",
+					humanWalletBalance(quotaErr.Used), humanWalletBalance(quotaErr.Limit), quotaErr.ResetHint)
+			} else {
+				message = fmt.Sprintf("套餐额度已耗尽（会话测试）：%s 窗口已用 %s / %s，将于 %s 重置",
+					planWindowLabel(quotaErr.Window), humanTokens(quotaErr.Used), humanTokens(quotaErr.Limit), quotaErr.ResetHint)
+			}
 			return types.NewErrorWithStatusCode(errors.New(message), ErrorCodeInsufficientPlanQuota, http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
 		}
 		return nil

@@ -241,12 +241,30 @@ func AssignTokenBilling(c *gin.Context) {
 			return
 		}
 		userIds := resolveAssignUserIds(nil, tokenIds)
-		created, err := model.BulkAssignSubscriptions(userIds, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
+		eligible := make([]int, 0, len(userIds))
+		if len(userIds) > 0 {
+			var adminIds []int
+			model.DB.Model(&model.User{}).Where("id IN ? AND role >= ?", userIds, common.RoleAdminUser).Pluck("id", &adminIds)
+			skip := make(map[int]bool, len(adminIds))
+			for _, id := range adminIds {
+				skip[id] = true
+			}
+			for _, id := range userIds {
+				if !skip[id] {
+					eligible = append(eligible, id)
+				}
+			}
+		}
+		if len(eligible) == 0 {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "所选密钥属于管理员账号，无需分配套餐"})
+			return
+		}
+		created, err := model.BulkAssignSubscriptions(eligible, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true, "data": created})
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": created, "skipped_admins": len(userIds) - len(eligible)})
 	}
 }
 
@@ -259,12 +277,24 @@ func RevokePlanSubscriptions(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择用户"})
 		return
 	}
-	count, err := model.RevokeUserSubscriptions(payload.UserIds)
+	var users []model.User
+	model.DB.Select("id", "role").Where("id IN ?", payload.UserIds).Find(&users)
+	eligible := make([]int, 0, len(users))
+	for _, user := range users {
+		if canManageTargetRole(c.GetInt("role"), user.Role) {
+			eligible = append(eligible, user.Id)
+		}
+	}
+	if len(eligible) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "所选用户中没有可操作的普通用户"})
+		return
+	}
+	count, err := model.RevokeUserSubscriptions(eligible)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"revoked": count}})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"revoked": count, "skipped": len(payload.UserIds) - len(eligible)}})
 }
 
 func RevokePlanSubscription(c *gin.Context) {
@@ -274,6 +304,17 @@ func RevokePlanSubscription(c *gin.Context) {
 	if err := c.ShouldBindJSON(&payload); err != nil || payload.Id <= 0 {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "参数错误"})
 		return
+	}
+	var sub model.Subscription
+	if err := model.DB.First(&sub, payload.Id).Error; err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "订阅不存在"})
+		return
+	}
+	if sub.UserId > 0 {
+		if target, err := model.GetUserForAdmin(sub.UserId); err == nil && !canManageTargetRole(c.GetInt("role"), target.Role) {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "无权撤销同级或更高级别账号的套餐"})
+			return
+		}
 	}
 	if err := model.RevokeSubscription(payload.Id); err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})

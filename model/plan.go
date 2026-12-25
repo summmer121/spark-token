@@ -292,11 +292,11 @@ func LoadUserAccessForAI(userId int) (*User, bool, string, error) {
 		}
 		return nil, false, "", err
 	}
-	if user.Role >= common.RoleAdminUser {
-		return user, true, "", nil
-	}
 	if user.Status != common.UserStatusEnabled {
 		return user, false, "账号已禁用", nil
+	}
+	if user.Role >= common.RoleAdminUser {
+		return user, true, "", nil
 	}
 	if len(user.AutoGroupList()) == 0 {
 		return user, false, "未绑定分组", nil
@@ -406,12 +406,7 @@ func assignSubscriptionTx(tx *gorm.DB, userId, planId int, days int, note string
 		Update("status", SubscriptionInactive).Error; err != nil {
 		return nil, err
 	}
-	// 重新分配套餐时恢复该用户此前因撤销套餐被停用的套餐模式密钥。
-	if err := tx.Model(&Token{}).
-		Where("user_id = ? AND billing_mode = ? AND status = ?", userId, BillingModePlan, common.TokenStatusDisabled).
-		Update("status", common.TokenStatusEnabled).Error; err != nil {
-		return nil, err
-	}
+	// 不再自动改密钥状态：撤销套餐已不禁用密钥；管理员手动禁用的 Key 也不能因重新分配套餐被悄悄恢复。
 	return sub, nil
 }
 

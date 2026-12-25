@@ -472,18 +472,22 @@ func TokenOrUserAuth() func(c *gin.Context) {
 func RequireAvailablePlan() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userId := c.GetInt("id")
-		available, reason, err := model.CheckUserAvailableForAI(userId)
+		accessUser, available, reason, err := model.LoadUserAccessForAI(userId)
 		if err != nil {
 			common.SysLog(common.LogText("RequireAvailablePlan database error: %s", err.Error()))
 			abortWithOpenAiMessage(c, http.StatusInternalServerError,
 				common.TranslateMessage(c, i18n.MsgDatabaseError))
 			return
 		}
-		if !available {
+		if !available || accessUser == nil {
 			common.SysLog(common.LogText("session rejected: user=%d reason=%s", userId, reason))
 			abortWithOpenAiMessage(c, http.StatusForbidden, "无可用套餐", types.ErrorCode("no_available_plan"))
 			return
 		}
+		if groups := accessUser.AutoGroupList(); len(groups) > 0 {
+			common.SetContextKey(c, constant.ContextKeyUserAutoGroups, groups)
+		}
+		c.Set("user_available_checked", true)
 		c.Next()
 	}
 }
@@ -548,15 +552,15 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 	}
 }
 
-func tokenGroupAllowed(userId int, group string) bool {
+func tokenGroupAllowedFor(isAdmin bool, bound []string, group string) bool {
 	if group == "" {
 		return false
 	}
-	if model.IsAdmin(userId) {
+	if isAdmin {
 		return service.IsUsableGroupName(group) || group == "default"
 	}
 	// 已显式绑定分组的用户，Key 只允许使用绑定分组，不再回退旧的全局可选分组列表。
-	if bound := model.GetUserAutoGroups(userId); len(bound) > 0 {
+	if len(bound) > 0 {
 		for _, g := range bound {
 			if strings.TrimSpace(g) == group && service.IsUsableGroupName(group) {
 				return true
@@ -568,6 +572,13 @@ func tokenGroupAllowed(userId int, group string) bool {
 		return true
 	}
 	return false
+}
+
+func tokenGroupAllowed(userId int, group string) bool {
+	if group == "" {
+		return false
+	}
+	return tokenGroupAllowedFor(model.IsAdmin(userId), model.GetUserAutoGroups(userId), group)
 }
 
 func TokenAuth() func(c *gin.Context) {
@@ -652,7 +663,9 @@ func TokenAuth() func(c *gin.Context) {
 			abortWithOpenAiMessage(c, http.StatusForbidden, "无可用套餐", types.ErrorCode("no_available_plan"))
 			return
 		}
-		if boundGroups := accessUser.AutoGroupList(); len(boundGroups) > 0 {
+		boundGroups := accessUser.AutoGroupList()
+		isAdminAccess := accessUser.Role >= common.RoleAdminUser
+		if len(boundGroups) > 0 {
 			common.SetContextKey(c, constant.ContextKeyUserAutoGroups, boundGroups)
 		}
 
@@ -692,7 +705,7 @@ func TokenAuth() func(c *gin.Context) {
 				}
 				if len(tokenAutoGroups) > 0 {
 					for _, selectableGroup := range tokenAutoGroups {
-						if !tokenGroupAllowed(token.UserId, selectableGroup) {
+						if !tokenGroupAllowedFor(isAdminAccess, boundGroups, selectableGroup) {
 							abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthTokenGroupForbidden, map[string]any{"Group": selectableGroup}))
 							return
 						}
@@ -703,7 +716,7 @@ func TokenAuth() func(c *gin.Context) {
 				}
 				userGroup = tokenGroup
 			} else {
-				if !tokenGroupAllowed(token.UserId, tokenGroup) {
+				if !tokenGroupAllowedFor(isAdminAccess, boundGroups, tokenGroup) {
 					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthTokenGroupForbidden, map[string]any{"Group": tokenGroup}))
 					return
 				}
