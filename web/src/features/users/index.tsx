@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ChevronDown,
   Columns3,
   Copy,
   Loader2,
@@ -51,6 +50,8 @@ import {
   fetchAdminUserTokens,
   fetchAdminUserIds,
   fetchAdminUsers,
+  fetchLdapSyncConfig,
+  updateLdapSyncConfig,
   fetchGroups,
   importAdminUsers,
   resetAdminUserPassword,
@@ -119,7 +120,7 @@ const COLUMN_DEFS: ColumnDef[] = [
   { id: 'plan', label: '套餐', minWidth: 100 },
   { id: 'created_at', label: '创建时间', minWidth: 150 },
   { id: 'plan_expires_at', label: '到期时间', minWidth: 150 },
-  { id: 'actions', label: '操作', align: 'right', hideable: false, minWidth: 150 },
+  { id: 'actions', label: '操作', align: 'right', hideable: false, minWidth: 170 },
 ]
 
 const CHECKBOX_COL_WIDTH = 40
@@ -185,7 +186,6 @@ export function UsersPage() {
   const [planFilter, setPlanFilter] = useState<string>('')
   const [createdFrom, setCreatedFrom] = useState('')
   const [createdTo, setCreatedTo] = useState('')
-  const [filtersOpen, setFiltersOpen] = useState(true)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [jumpPage, setJumpPage] = useState('')
@@ -201,6 +201,17 @@ export function UsersPage() {
   const [importRows, setImportRows] = useState<ImportUserRow[] | null>(null)
   const [importing, setImporting] = useState(false)
   const [ldapSyncing, setLdapSyncing] = useState(false)
+  const [ldapDialogOpen, setLdapDialogOpen] = useState(false)
+  const [ldapInterval, setLdapInterval] = useState('0')
+  const [ldapLastAt, setLdapLastAt] = useState(0)
+  const [ldapLastResult, setLdapLastResult] = useState<{
+    total?: number
+    created?: number
+    updated?: number
+    skipped?: number
+  } | null>(null)
+  const [ldapConfigLoading, setLdapConfigLoading] = useState(false)
+  const [ldapConfigSaving, setLdapConfigSaving] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
 
   // 批量选择与批量操作
@@ -238,6 +249,8 @@ export function UsersPage() {
     widths: Record<string, number>
     neighborId?: ColumnId | null
     neighborStart?: number | null
+    minWidth?: number
+    neighborMinWidth?: number
   } | null>(null)
 
   // 复制 curl（协议 / 模型 ID 可选）
@@ -256,7 +269,6 @@ export function UsersPage() {
   const { data: planList = [] } = useQuery({
     queryKey: ['admin-plans'],
     queryFn: fetchAdminPlans,
-    enabled: bulkPlanOpen || editing?.id != null || filtersOpen,
     staleTime: 60_000,
   })
 
@@ -492,16 +504,16 @@ export function UsersPage() {
       const colIndex = visibleColumns.findIndex((c) => c.id === id)
       const nextCol =
         colIndex >= 0 ? visibleColumns[colIndex + 1] ?? null : null
+      const currentColDef = visibleColumns.find((c) => c.id === id)
       resizeStateRef.current = {
         id,
         startX: event.clientX,
         startWidth,
         widths,
-        neighborId: nextCol && nextCol.id !== 'actions' ? nextCol.id : null,
-        neighborStart:
-          nextCol && nextCol.id !== 'actions'
-            ? (widths[nextCol.id] ?? nextCol.minWidth)
-            : null,
+        neighborId: nextCol ? nextCol.id : null,
+        neighborStart: nextCol ? (widths[nextCol.id] ?? nextCol.minWidth) : null,
+        minWidth: currentColDef?.minWidth ?? 60,
+        neighborMinWidth: nextCol?.minWidth ?? 60,
       }
       setColWidths({ ...widths })
       const prevCursor = document.body.style.cursor
@@ -518,12 +530,14 @@ export function UsersPage() {
           state.neighborStart != null &&
           state.widths[state.neighborId] != null
         ) {
-          // 拖动某列时由右侧相邻列吸收同样宽度，表格总宽不变，最右列始终贴右
+          // 拖动某列时由右侧相邻列吸收同样宽度，表格总宽不变；每列不低于自身最小宽度（操作列始终保留文字）
           const nextId = state.neighborId as ColumnId
           const neighborStart = state.neighborStart
+          const minWidth = state.minWidth ?? 60
+          const neighborMinWidth = state.neighborMinWidth ?? 60
           const delta = Math.min(
-            neighborStart - 60,
-            Math.max(-(state.startWidth - 60), rawDelta)
+            neighborStart - neighborMinWidth,
+            Math.max(-(state.startWidth - minWidth), rawDelta)
           )
           const targetWidth = Math.round(state.startWidth + delta)
           const neighborWidth = Math.round(neighborStart - delta)
@@ -542,7 +556,7 @@ export function UsersPage() {
           setColWidths(next)
           return
         }
-        const nextWidth = Math.max(60, Math.round(state.startWidth + rawDelta))
+        const nextWidth = Math.max(state.minWidth ?? 60, Math.round(state.startWidth + rawDelta))
         if (state.widths[state.id] === nextWidth) return
         const next = { ...state.widths, [state.id]: nextWidth }
         state.widths = next
@@ -866,6 +880,25 @@ export function UsersPage() {
     }
   }
 
+  const loadLdapSyncConfig = async () => {
+    setLdapConfigLoading(true)
+    try {
+      const cfg = await fetchLdapSyncConfig()
+      setLdapInterval(String(cfg.interval_minutes ?? 0))
+      setLdapLastAt(cfg.last_sync_at ?? 0)
+      setLdapLastResult(cfg.last_result ?? null)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setLdapConfigLoading(false)
+    }
+  }
+
+  const openLdapDialog = () => {
+    setLdapDialogOpen(true)
+    void loadLdapSyncConfig()
+  }
+
   const syncLdap = async () => {
     setLdapSyncing(true)
     try {
@@ -876,11 +909,32 @@ export function UsersPage() {
       if (res.failed.length > 0) {
         toast.warning(`有 ${res.failed.length} 个用户同步失败`)
       }
+      setLdapLastAt(Math.floor(Date.now() / 1000))
+      setLdapLastResult(res)
+      await loadLdapSyncConfig()
       await refresh()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {
       setLdapSyncing(false)
+    }
+  }
+
+  const saveLdapInterval = async () => {
+    const minutes = Math.max(0, Math.floor(Number(ldapInterval) || 0))
+    if (minutes > 10080) {
+      toast.error('同步周期最多 10080 分钟（7 天）')
+      return
+    }
+    setLdapConfigSaving(true)
+    try {
+      await updateLdapSyncConfig(minutes)
+      setLdapInterval(String(minutes))
+      toast.success(minutes > 0 ? `已设置每 ${minutes} 分钟自动同步` : '已关闭 LDAP 自动同步')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setLdapConfigSaving(false)
     }
   }
 
@@ -1035,6 +1089,182 @@ export function UsersPage() {
     }
   }
 
+  const colFilterActive = (id: ColumnId): boolean => {
+    switch (id) {
+      case 'username':
+        return Boolean(usernameFilter.trim())
+      case 'display_name':
+        return Boolean(displayNameFilter.trim())
+      case 'department':
+        return Boolean(deptFilter.trim())
+      case 'email':
+        return Boolean(emailFilter.trim())
+      case 'phone':
+        return Boolean(phoneFilter.trim())
+      case 'role':
+        return roleFilter !== ''
+      case 'source':
+        return sourceFilter !== ''
+      case 'status':
+        return statusFilter !== ''
+      case 'groups':
+        return groupFilter !== ''
+      case 'plan':
+        return planFilter !== ''
+      case 'created_at':
+        return Boolean(createdFrom || createdTo)
+      default:
+        return false
+    }
+  }
+
+  const renderHeaderFilter = (id: ColumnId): ReactNode => {
+    const inputClass =
+      'border-border bg-background h-7 w-full min-w-0 rounded border px-1.5 text-xs font-normal outline-none'
+    const selectClass =
+      'border-border bg-background h-7 w-full min-w-0 rounded border px-1 text-xs font-normal outline-none'
+    const textFilter = (
+      value: string,
+      setter: (v: string) => void,
+      placeholder: string
+    ) => (
+      <input
+        value={value}
+        onChange={(e) => {
+          setPage(1)
+          setter(e.target.value)
+        }}
+        placeholder={placeholder}
+        className={inputClass}
+      />
+    )
+    switch (id) {
+      case 'username':
+        return textFilter(usernameFilter, setUsernameFilter, '用户名')
+      case 'display_name':
+        return textFilter(displayNameFilter, setDisplayNameFilter, '姓名')
+      case 'department':
+        return textFilter(deptFilter, setDeptFilter, '部门')
+      case 'email':
+        return textFilter(emailFilter, setEmailFilter, '邮箱')
+      case 'phone':
+        return textFilter(phoneFilter, setPhoneFilter, '手机')
+      case 'role':
+        return (
+          <select
+            value={roleFilter}
+            onChange={(e) => {
+              setPage(1)
+              setRoleFilter(e.target.value)
+            }}
+            className={selectClass}
+          >
+            <option value=''>全部角色</option>
+            <option value='1'>普通用户</option>
+            <option value='10'>管理员</option>
+            <option value='100'>超级管理员</option>
+          </select>
+        )
+      case 'source':
+        return (
+          <select
+            value={sourceFilter}
+            onChange={(e) => {
+              setPage(1)
+              setSourceFilter(e.target.value)
+            }}
+            className={selectClass}
+          >
+            <option value=''>全部来源</option>
+            <option value='local'>自建</option>
+            <option value='ldap'>LDAP</option>
+          </select>
+        )
+      case 'status':
+        return (
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setPage(1)
+              setStatusFilter(e.target.value)
+            }}
+            className={selectClass}
+          >
+            <option value=''>全部状态</option>
+            <option value='1'>可用</option>
+            <option value='0'>不可用</option>
+          </select>
+        )
+      case 'groups':
+        return (
+          <select
+            value={groupFilter}
+            onChange={(e) => {
+              setPage(1)
+              setGroupFilter(e.target.value)
+            }}
+            className={selectClass}
+          >
+            <option value=''>全部分组</option>
+            {(groupList.length > 0 ? groupList : ['default', 'vip', 'svip']).map(
+              (g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              )
+            )}
+          </select>
+        )
+      case 'plan':
+        return (
+          <select
+            value={planFilter}
+            onChange={(e) => {
+              setPage(1)
+              setPlanFilter(e.target.value)
+            }}
+            className={selectClass}
+          >
+            <option value=''>全部套餐</option>
+            <option value='none'>未分配套餐</option>
+            {planList.map((p) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.title || `套餐 #${p.id}`}
+              </option>
+            ))}
+          </select>
+        )
+      case 'created_at':
+        return (
+          <div className='flex w-full items-center gap-1'>
+            <input
+              type='date'
+              value={createdFrom}
+              onChange={(e) => {
+                setPage(1)
+                setCreatedFrom(e.target.value)
+              }}
+              aria-label='创建时间从'
+              className='border-border bg-background h-7 min-w-0 flex-1 rounded border px-1 text-[11px]'
+            />
+            <span className='text-muted-foreground text-[10px]'>~</span>
+            <input
+              type='date'
+              value={createdTo}
+              onChange={(e) => {
+                setPage(1)
+                setCreatedTo(e.target.value)
+              }}
+              aria-label='创建时间至'
+              className='border-border bg-background h-7 min-w-0 flex-1 rounded border px-1 text-[11px]'
+            />
+          </div>
+        )
+      default:
+        return null
+    }
+  }
+
   const colCount = visibleColumns.length + 1
   let tableBody: ReactNode
   if (isLoading) {
@@ -1103,35 +1333,20 @@ export function UsersPage() {
                 setKeyword(e.target.value)
               }}
               placeholder='搜索 用户名 / 姓名 / 邮箱 / 手机 / 部门'
-              className={compactControlClass() + ' w-52'}
+              className={compactControlClass() + ' w-56'}
             />
-            <Button
-              size='sm'
-              variant='outline'
-              className='shrink-0 gap-1'
-              onClick={() => setFiltersOpen((v) => !v)}
-            >
-              筛选
-              {activeFilterCount > 0 && (
-                <Badge className='size-5 justify-center p-0 text-[10px]'>
-                  {activeFilterCount}
-                </Badge>
-              )}
-              <ChevronDown
-                className={`size-3.5 transition-transform ${
-                  filtersOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </Button>
             {activeFilterCount > 0 && (
-              <Button
-                size='sm'
-                variant='ghost'
-                className='shrink-0'
-                onClick={resetFilters}
-              >
-                清除筛选
-              </Button>
+              <>
+                <Badge variant='secondary'>已筛选 {activeFilterCount} 项</Badge>
+                <Button
+                  size='sm'
+                  variant='ghost'
+                  className='shrink-0'
+                  onClick={resetFilters}
+                >
+                  清除筛选
+                </Button>
+              </>
             )}
             <Button
               size='sm'
@@ -1169,11 +1384,11 @@ export function UsersPage() {
                 size='sm'
                 variant='outline'
                 disabled={ldapSyncing}
-                onClick={() => void syncLdap()}
-                title='从已配置的 LDAP 目录拉取用户到本列表'
+                onClick={() => openLdapDialog()}
+                title='立即同步 LDAP 用户或设置自动同步周期'
               >
                 <RefreshCw className={`mr-1 size-4 ${ldapSyncing ? 'animate-spin' : ''}`} />
-                {ldapSyncing ? '同步中…' : '同步 LDAP 用户'}
+                同步 LDAP 用户
               </Button>
               <Button
                 size='sm'
@@ -1189,179 +1404,6 @@ export function UsersPage() {
               </Button>
             </div>
           </div>
-
-          {filtersOpen && (
-            <div className='mb-3 grid grid-cols-2 gap-2 rounded-lg border p-3 md:grid-cols-3 xl:grid-cols-4'>
-              {[
-                ['用户名', usernameFilter, setUsernameFilter, '输入用户名关键字'],
-                ['姓名', displayNameFilter, setDisplayNameFilter, '输入姓名关键字'],
-                ['部门', deptFilter, setDeptFilter, '输入部门关键字'],
-                ['邮箱', emailFilter, setEmailFilter, '输入邮箱关键字'],
-                ['手机', phoneFilter, setPhoneFilter, '输入手机关键字'],
-              ].map(([label, value, setter, placeholder]) => (
-                <label key={label as string} className='grid gap-1 text-xs'>
-                  <span className='text-muted-foreground'>{label as string}</span>
-                  <input
-                    value={value as string}
-                    onChange={(e) => {
-                      setPage(1)
-                      ;(setter as (v: string) => void)(e.target.value)
-                    }}
-                    placeholder={placeholder as string}
-                    className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                  />
-                </label>
-              ))}
-              <label className='grid gap-1 text-xs'>
-                <span className='text-muted-foreground'>角色</span>
-                <select
-                  value={roleFilter}
-                  onChange={(e) => {
-                    setPage(1)
-                    setRoleFilter(e.target.value)
-                  }}
-                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                >
-                  <option value=''>全部角色</option>
-                  <option value='1'>普通用户</option>
-                  <option value='10'>管理员</option>
-                  <option value='100'>超级管理员</option>
-                </select>
-              </label>
-              <label className='grid gap-1 text-xs'>
-                <span className='text-muted-foreground'>账号状态</span>
-                <select
-                  value={accountStatusFilter}
-                  onChange={(e) => {
-                    setPage(1)
-                    setAccountStatusFilter(e.target.value)
-                  }}
-                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                >
-                  <option value=''>全部</option>
-                  <option value='1'>启用</option>
-                  <option value='2'>禁用</option>
-                </select>
-              </label>
-              <label className='grid gap-1 text-xs'>
-                <span className='text-muted-foreground'>可用状态</span>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => {
-                    setPage(1)
-                    setStatusFilter(e.target.value)
-                  }}
-                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                >
-                  <option value=''>全部</option>
-                  <option value='1'>可用</option>
-                  <option value='0'>不可用</option>
-                </select>
-              </label>
-              <label className='grid gap-1 text-xs'>
-                <span className='text-muted-foreground'>分组</span>
-                <select
-                  value={groupFilter}
-                  onChange={(e) => {
-                    setPage(1)
-                    setGroupFilter(e.target.value)
-                  }}
-                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                >
-                  <option value=''>全部分组</option>
-                  {(groupList.length > 0
-                    ? groupList
-                    : ['default', 'vip', 'svip']
-                  ).map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className='grid gap-1 text-xs'>
-                <span className='text-muted-foreground'>来源</span>
-                <select
-                  value={sourceFilter}
-                  onChange={(e) => {
-                    setPage(1)
-                    setSourceFilter(e.target.value)
-                  }}
-                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                >
-                  <option value=''>全部来源</option>
-                  <option value='local'>自建</option>
-                  <option value='ldap'>LDAP</option>
-                </select>
-              </label>
-              <label className='grid gap-1 text-xs'>
-                <span className='text-muted-foreground'>登录权限</span>
-                <select
-                  value={loginFilter}
-                  onChange={(e) => {
-                    setPage(1)
-                    setLoginFilter(e.target.value)
-                  }}
-                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                >
-                  <option value=''>全部</option>
-                  <option value='0'>允许登录</option>
-                  <option value='1'>禁止登录</option>
-                </select>
-              </label>
-              <label className='grid gap-1 text-xs'>
-                <span className='text-muted-foreground'>套餐</span>
-                <select
-                  value={planFilter}
-                  onChange={(e) => {
-                    setPage(1)
-                    setPlanFilter(e.target.value)
-                  }}
-                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                >
-                  <option value=''>全部套餐</option>
-                  <option value='none'>未分配套餐</option>
-                  {planList.map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.title || `套餐 #${p.id}`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className='grid gap-1 text-xs'>
-                <span className='text-muted-foreground'>创建时间从</span>
-                <input
-                  type='date'
-                  value={createdFrom}
-                  onChange={(e) => {
-                    setPage(1)
-                    setCreatedFrom(e.target.value)
-                  }}
-                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                />
-              </label>
-              <label className='grid gap-1 text-xs'>
-                <span className='text-muted-foreground'>创建时间至</span>
-                <input
-                  type='date'
-                  value={createdTo}
-                  onChange={(e) => {
-                    setPage(1)
-                    setCreatedTo(e.target.value)
-                  }}
-                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-                />
-              </label>
-              <div className='flex items-end justify-end gap-2'>
-                <Button size='sm' variant='ghost' onClick={resetFilters}>
-                  重置筛选
-                </Button>
-                <Button size='sm' variant='outline' onClick={() => setFiltersOpen(false)}>
-                  收起
-                </Button>
-              </div>
-            </div>
-          )}
 
           {showColumnMenu && (
             <div className='mb-3 flex flex-wrap gap-2 rounded-lg border p-2'>
@@ -1491,10 +1533,29 @@ export function UsersPage() {
                         (col.id === 'actions'
                           ? 'bg-background sticky right-0 z-10 border-l shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.35)] '
                           : '') +
-                        'relative select-none whitespace-nowrap'
+                        'group relative select-none whitespace-nowrap'
                       }
                     >
-                      <span>{col.label}</span>
+                      <span
+                        className={`flex items-center gap-1 group-hover:opacity-0 group-focus-within:opacity-0 ${
+                          colFilterActive(col.id) ? 'text-primary' : ''
+                        }`}
+                      >
+                        {col.label}
+                        {colFilterActive(col.id) && (
+                          <span className='bg-primary inline-block size-1.5 rounded-full' />
+                        )}
+                      </span>
+                      {colFilterActive !== undefined && renderHeaderFilter(col.id) && (
+                        <div
+                          className={`bg-background absolute inset-y-0 left-0 z-20 hidden items-center gap-1 px-1 group-hover:flex group-focus-within:flex ${
+                            col.id === 'created_at' ? 'right-auto w-[270px]' : 'right-1.5'
+                          }`}
+                          onMouseDown={(event) => event.stopPropagation()}
+                        >
+                          {renderHeaderFilter(col.id)}
+                        </div>
+                      )}
                       {col.id !== 'actions' && (
                         <span
                           role='separator'
@@ -1502,7 +1563,7 @@ export function UsersPage() {
                           title='拖动调整列宽，双击恢复自适应'
                           onMouseDown={(event) => startResize(event, col.id)}
                           onDoubleClick={resetColumnWidths}
-                          className='hover:bg-primary/60 absolute top-0 right-0 h-full w-1.5 cursor-col-resize select-none'
+                          className='hover:bg-primary/60 absolute top-0 right-0 z-30 h-full w-1.5 cursor-col-resize select-none'
                         />
                       )}
                     </TableHead>
@@ -1678,6 +1739,87 @@ export function UsersPage() {
               className={fieldClass()}
             />
           </label>
+        </div>
+      </Dialog>
+
+      {/* LDAP 同步设置 */}
+      <Dialog
+        open={ldapDialogOpen}
+        onOpenChange={setLdapDialogOpen}
+        title='LDAP 用户同步'
+        description='从 LDAP 目录拉取/更新用户到用户列表；支持单次同步和定时自动同步'
+        footer={
+          <Button size='sm' onClick={() => setLdapDialogOpen(false)}>
+            关闭
+          </Button>
+        }
+      >
+        <div className='grid gap-4'>
+          <div className='text-muted-foreground text-xs'>
+            上次同步：
+            {ldapConfigLoading
+              ? '加载中…'
+              : ldapLastAt
+                ? fmtTime(ldapLastAt)
+                : '从未同步'}
+            {ldapLastResult
+              ? `（新增 ${ldapLastResult.created ?? 0}，更新 ${ldapLastResult.updated ?? 0}，跳过 ${ldapLastResult.skipped ?? 0}）`
+              : ''}
+          </div>
+          <div className='grid gap-2 rounded-md border p-3'>
+            <div className='text-sm font-medium'>单次同步</div>
+            <div className='flex flex-wrap items-center gap-2'>
+              <Button
+                size='sm'
+                disabled={ldapSyncing}
+                onClick={() => void syncLdap()}
+              >
+                <RefreshCw
+                  className={`mr-1 size-4 ${ldapSyncing ? 'animate-spin' : ''}`}
+                />
+                {ldapSyncing ? '同步中…' : '立即同步一次'}
+              </Button>
+              <span className='text-muted-foreground text-xs'>
+                仅执行这一次同步
+              </span>
+            </div>
+          </div>
+          <div className='grid gap-2 rounded-md border p-3'>
+            <div className='text-sm font-medium'>自动同步周期</div>
+            <div className='flex flex-wrap items-center gap-2'>
+              <input
+                type='number'
+                min={0}
+                max={10080}
+                value={ldapInterval}
+                onChange={(e) => setLdapInterval(e.target.value)}
+                className='border-border bg-background h-8 w-24 rounded-md border px-2 text-sm tabular-nums'
+              />
+              <span className='text-sm'>分钟</span>
+              {[0, 5, 30, 60, 360, 1440].map((n) => (
+                <Button
+                  key={n}
+                  size='sm'
+                  variant={Number(ldapInterval) === n ? 'default' : 'outline'}
+                  onClick={() => setLdapInterval(String(n))}
+                >
+                  {n === 0 ? '关闭' : n < 60 ? `${n} 分钟` : `${n / 60} 小时`}
+                </Button>
+              ))}
+            </div>
+            <div className='text-muted-foreground text-xs'>
+              0 = 关闭自动同步；开启后后台每隔该周期自动从 LDAP 同步一次用户
+            </div>
+            <div>
+              <Button
+                size='sm'
+                disabled={ldapConfigSaving || ldapConfigLoading}
+                onClick={() => void saveLdapInterval()}
+              >
+                {ldapConfigSaving ? '保存中…' : '保存周期'}
+              </Button>
+            </div>
+          </div>
         </div>
       </Dialog>
 

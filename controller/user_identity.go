@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -375,49 +377,75 @@ func LoginCASCallback(c *gin.Context) {
 	c.Redirect(http.StatusFound, target)
 }
 
-// SyncLDAPUsers 管理员手动把 LDAP 目录中的用户同步到本地用户表（仅新增/更新 ldap 来源用户，不覆盖本地账号）。
-func SyncLDAPUsers(c *gin.Context) {
+// LDAPSyncResult LDAP 用户同步结果。
+type LDAPSyncResult struct {
+	Total   int      `json:"total"`
+	Created int      `json:"created"`
+	Updated int      `json:"updated"`
+	Skipped int      `json:"skipped"`
+	Failed  []string `json:"failed"`
+}
+
+var ldapSyncMu sync.Mutex
+
+func ldapOptionInt(key string) int64 {
+	var opt model.Option
+	if err := model.DB.Where("`key` = ?", key).First(&opt).Error; err != nil {
+		return 0
+	}
+	n, _ := strconv.ParseInt(strings.TrimSpace(opt.Value), 10, 64)
+	return n
+}
+
+func saveLDAPSyncState(result LDAPSyncResult) {
+	now := time.Now().Unix()
+	_ = model.UpdateOption("identity_setting.ldap_sync_last_at", strconv.FormatInt(now, 10))
+	if data, err := json.Marshal(result); err == nil {
+		_ = model.UpdateOption("identity_setting.ldap_sync_last_result", string(data))
+	}
+}
+
+// runLDAPSync 执行一次 LDAP 目录用户同步（手动单次同步与定时同步共用）。
+func runLDAPSync() (LDAPSyncResult, error) {
+	result := LDAPSyncResult{Failed: []string{}}
+	ldapSyncMu.Lock()
+	defer ldapSyncMu.Unlock()
+
 	cfg := identity_setting.GetIdentitySetting()
 	if !cfg.LDAPEnabled {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请先启用 LDAP"})
-		return
+		return result, errors.New("请先启用 LDAP")
 	}
 	conn, err := dialLDAP(cfg)
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "连接 LDAP 失败：" + err.Error()})
-		return
+		return result, fmt.Errorf("连接 LDAP 失败：%w", err)
 	}
 	defer conn.Close()
 	if cfg.LDAPStartTLS && !cfg.LDAPUseTLS {
 		if err := conn.StartTLS(&tls.Config{InsecureSkipVerify: cfg.LDAPSkipVerify}); err != nil {
-			// 某些服务已用明文 ldaps 端口时忽略 starttls 失败
 			common.SysLog(common.LogText("ldap StartTLS failed: %v", err))
+			conn.Close()
 			conn, err = dialLDAP(cfg)
 			if err != nil {
-				c.JSON(http.StatusOK, gin.H{"success": false, "message": "连接 LDAP 失败：" + err.Error()})
-				return
+				return result, fmt.Errorf("连接 LDAP 失败：%w", err)
 			}
 			defer conn.Close()
 		}
 	}
 	if cfg.LDAPBindDN != "" {
 		if err := conn.Bind(cfg.LDAPBindDN, cfg.LDAPBindPassword); err != nil {
-			c.JSON(http.StatusOK, gin.H{"success": false, "message": "LDAP 绑定失败：" + err.Error()})
-			return
+			return result, fmt.Errorf("LDAP 绑定失败：%w", err)
 		}
 	}
 	baseDN := ldapBaseDN(cfg)
 	if baseDN == "" {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "LDAP base dn 未配置"})
-		return
+		return result, errors.New("LDAP base dn 未配置")
 	}
 	filterTemplate := strings.TrimSpace(cfg.LDAPUserFilter)
 	if filterTemplate == "" {
 		filterTemplate = "(uid=%s)"
 	}
 	if !strings.Contains(filterTemplate, "%s") {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "ldap 用户过滤器缺少 %s 占位符"})
-		return
+		return result, errors.New("ldap 用户过滤器缺少 %s 占位符")
 	}
 	filter := strings.ReplaceAll(filterTemplate, "%s", "*")
 	attrList := []string{"uid", "sAMAccountName", "cn", "mail", "telephoneNumber", "department"}
@@ -432,9 +460,9 @@ func SyncLDAPUsers(c *gin.Context) {
 		filter, attrList, nil,
 	))
 	if err != nil {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "查询 LDAP 用户失败：" + err.Error()})
-		return
+		return result, fmt.Errorf("查询 LDAP 用户失败：%w", err)
 	}
+	result.Total = len(sr.Entries)
 	attrVal := func(entry *ldap.Entry, names ...string) string {
 		for _, name := range names {
 			name = strings.TrimSpace(name)
@@ -451,12 +479,10 @@ func SyncLDAPUsers(c *gin.Context) {
 	if defaultGroups == "" {
 		defaultGroups = "default"
 	}
-	created, updated, skipped := 0, 0, 0
-	failed := make([]string, 0)
 	for _, entry := range sr.Entries {
 		username := attrVal(entry, "uid", "sAMAccountName", "cn")
 		if username == "" {
-			skipped++
+			result.Skipped++
 			continue
 		}
 		displayName := attrVal(entry, cfg.LDAPNameAttr, "cn")
@@ -467,7 +493,7 @@ func SyncLDAPUsers(c *gin.Context) {
 		err := model.DB.Where("username = ?", username).First(&user).Error
 		if err == nil {
 			if user.Source != "ldap" {
-				skipped++
+				result.Skipped++
 				continue
 			}
 			updates := map[string]any{}
@@ -485,19 +511,19 @@ func SyncLDAPUsers(c *gin.Context) {
 			}
 			if len(updates) > 0 {
 				if err := model.DB.Model(&model.User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
-					failed = append(failed, username+": "+err.Error())
-					skipped++
+					result.Failed = append(result.Failed, username+": "+err.Error())
+					result.Skipped++
 					continue
 				}
-				updated++
+				result.Updated++
 			} else {
-				skipped++
+				result.Skipped++
 			}
 			continue
 		}
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			failed = append(failed, username+": "+err.Error())
-			skipped++
+			result.Failed = append(result.Failed, username+": "+err.Error())
+			result.Skipped++
 			continue
 		}
 		nu := model.User{
@@ -511,21 +537,88 @@ func SyncLDAPUsers(c *gin.Context) {
 			Role:        common.RoleCommonUser,
 		}
 		if _, err := model.CreateUserForAdmin(&nu, common.GetRandomString(24)); err != nil {
-			failed = append(failed, username+": "+err.Error())
-			skipped++
+			result.Failed = append(result.Failed, username+": "+err.Error())
+			result.Skipped++
 			continue
 		}
-		created++
+		result.Created++
+	}
+	saveLDAPSyncState(result)
+	return result, nil
+}
+
+// SyncLDAPUsers 管理员手动单次同步 LDAP 目录用户到本地用户表。
+func SyncLDAPUsers(c *gin.Context) {
+	result, err := runLDAPSync()
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": result})
+}
+
+// GetLDAPSyncConfig 获取 LDAP 同步配置（周期 + 上次同步时间/结果）。
+func GetLDAPSyncConfig(c *gin.Context) {
+	cfg := identity_setting.GetIdentitySetting()
+	lastAt := ldapOptionInt("identity_setting.ldap_sync_last_at")
+	var lastResult LDAPSyncResult
+	var opt model.Option
+	if err := model.DB.Where("`key` = ?", "identity_setting.ldap_sync_last_result").First(&opt).Error; err == nil {
+		_ = json.Unmarshal([]byte(opt.Value), &lastResult)
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
 		"data": gin.H{
-			"total":   len(sr.Entries),
-			"created": created,
-			"updated": updated,
-			"skipped": skipped,
-			"failed":  failed,
+			"interval_minutes": cfg.LDAPSyncIntervalMinutes,
+			"last_sync_at":     lastAt,
+			"last_result":      lastResult,
 		},
 	})
+}
+
+// UpdateLDAPSyncConfig 设置 LDAP 自动同步周期（分钟，0 = 关闭）。
+func UpdateLDAPSyncConfig(c *gin.Context) {
+	var payload struct {
+		IntervalMinutes int `json:"interval_minutes"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if payload.IntervalMinutes < 0 || payload.IntervalMinutes > 10080 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "同步周期需在 0 ~ 10080 分钟之间"})
+		return
+	}
+	if err := model.UpdateOption("identity_setting.ldap_sync_interval_minutes", strconv.Itoa(payload.IntervalMinutes)); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	identity_setting.GetIdentitySetting().LDAPSyncIntervalMinutes = payload.IntervalMinutes
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
+}
+
+// StartLDAPScheduler 启动 LDAP 定时同步调度器（按设置的周期自动同步）。
+func StartLDAPScheduler() {
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for range ticker.C {
+			cfg := identity_setting.GetIdentitySetting()
+			interval := cfg.LDAPSyncIntervalMinutes
+			if !cfg.LDAPEnabled || interval <= 0 {
+				continue
+			}
+			lastAt := ldapOptionInt("identity_setting.ldap_sync_last_at")
+			if time.Now().Unix()-lastAt < int64(interval)*60 {
+				continue
+			}
+			res, err := runLDAPSync()
+			if err != nil {
+				common.SysError(common.LogText("scheduled ldap sync failed: %v", err))
+				continue
+			}
+			common.SysLog(common.LogText("scheduled ldap sync done: total=%d created=%d updated=%d skipped=%d", res.Total, res.Created, res.Updated, res.Skipped))
+		}
+	}()
 }
