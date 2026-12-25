@@ -18,6 +18,7 @@ type UserBase struct {
 	Group          string `json:"group"`
 	Email          string `json:"email"`
 	Status         int    `json:"status"`
+	LoginDisabled  bool   `json:"login_disabled"`
 	Role           int    `json:"role"`
 	Username       string `json:"username"`
 	Setting        string `json:"setting"`

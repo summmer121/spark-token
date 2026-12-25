@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { KeyRound, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { KeyRound, Lock, LockOpen, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
@@ -22,6 +22,7 @@ import {
   fetchGroups,
   importAdminUsers,
   resetAdminUserPassword,
+  setAdminUserLoginAccess,
   updateAdminUser,
   type AdminUser,
   type AdminUserPayload,
@@ -166,6 +167,18 @@ export function UsersPage() {
     }
   }
 
+  const toggleLogin = async (u: AdminUser) => {
+    const allow = u.login_disabled === true
+    if (!allow && !window.confirm(`确认禁止 ${u.username} 登录平台？其密钥仍可继续调用模型。`)) return
+    try {
+      await setAdminUserLoginAccess(u.id, allow)
+      toast.success(allow ? '已允许登录' : '已禁止登录')
+      await refresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    }
+  }
+
   const handleImport = async () => {
     const file = fileRef.current?.files?.[0]
     if (!file) {
@@ -207,7 +220,16 @@ export function UsersPage() {
   } else {
     tableBody = users.map((u) => (
                     <TableRow key={u.id}>
-                      <TableCell className='font-medium'>{u.username}</TableCell>
+                      <TableCell className='font-medium'>
+                        <span className='inline-flex items-center gap-1.5'>
+                          {u.username}
+                          {u.login_disabled && (
+                            <Badge variant='outline' className='text-destructive'>
+                              禁止登录
+                            </Badge>
+                          )}
+                        </span>
+                      </TableCell>
                       <TableCell>{u.display_name || '-'}</TableCell>
                       <TableCell>{u.email || '-'}</TableCell>
                       <TableCell>{u.phone || '-'}</TableCell>
@@ -251,6 +273,18 @@ export function UsersPage() {
                           </Button>
                           <Button size='icon' variant='ghost' title='编辑' onClick={() => openEdit(u)}>
                             <Pencil className='size-4' />
+                          </Button>
+                          <Button
+                            size='icon'
+                            variant='ghost'
+                            title={u.login_disabled ? '允许登录' : '禁止登录'}
+                            onClick={() => void toggleLogin(u)}
+                          >
+                            {u.login_disabled ? (
+                              <LockOpen className='size-4' />
+                            ) : (
+                              <Lock className='size-4' />
+                            )}
                           </Button>
                           <Button
                             size='icon'

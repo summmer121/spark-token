@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"strings"
 	"sort"
 	"strconv"
 	"time"
@@ -150,15 +151,44 @@ func GetUsageOverview(startTs, endTs int64, ownerId int) (*UsageOverview, error)
 		}
 	}
 
-	// 名称以令牌管理里的当前名称为准
+	// 名称以令牌管理里的当前名称为准；用户维度按 key 的所属用户聚合（label 用用户名）
 	tokenNameByID := map[int64]string{}
+	tokenOwnerByID := map[int64]int{}
 	var tokens []struct {
-		Id   int64
-		Name string
+		Id     int64
+		Name   string
+		UserId int
 	}
-	if err := DB.Table("tokens").Select("id, name").Where("deleted_at IS NULL").Scan(&tokens).Error; err == nil {
+	if err := DB.Table("tokens").Select("id, name, user_id").Where("deleted_at IS NULL").Scan(&tokens).Error; err == nil {
 		for _, token := range tokens {
 			tokenNameByID[token.Id] = token.Name
+			tokenOwnerByID[token.Id] = token.UserId
+		}
+	}
+	usernameByID := map[int]string{}
+	if len(tokenOwnerByID) > 0 {
+		ownerIDs := make([]int, 0, len(tokenOwnerByID))
+		seenOwners := make(map[int]struct{}, len(tokenOwnerByID))
+		for _, ownerID := range tokenOwnerByID {
+			if ownerID <= 0 {
+				continue
+			}
+			if _, ok := seenOwners[ownerID]; ok {
+				continue
+			}
+			seenOwners[ownerID] = struct{}{}
+			ownerIDs = append(ownerIDs, ownerID)
+		}
+		var users []struct {
+			Id       int
+			Username string
+		}
+		if len(ownerIDs) > 0 {
+			if err := DB.Table("users").Select("id, username").Where("id IN ?", ownerIDs).Scan(&users).Error; err == nil {
+				for _, user := range users {
+					usernameByID[user.Id] = user.Username
+				}
+			}
 		}
 	}
 
@@ -189,8 +219,8 @@ func GetUsageOverview(startTs, endTs int64, ownerId int) (*UsageOverview, error)
 	defer rows.Close()
 
 	byDay := make(map[string]*usageAccumulator)
-	byKey := make(map[int64]*usageAccumulator)
-	keyNames := make(map[int64]string)
+	byUser := make(map[string]*usageAccumulator)
+	userLabels := make(map[string]string)
 	byModel := make(map[string]*usageAccumulator)
 	byChannel := make(map[string]*usageAccumulator)
 	var totals usageAccumulator
@@ -228,13 +258,22 @@ func GetUsageOverview(startTs, endTs int64, ownerId int) (*UsageOverview, error)
 		if name, ok := tokenNameByID[tokenID]; ok && name != "" {
 			tokenName = name
 		}
-		if tokenName == "" {
-			tokenName = "unknown"
-		}
 		if modelName == "" {
 			modelName = "unknown"
 		}
-		keyNames[tokenID] = tokenName
+		// 用户维度：按 key 的所属用户聚合，label 用用户名；找不到用户时退回密钥名。
+		identity := "token:" + strconv.FormatInt(tokenID, 10)
+		label := tokenName
+		if ownerID, ok := tokenOwnerByID[tokenID]; ok && ownerID > 0 {
+			if uname := usernameByID[ownerID]; uname != "" {
+				identity = "user:" + strconv.Itoa(ownerID)
+				label = uname
+			}
+		}
+		if label == "" {
+			label = "unknown"
+		}
+		userLabels[identity] = label
 		channelLabel := channelName
 		if channelLabel == "" {
 			if name, ok := channelNameByID[channelID]; ok && name != "" {
@@ -250,10 +289,10 @@ func GetUsageOverview(startTs, endTs int64, ownerId int) (*UsageOverview, error)
 		}
 		byDay[dayKey].add(prompt, completion, cache, quota, useTime, createdAt)
 
-		if byKey[tokenID] == nil {
-			byKey[tokenID] = &usageAccumulator{}
+		if byUser[identity] == nil {
+			byUser[identity] = &usageAccumulator{}
 		}
-		byKey[tokenID].add(prompt, completion, cache, quota, useTime, createdAt)
+		byUser[identity].add(prompt, completion, cache, quota, useTime, createdAt)
 
 		if byModel[modelName] == nil {
 			byModel[modelName] = &usageAccumulator{}
@@ -279,7 +318,7 @@ func GetUsageOverview(startTs, endTs int64, ownerId int) (*UsageOverview, error)
 		CacheTokens:      totals.cache,
 		TotalTokens:      totals.prompt + totals.completion,
 		Quota:            totals.quota,
-		Users:            int64(len(byKey)),
+		Users:            int64(len(byUser)),
 		Models:           int64(len(models)),
 	}
 	if totals.requests > 0 {
@@ -305,28 +344,29 @@ func GetUsageOverview(startTs, endTs int64, ownerId int) (*UsageOverview, error)
 	sort.Slice(days, func(i, j int) bool { return days[i].Date < days[j].Date })
 	overview.Daily = days
 
-	nameCounts := make(map[string]int, len(keyNames))
-	for _, name := range keyNames {
-		nameCounts[name]++
+	labelCounts := make(map[string]int, len(userLabels))
+	for _, label := range userLabels {
+		labelCounts[label]++
 	}
-	byUser := make([]UsageOverviewMetric, 0, len(byKey))
-	for tokenID, acc := range byKey {
-		label := keyNames[tokenID]
+	byUserRows := make([]UsageOverviewMetric, 0, len(byUser))
+	for identity, acc := range byUser {
+		label := userLabels[identity]
 		if label == "" {
 			label = "unknown"
 		}
-		if nameCounts[label] > 1 {
-			label = label + " (#" + strconv.FormatInt(tokenID, 10) + ")"
+		if labelCounts[label] > 1 {
+			suffix := strings.TrimPrefix(strings.TrimPrefix(identity, "user:"), "token:")
+			label = label + " (#" + suffix + ")"
 		}
-		byUser = append(byUser, acc.metric(label))
+		byUserRows = append(byUserRows, acc.metric(label))
 	}
-	sort.Slice(byUser, func(i, j int) bool {
-		if byUser[i].Quota != byUser[j].Quota {
-			return byUser[i].Quota > byUser[j].Quota
+	sort.Slice(byUserRows, func(i, j int) bool {
+		if byUserRows[i].Quota != byUserRows[j].Quota {
+			return byUserRows[i].Quota > byUserRows[j].Quota
 		}
-		return byUser[i].Requests > byUser[j].Requests
+		return byUserRows[i].Requests > byUserRows[j].Requests
 	})
-	overview.ByUser = byUser
+	overview.ByUser = byUserRows
 	overview.ByModel = usageSlice(byModel)
 	overview.ByChannel = usageSlice(byChannel)
 	return overview, nil

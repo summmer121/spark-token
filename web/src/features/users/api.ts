@@ -6,6 +6,7 @@ export type AdminUser = {
   display_name: string
   role: number
   status: number
+  login_disabled: boolean
   email: string
   phone: string
   department: string
@@ -70,6 +71,17 @@ export async function updateAdminUser(payload: AdminUserPayload) {
   const body = res.data
   if (!body?.success) throw new Error(body?.message || '保存失败')
   return body.data as AdminUser
+}
+
+/** 设置是否允许用户登录平台（不影响其密钥调用）。 */
+export async function setAdminUserLoginAccess(id: number, allowLogin: boolean) {
+  const res = await api.put('/api/user/admin/login-access', {
+    id,
+    allow_login: allowLogin,
+  })
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '操作失败')
+  return body.data as { id: number; login_disabled: boolean }
 }
 
 export async function deleteAdminUser(id: number) {

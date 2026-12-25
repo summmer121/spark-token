@@ -40,6 +40,10 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/ratio_config", middleware.CriticalRateLimit(), controller.GetRatioConfig)
 		apiRouter.GET("/task_plugin_options", middleware.UserAuth(), controller.GetTaskPluginOptions)
 
+		// 安全验证（二次确认）：查询可用验证方式 + 签发一次性验证凭证
+		apiRouter.GET("/verify/methods", middleware.DisableCache(), middleware.UserAuth(), controller.GetVerificationMethods)
+		apiRouter.POST("/verify", middleware.CriticalRateLimit(), middleware.DisableCache(), middleware.UserAuth(), controller.VerifySecurityOperation)
+
 		userRoute := apiRouter.Group("/user")
 		{
 			userRoute.POST("/auth/refresh", middleware.SessionCookieOriginGuard(), middleware.CriticalRateLimit(), middleware.DisableCache(), controller.RefreshAuth)
@@ -141,6 +145,8 @@ func SetApiRouter(router *gin.Engine) {
 			adminUserRoute.POST("/:id/tokens", controller.AdminCreateUserToken)
 			adminUserRoute.PUT("/token", controller.AdminUpdateUserToken)
 			adminUserRoute.DELETE("/token/:id", controller.AdminDeleteUserToken)
+			adminUserRoute.PUT("/login-access", controller.AdminSetUserLoginAccess)
+			adminUserRoute.POST("/migrate-keys", controller.AdminMigrateKeys)
 		}
 
 		// 用户级 token 叠加包：用户申请 / 管理员审批

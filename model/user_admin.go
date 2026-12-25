@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
 )
 
 // ---- 用户分组绑定（用户可绑多个分组，其名下密钥使用 auto 分组自动选组）----
@@ -344,4 +345,148 @@ func DeleteTokenForAdmin(tokenId int) error {
 		common.SysLog(common.LogText("failed to invalidate token cache %d: %v", token.Id, cacheErr))
 	}
 	return DB.Delete(&Token{}, tokenId).Error
+}
+
+// SetUserLoginDisabled 设置是否禁止该用户登录平台。禁用时会踢掉其现有登录会话，
+// 但不会影响其名下密钥调用模型（密钥走 TokenAuth，不看登录状态）。
+func SetUserLoginDisabled(userId int, disabled bool) error {
+	if userId <= 0 {
+		return errors.New("无效的用户 ID")
+	}
+	if err := DB.Model(&User{}).Where("id = ?", userId).Update("login_disabled", disabled).Error; err != nil {
+		return err
+	}
+	_ = invalidateUserCache(userId)
+	if disabled {
+		_, _ = RevokeAllUserSessions(userId, "user_login_disabled")
+	}
+	return nil
+}
+
+// KeyMigrationRow describes one key → user migration result row.
+type KeyMigrationRow struct {
+	TokenId   int      `json:"token_id"`
+	TokenName string   `json:"token_name"`
+	Username  string   `json:"username"`
+	UserId    int      `json:"user_id"`
+	KeyPrefix string   `json:"key_prefix"`
+	Groups    []string `json:"groups"`
+	Status    string   `json:"status"`
+}
+
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
+}
+
+// MigrateTokensToUsers 把某个用户名下的密钥迁成「一 Key 一用户」：
+// 为每把密钥创建同名用户（username=密钥名，重名自动加后缀），并把 key 改绑到新用户。
+// key 内容、名称、分组、套餐订阅都不变；dryRun 时只返回计划，不写库。
+func MigrateTokensToUsers(ownerId int, password string, dryRun bool, tokenIds []int) ([]KeyMigrationRow, error) {
+	if ownerId <= 0 {
+		return nil, errors.New("无效的所属用户")
+	}
+	query := DB.Where("user_id = ?", ownerId)
+	if len(tokenIds) > 0 {
+		query = query.Where("id IN ?", tokenIds)
+	}
+	var tokens []Token
+	if err := query.Order("id asc").Find(&tokens).Error; err != nil {
+		return nil, err
+	}
+
+	reserved := map[string]bool{}
+	nameExists := func(name string) bool {
+		if reserved[name] {
+			return true
+		}
+		var count int64
+		if err := DB.Unscoped().Model(&User{}).Where("username = ?", name).Count(&count).Error; err != nil {
+			return true
+		}
+		return count > 0
+	}
+	pickName := func(raw string, tokenId int) string {
+		base := truncateRunes(strings.TrimSpace(raw), 20)
+		if base == "" {
+			base = "key-" + strconv.Itoa(tokenId)
+		}
+		candidate := base
+		for suffix := 2; nameExists(candidate); suffix++ {
+			tag := "-" + strconv.Itoa(suffix)
+			candidate = truncateRunes(base, 20-len(tag)) + tag
+		}
+		reserved[candidate] = true
+		return candidate
+	}
+	effectiveGroups := func(token *Token) []string {
+		var auto []string
+		if strings.TrimSpace(token.AutoGroups) != "" {
+			_ = common.Unmarshal([]byte(token.AutoGroups), &auto)
+		}
+		groups := SplitGroupNames(strings.Join(auto, ","))
+		if len(groups) > 0 {
+			return groups
+		}
+		group := strings.TrimSpace(token.Group)
+		if group == "" || group == "auto" {
+			group = "default"
+		}
+		return []string{group}
+	}
+
+	rows := make([]KeyMigrationRow, 0, len(tokens))
+	keysToInvalidate := make([]string, 0, len(tokens))
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		for index := range tokens {
+			token := &tokens[index]
+			username := pickName(token.Name, token.Id)
+			groups := effectiveGroups(token)
+			row := KeyMigrationRow{
+				TokenId:   token.Id,
+				TokenName: token.Name,
+				Username:  username,
+				KeyPrefix: token.GetMaskedKey(),
+				Groups:    groups,
+				Status:    "created",
+			}
+			if dryRun {
+				rows = append(rows, row)
+				continue
+			}
+			user := &User{
+				Username:    username,
+				Password:    password,
+				DisplayName: truncateRunes(strings.TrimSpace(token.Name), 20),
+				Role:        common.RoleCommonUser,
+				Status:      common.UserStatusEnabled,
+				Group:       "default",
+				AutoGroups:  JoinGroupNames(groups),
+				Source:      "local",
+				Remark:      "由密钥迁移",
+			}
+			if err := user.Insert(0); err != nil {
+				return err
+			}
+			if err := tx.Model(&Token{}).Where("id = ?", token.Id).Update("user_id", user.Id).Error; err != nil {
+				return err
+			}
+			row.UserId = user.Id
+			rows = append(rows, row)
+			keysToInvalidate = append(keysToInvalidate, token.Key)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keysToInvalidate {
+		if cacheErr := invalidateTokenCacheForMutation(key); cacheErr != nil {
+			common.SysLog(common.LogText("failed to invalidate token cache after key migration: %s", cacheErr.Error()))
+		}
+	}
+	return rows, nil
 }

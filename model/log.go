@@ -97,8 +97,20 @@ func applyKeyNameFilter(tx *gorm.DB, keyword string) (*gorm.DB, error) {
 		logPattern = "%" + escaped + "%"
 	}
 	escapedToken := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword)
-	var ids []int
-	if err := DB.Table("tokens").Where("deleted_at IS NULL").Where("name LIKE ? ESCAPE '!'", "%"+escapedToken+"%").Pluck("id", &ids).Error; err == nil && len(ids) > 0 {
+	// 通用日志按用户过滤：先按用户名匹配到用户，再取这些用户名下所有密钥的日志。
+	ids := make([]int, 0)
+	var userIds []int
+	if err := DB.Table("users").Where("username LIKE ? ESCAPE '!'", "%"+escapedToken+"%").Pluck("id", &userIds).Error; err == nil && len(userIds) > 0 {
+		var userTokenIds []int
+		if err := DB.Table("tokens").Where("deleted_at IS NULL").Where("user_id IN ?", userIds).Pluck("id", &userTokenIds).Error; err == nil {
+			ids = append(ids, userTokenIds...)
+		}
+	}
+	var nameTokenIds []int
+	if err := DB.Table("tokens").Where("deleted_at IS NULL").Where("name LIKE ? ESCAPE '!'", "%"+escapedToken+"%").Pluck("id", &nameTokenIds).Error; err == nil {
+		ids = append(ids, nameTokenIds...)
+	}
+	if len(ids) > 0 {
 		return tx.Where("("+condition+" OR logs.token_id IN ?)", logPattern, ids), nil
 	}
 	return tx.Where(condition, logPattern), nil

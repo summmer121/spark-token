@@ -18,7 +18,8 @@ type adminUserDTO struct {
 	Username     string   `json:"username"`
 	DisplayName  string   `json:"display_name"`
 	Role         int      `json:"role"`
-	Status       int      `json:"status"`
+	Status        int      `json:"status"`
+	LoginDisabled bool     `json:"login_disabled"`
 	Email        string   `json:"email"`
 	Phone        string   `json:"phone"`
 	Department   string   `json:"department"`
@@ -41,8 +42,9 @@ func toAdminUserDTOWithUsage(user *model.User, tokenCount, todayTokens int64) ad
 		Id:          user.Id,
 		Username:    user.Username,
 		DisplayName: user.DisplayName,
-		Role:        user.Role,
-		Status:      user.Status,
+		Role:          user.Role,
+		Status:        user.Status,
+		LoginDisabled: user.LoginDisabled,
 		Email:       user.Email,
 		Phone:       user.Phone,
 		Department:  user.Department,
@@ -423,6 +425,103 @@ func AdminImportUsers(c *gin.Context) {
 			"items":   results,
 			"success": successCount,
 			"failed":  failCount,
+		},
+	})
+}
+
+// AdminSetUserLoginAccess 管理端：设置是否允许该用户登录平台（不影响其密钥调用）。
+func AdminSetUserLoginAccess(c *gin.Context) {
+	var payload struct {
+		Id         int   `json:"id"`
+		AllowLogin *bool `json:"allow_login"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if payload.Id <= 0 || payload.AllowLogin == nil {
+		common.ApiErrorT(c, "缺少参数")
+		return
+	}
+	if payload.Id == c.GetInt("id") {
+		common.ApiErrorT(c, "不能修改自己的登录权限")
+		return
+	}
+	target, err := model.GetUserForAdmin(payload.Id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if target.Role >= common.RoleRootUser {
+		common.ApiErrorT(c, "不能修改超级管理员的登录权限")
+		return
+	}
+	disabled := !*payload.AllowLogin
+	if err := model.SetUserLoginDisabled(payload.Id, disabled); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    gin.H{"id": payload.Id, "login_disabled": disabled},
+	})
+}
+
+// AdminMigrateKeys 管理端：把调用者名下的密钥迁成独立用户（一 Key 一用户）。
+// 默认 dry_run 只返回映射计划；dry_run=false 时才真正建用户、改绑密钥。
+func AdminMigrateKeys(c *gin.Context) {
+	if c.GetInt("role") < common.RoleRootUser {
+		common.ApiErrorT(c, "只有超级管理员可以执行密钥迁移")
+		return
+	}
+	var payload struct {
+		DryRun         *bool  `json:"dry_run"`
+		Password       string `json:"password"`
+		TokenIds       []int  `json:"token_ids"`
+		CreateAdminKey bool   `json:"create_admin_key"`
+	}
+	_ = c.ShouldBindJSON(&payload)
+	dryRun := true
+	if payload.DryRun != nil {
+		dryRun = *payload.DryRun
+	}
+	password := strings.TrimSpace(payload.Password)
+	if !dryRun && len(password) < 8 {
+		common.ApiErrorT(c, "初始密码至少 8 位")
+		return
+	}
+	ownerId := c.GetInt("id")
+	rows, err := model.MigrateTokensToUsers(ownerId, password, dryRun, payload.TokenIds)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	var adminToken gin.H
+	if !dryRun && payload.CreateAdminKey {
+		var count int64
+		model.DB.Model(&model.Token{}).Where("user_id = ?", ownerId).Count(&count)
+		if count == 0 {
+			owner, err := model.GetUserForAdmin(ownerId)
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			token, err := model.NewDefaultToken(owner, "admin")
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			adminToken = gin.H{"id": token.Id, "key": token.Key, "name": token.Name}
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"dry_run":     dryRun,
+			"rows":        rows,
+			"admin_token": adminToken,
 		},
 	})
 }

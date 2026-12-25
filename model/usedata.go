@@ -324,21 +324,94 @@ func GetQuotaDataByUserId(userId int, startTime int64, endTime int64) (quotaData
 	return quotaDatas, err
 }
 
-// GetQuotaDataGroupByToken aggregates usage per key. This gateway has no
-// tenants: a key is the account, so the dashboard's ranking and trend are keyed
-// by token_id and labelled with the key's display name.
+// GetQuotaDataGroupByToken aggregates usage per user for the dashboard's
+// ranking and trend charts: quota rows are stored per key, then merged by the
+// key's owner so one user with several keys shows as one row labelled with the
+// username. Rows whose key has no owner fall back to the key itself.
 func GetQuotaDataGroupByToken(startTime int64, endTime int64) (quotaData []*QuotaData, err error) {
-	var quotaDatas []*QuotaData
+	var rows []*QuotaData
 	err = DB.Table("quota_data").
 		Select("token_id, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used, sum(cache_read_tokens) as cache_read_tokens, sum(cache_creation_tokens) as cache_creation_tokens").
 		Where("created_at >= ? and created_at <= ? and token_id > 0", startTime, endTime).
 		Group("token_id, created_at").
-		Find(&quotaDatas).Error
+		Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	attachTokenNames(quotaDatas)
-	return quotaDatas, nil
+	if len(rows) == 0 {
+		return rows, nil
+	}
+	attachTokenNames(rows)
+
+	tokenIds := make([]int, 0, len(rows))
+	seen := make(map[int]struct{}, len(rows))
+	for _, row := range rows {
+		if _, ok := seen[row.TokenID]; ok {
+			continue
+		}
+		seen[row.TokenID] = struct{}{}
+		tokenIds = append(tokenIds, row.TokenID)
+	}
+	ownerByToken := make(map[int]int, len(tokenIds))
+	var tokenRows []struct {
+		Id     int `gorm:"column:id"`
+		UserId int `gorm:"column:user_id"`
+	}
+	if err := DB.Unscoped().Table("tokens").Select("id, user_id").Where("id IN ?", tokenIds).Scan(&tokenRows).Error; err == nil {
+		for _, token := range tokenRows {
+			ownerByToken[token.Id] = token.UserId
+		}
+	}
+	usernameByID := map[int]string{}
+	var users []struct {
+		Id       int    `gorm:"column:id"`
+		Username string `gorm:"column:username"`
+	}
+	if err := DB.Table("users").Select("id, username").Scan(&users).Error; err == nil {
+		for _, user := range users {
+			usernameByID[user.Id] = user.Username
+		}
+	}
+
+	type mergeKey struct {
+		Identity  int
+		CreatedAt int64
+	}
+	buckets := make(map[mergeKey]*QuotaData, len(rows))
+	order := make([]mergeKey, 0, len(rows))
+	for _, row := range rows {
+		identity := row.TokenID
+		label := row.TokenName
+		if ownerID := ownerByToken[row.TokenID]; ownerID > 0 {
+			identity = ownerID
+			if name := usernameByID[ownerID]; name != "" {
+				label = name
+			}
+			row.TokenDeleted = false
+		}
+		key := mergeKey{Identity: identity, CreatedAt: row.CreatedAt}
+		bucket := buckets[key]
+		if bucket == nil {
+			bucket = &QuotaData{
+				TokenID:      identity,
+				TokenName:    label,
+				CreatedAt:    row.CreatedAt,
+				TokenDeleted: row.TokenDeleted,
+			}
+			buckets[key] = bucket
+			order = append(order, key)
+		}
+		bucket.Count += row.Count
+		bucket.Quota += row.Quota
+		bucket.TokenUsed += row.TokenUsed
+		bucket.CacheReadTokens += row.CacheReadTokens
+		bucket.CacheCreationTokens += row.CacheCreationTokens
+	}
+	out := make([]*QuotaData, 0, len(order))
+	for _, key := range order {
+		out = append(out, buckets[key])
+	}
+	return out, nil
 }
 
 // attachTokenNames fills each row's key name from the token table, so the
@@ -441,10 +514,45 @@ func GetConsumeByUserModel(startTime, endTime int64, hourly bool, ownerId int) (
 	if err := query.Select("token_id, COALESCE(model_name, '') AS model_name, COALESCE(other, '') AS other, created_at, COALESCE(prompt_tokens, 0) AS prompt_tokens, COALESCE(completion_tokens, 0) AS completion_tokens, COALESCE(quota, 0) AS quota").Scan(&rawRows).Error; err != nil {
 		return nil, err
 	}
+	// 用户维度：先把 token 归到其所属用户，按 user_id 聚合（唯一 user 多把 key 会合并）。
+	tokenIDs := make([]int, 0, len(rawRows))
+	seenToken := make(map[int]struct{}, len(rawRows))
+	for _, row := range rawRows {
+		if _, ok := seenToken[row.TokenID]; ok {
+			continue
+		}
+		seenToken[row.TokenID] = struct{}{}
+		tokenIDs = append(tokenIDs, row.TokenID)
+	}
+	ownerByToken := make(map[int]int, len(tokenIDs))
+	tokenNameByID := make(map[int]string, len(tokenIDs))
+	if len(tokenIDs) > 0 {
+		var tokens []struct {
+			Id     int    `gorm:"column:id"`
+			Name   string `gorm:"column:name"`
+			UserId int    `gorm:"column:user_id"`
+		}
+		if err := DB.Unscoped().Table("tokens").Select("id, name, user_id").Where("id IN ?", tokenIDs).Scan(&tokens).Error; err == nil {
+			for _, token := range tokens {
+				ownerByToken[token.Id] = token.UserId
+				tokenNameByID[token.Id] = token.Name
+			}
+		}
+	}
+	usernameByID := map[int]string{}
+	var users []struct {
+		Id       int    `gorm:"column:id"`
+		Username string `gorm:"column:username"`
+	}
+	if err := DB.Table("users").Select("id, username").Scan(&users).Error; err == nil {
+		for _, user := range users {
+			usernameByID[user.Id] = user.Username
+		}
+	}
 	type usageKey struct {
-		TokenID int
-		Model   string
-		Day     string
+		Identity int
+		Model    string
+		Day      string
 	}
 	buckets := make(map[usageKey]*UserModelUsage, 32)
 	for _, row := range rawRows {
@@ -467,10 +575,14 @@ func GetConsumeByUserModel(startTime, endTime int64, hourly bool, ownerId int) (
 		if hourly {
 			day = t.Format("01-02 15:00")
 		}
-		key := usageKey{TokenID: row.TokenID, Model: modelName, Day: day}
+		identity := row.TokenID
+		if ownerID := ownerByToken[row.TokenID]; ownerID > 0 {
+			identity = ownerID
+		}
+		key := usageKey{Identity: identity, Model: modelName, Day: day}
 		bucket := buckets[key]
 		if bucket == nil {
-			bucket = &UserModelUsage{TokenID: row.TokenID, Model: modelName, Day: day}
+			bucket = &UserModelUsage{TokenID: identity, Model: modelName, Day: day}
 			buckets[key] = bucket
 		}
 		bucket.Tokens += row.PromptTokens + row.CompletionTokens
@@ -490,34 +602,16 @@ func GetConsumeByUserModel(startTime, endTime int64, hourly bool, ownerId int) (
 		}
 		return rows[i].Model < rows[j].Model
 	})
-
-	ids := make([]int, 0, len(rows))
-	seen := make(map[int]struct{}, len(rows))
-	for _, row := range rows {
-		if _, ok := seen[row.TokenID]; ok {
+	for i := range rows {
+		if name := usernameByID[rows[i].TokenID]; name != "" {
+			rows[i].User = name
 			continue
 		}
-		seen[row.TokenID] = struct{}{}
-		ids = append(ids, row.TokenID)
-	}
-	nameByID := make(map[int]string, len(ids))
-	if len(ids) > 0 {
-		var tokens []struct {
-			Id   int    `gorm:"column:id"`
-			Name string `gorm:"column:name"`
-		}
-		if err := DB.Unscoped().Table("tokens").Select("id, name").Where("id IN ?", ids).Scan(&tokens).Error; err == nil {
-			for _, token := range tokens {
-				nameByID[token.Id] = token.Name
-			}
-		}
-	}
-	for i := range rows {
-		if name := nameByID[rows[i].TokenID]; name != "" {
+		if name := tokenNameByID[rows[i].TokenID]; name != "" {
 			rows[i].User = name
-		} else {
-			rows[i].User = "已删除"
+			continue
 		}
+		rows[i].User = "已删除"
 	}
 	return rows, nil
 }

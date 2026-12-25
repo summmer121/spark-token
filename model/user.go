@@ -85,6 +85,7 @@ type User struct {
 	DisplayName          string                     `json:"display_name" gorm:"index" validate:"max=20"`
 	Role                 int                        `json:"role" gorm:"type:int;default:1"`   // admin, common
 	Status               int                        `json:"status" gorm:"type:int;default:1"` // enabled, disabled
+	LoginDisabled        bool                       `json:"login_disabled" gorm:"column:login_disabled;default:false"` // 是否禁止登录平台（不影响密钥调用）
 	Email                string                     `json:"email" gorm:"index" validate:"max=50"`
 	GitHubId             string                     `json:"github_id" gorm:"column:github_id;index"`
 	DiscordId            string                     `json:"discord_id" gorm:"column:discord_id;index"`
@@ -121,8 +122,9 @@ func (user *User) ToBaseUser() *UserBase {
 	cache := &UserBase{
 		Id:          user.Id,
 		Group:       user.Group,
-		Status:      user.Status,
-		Role:        user.Role,
+		Status:        user.Status,
+		LoginDisabled: user.LoginDisabled,
+		Role:          user.Role,
 		Username:    user.Username,
 		Setting:     user.Setting,
 		Email:       user.Email,

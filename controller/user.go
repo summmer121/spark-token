@@ -146,6 +146,10 @@ func setupLoginAtAuthVersion(user *model.User, expectedAuthVersion int64, c *gin
 		common.ApiErrorT(c, "User has been banned")
 		return
 	}
+	if user.LoginDisabled {
+		common.ApiErrorT(c, "该账号已被禁止登录")
+		return
+	}
 	currentUser, err := model.GetSelfUserById(user.Id)
 	if err != nil {
 		common.ApiError(c, err)
