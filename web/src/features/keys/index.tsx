@@ -20,13 +20,33 @@ import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
 
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
+
 import { ApiKeysDialogs } from './components/api-keys-dialogs'
 import { ApiKeysPrimaryButtons } from './components/api-keys-primary-buttons'
 import { ApiKeysProvider } from './components/api-keys-provider'
 import { ApiKeysTable } from './components/api-keys-table'
+import { MyKeysCard } from './components/my-keys-card'
 
 export function ApiKeys() {
   const { t } = useTranslation()
+  const role = useAuthStore((state) => state.auth.user?.role ?? 0)
+  const isAdmin = role >= ROLE.ADMIN
+
+  if (!isAdmin) {
+    return (
+      <ApiKeysProvider>
+        <SectionPageLayout>
+          <SectionPageLayout.Title>{t('My Keys')}</SectionPageLayout.Title>
+          <SectionPageLayout.Content>
+            <MyKeysCard />
+          </SectionPageLayout.Content>
+        </SectionPageLayout>
+      </ApiKeysProvider>
+    )
+  }
+
   return (
     <ApiKeysProvider>
       <SectionPageLayout fixedContent>

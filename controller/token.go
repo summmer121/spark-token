@@ -295,6 +295,11 @@ func GetTokenUsage(c *gin.Context) {
 }
 
 func AddToken(c *gin.Context) {
+	// 普通用户不能自建密钥：密钥由管理员在「用户管理」里分配。
+	if c.GetInt("role") < common.RoleAdminUser {
+		common.ApiErrorT(c, "普通用户不能创建密钥，请联系管理员分配")
+		return
+	}
 	request := tokenRequest{}
 	err := c.ShouldBindJSON(&request)
 	if err != nil {
@@ -430,6 +435,10 @@ func AddToken(c *gin.Context) {
 }
 
 func DeleteToken(c *gin.Context) {
+	if c.GetInt("role") < common.RoleAdminUser {
+		common.ApiErrorT(c, "普通用户不能删除密钥，请联系管理员处理")
+		return
+	}
 	id, _ := strconv.Atoi(c.Param("id"))
 	userId := c.GetInt("id")
 	token, err := model.GetTokenByIds(id, userId)
@@ -452,6 +461,10 @@ func DeleteToken(c *gin.Context) {
 }
 
 func UpdateToken(c *gin.Context) {
+	if c.GetInt("role") < common.RoleAdminUser {
+		common.ApiErrorT(c, "普通用户不能修改密钥，请联系管理员处理")
+		return
+	}
 	userId := c.GetInt("id")
 	statusOnly := c.Query("status_only")
 	request := tokenRequest{}
@@ -562,6 +575,10 @@ type TokenBatch struct {
 }
 
 func DeleteTokenBatch(c *gin.Context) {
+	if c.GetInt("role") < common.RoleAdminUser {
+		common.ApiErrorT(c, "普通用户不能删除密钥，请联系管理员处理")
+		return
+	}
 	tokenBatch := TokenBatch{}
 	if err := c.ShouldBindJSON(&tokenBatch); err != nil {
 		common.ApiErrorT(c, "Invalid parameters")

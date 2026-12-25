@@ -209,6 +209,8 @@ func newAuthenticatedContext(t *testing.T, method string, target string, body an
 		ctx.Request.Header.Set("Content-Type", "application/json")
 	}
 	ctx.Set("id", userID)
+	// 密钥写操作现已限定管理员，默认把测试上下文设为管理员。
+	ctx.Set("role", common.RoleAdminUser)
 	return ctx, recorder
 }
 
@@ -699,7 +701,7 @@ func TestAPITokenAuditDatabaseMatrix(t *testing.T) {
 func verifyAPITokenAudit(t *testing.T) {
 	t.Helper()
 	pat := "api-token-audit-pat-secret"
-	user := &model.User{Username: "token-owner", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AccessToken: &pat, AffCode: "token-owner"}
+	user := &model.User{Username: "token-owner", Password: "placeholder", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AccessToken: &pat, AffCode: "token-owner"}
 	require.NoError(t, model.DB.Create(user).Error)
 	other := &model.User{Username: "other-owner", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "other-owner"}
 	require.NoError(t, model.DB.Create(other).Error)
@@ -828,7 +830,7 @@ func verifyAPITokenAudit(t *testing.T) {
 			}
 			assert.Equal(t, user.Id, operation.UserId)
 			assert.Equal(t, user.Username, operation.Username)
-			assert.Equal(t, common.RoleCommonUser, operation.ActorRole)
+			assert.Equal(t, common.RoleAdminUser, operation.ActorRole)
 			assert.Equal(t, "192.0.2.12", operation.Ip)
 			assert.Equal(t, "api-token-audit-client", operation.UserAgent)
 			assert.Equal(t, tc.method, operation.Method)
@@ -941,4 +943,36 @@ func verifyAPITokenAudit(t *testing.T) {
 		require.NoError(t, model.DB.Model(&model.Token{}).Where("name = ?", "audit-down").Count(&count).Error)
 		assert.EqualValues(t, 1, count)
 	})
+}
+
+func TestOrdinaryUserCannotMutateTokens(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	token := seedToken(t, db, 1, "user-token", "abcd1234efgh5678")
+
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		body   any
+		call   func(*gin.Context)
+	}{
+		{"create", http.MethodPost, "/api/token/", map[string]any{"name": "forbidden"}, AddToken},
+		{"update", http.MethodPut, "/api/token/", map[string]any{"id": token.Id, "name": "forbidden"}, UpdateToken},
+		{"delete", http.MethodDelete, "/api/token/1", nil, DeleteToken},
+		{"batch delete", http.MethodPost, "/api/token/batch", map[string]any{"ids": []int{token.Id}}, DeleteTokenBatch},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, recorder := newAuthenticatedContext(t, tc.method, tc.path, tc.body, 1)
+			ctx.Set("role", common.RoleCommonUser)
+			if tc.method == http.MethodDelete {
+				ctx.Params = gin.Params{{Key: "id", Value: strconv.Itoa(token.Id)}}
+			}
+			tc.call(ctx)
+			response := decodeAPIResponse(t, recorder)
+			if response.Success {
+				t.Fatalf("expected ordinary user to be rejected for %s", tc.name)
+			}
+		})
+	}
 }
