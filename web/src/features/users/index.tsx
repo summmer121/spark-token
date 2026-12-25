@@ -52,6 +52,7 @@ import {
   fetchAdminUsers,
   fetchLdapSyncConfig,
   updateLdapSyncConfig,
+  type LdapSyncSchedule,
   fetchGroups,
   importAdminUsers,
   resetAdminUserPassword,
@@ -202,7 +203,13 @@ export function UsersPage() {
   const [importing, setImporting] = useState(false)
   const [ldapSyncing, setLdapSyncing] = useState(false)
   const [ldapDialogOpen, setLdapDialogOpen] = useState(false)
-  const [ldapInterval, setLdapInterval] = useState('0')
+  const [ldapSchedule, setLdapSchedule] = useState<LdapSyncSchedule>({
+    mode: 'off',
+    weekday: 1,
+    day: 1,
+    hour: 3,
+    minute: 0,
+  })
   const [ldapLastAt, setLdapLastAt] = useState(0)
   const [ldapLastResult, setLdapLastResult] = useState<{
     total?: number
@@ -884,7 +891,7 @@ export function UsersPage() {
     setLdapConfigLoading(true)
     try {
       const cfg = await fetchLdapSyncConfig()
-      setLdapInterval(String(cfg.interval_minutes ?? 0))
+      setLdapSchedule(cfg.schedule ?? { mode: 'off', weekday: 1, day: 1, hour: 3, minute: 0 })
       setLdapLastAt(cfg.last_sync_at ?? 0)
       setLdapLastResult(cfg.last_result ?? null)
     } catch (error) {
@@ -920,17 +927,27 @@ export function UsersPage() {
     }
   }
 
-  const saveLdapInterval = async () => {
-    const minutes = Math.max(0, Math.floor(Number(ldapInterval) || 0))
-    if (minutes > 10080) {
-      toast.error('同步周期最多 10080 分钟（7 天）')
-      return
+  const ldapScheduleText = (sched: LdapSyncSchedule): string => {
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const time = `${pad(sched.hour)}:${pad(sched.minute)}`
+    if (sched.mode === 'off') return '已关闭'
+    if (sched.mode === 'daily') return `每天 ${time}`
+    if (sched.mode === 'weekly') {
+      const names = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+      return `每${names[sched.weekday] ?? '周一'} ${time}`
     }
+    return `每月 ${sched.day} 日 ${time}`
+  }
+
+  const saveLdapInterval = async () => {
     setLdapConfigSaving(true)
     try {
-      await updateLdapSyncConfig(minutes)
-      setLdapInterval(String(minutes))
-      toast.success(minutes > 0 ? `已设置每 ${minutes} 分钟自动同步` : '已关闭 LDAP 自动同步')
+      await updateLdapSyncConfig(ldapSchedule)
+      toast.success(
+        ldapSchedule.mode === 'off'
+          ? '已关闭 LDAP 自动同步'
+          : `已设置自动同步：${ldapScheduleText(ldapSchedule)}`
+      )
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {
@@ -1784,31 +1801,112 @@ export function UsersPage() {
               </span>
             </div>
           </div>
-          <div className='grid gap-2 rounded-md border p-3'>
-            <div className='text-sm font-medium'>自动同步周期</div>
+          <div className='grid gap-3 rounded-md border p-3'>
+            <div className='flex items-center justify-between gap-2'>
+              <div className='text-sm font-medium'>自动同步周期</div>
+              <span className='text-muted-foreground text-xs'>
+                当前：{ldapScheduleText(ldapSchedule)}
+              </span>
+            </div>
             <div className='flex flex-wrap items-center gap-2'>
-              <input
-                type='number'
-                min={0}
-                max={10080}
-                value={ldapInterval}
-                onChange={(e) => setLdapInterval(e.target.value)}
-                className='border-border bg-background h-8 w-24 rounded-md border px-2 text-sm tabular-nums'
-              />
-              <span className='text-sm'>分钟</span>
-              {[0, 5, 30, 60, 360, 1440].map((n) => (
-                <Button
-                  key={n}
-                  size='sm'
-                  variant={Number(ldapInterval) === n ? 'default' : 'outline'}
-                  onClick={() => setLdapInterval(String(n))}
+              <span className='text-muted-foreground text-xs'>周期</span>
+              <select
+                value={ldapSchedule.mode}
+                onChange={(e) =>
+                  setLdapSchedule({
+                    ...ldapSchedule,
+                    mode: e.target.value as LdapSyncSchedule['mode'],
+                  })
+                }
+                className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+              >
+                <option value='off'>关闭</option>
+                <option value='daily'>每天</option>
+                <option value='weekly'>每周</option>
+                <option value='monthly'>每月</option>
+              </select>
+              {ldapSchedule.mode === 'weekly' && (
+                <select
+                  value={ldapSchedule.weekday}
+                  onChange={(e) =>
+                    setLdapSchedule({
+                      ...ldapSchedule,
+                      weekday: Number(e.target.value),
+                    })
+                  }
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
                 >
-                  {n === 0 ? '关闭' : n < 60 ? `${n} 分钟` : `${n / 60} 小时`}
-                </Button>
-              ))}
+                  {['周日', '周一', '周二', '周三', '周四', '周五', '周六'].map(
+                    (name, idx) => (
+                      <option key={idx} value={idx}>
+                        {name}
+                      </option>
+                    )
+                  )}
+                </select>
+              )}
+              {ldapSchedule.mode === 'monthly' && (
+                <label className='flex items-center gap-1 text-sm'>
+                  <select
+                    value={ldapSchedule.day}
+                    onChange={(e) =>
+                      setLdapSchedule({
+                        ...ldapSchedule,
+                        day: Number(e.target.value),
+                      })
+                    }
+                    className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                  >
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                      <option key={d} value={d}>
+                        {d} 号
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {ldapSchedule.mode !== 'off' && (
+                <div className='flex items-center gap-1 text-sm'>
+                  <span className='text-muted-foreground text-xs'>时间</span>
+                  <select
+                    value={ldapSchedule.hour}
+                    onChange={(e) =>
+                      setLdapSchedule({
+                        ...ldapSchedule,
+                        hour: Number(e.target.value),
+                      })
+                    }
+                    className='border-border bg-background h-8 rounded-md border px-2 text-sm tabular-nums'
+                  >
+                    {Array.from({ length: 24 }, (_, i) => i).map((h) => (
+                      <option key={h} value={h}>
+                        {String(h).padStart(2, '0')} 时
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={ldapSchedule.minute}
+                    onChange={(e) =>
+                      setLdapSchedule({
+                        ...ldapSchedule,
+                        minute: Number(e.target.value),
+                      })
+                    }
+                    className='border-border bg-background h-8 rounded-md border px-2 text-sm tabular-nums'
+                  >
+                    {Array.from({ length: 60 }, (_, i) => i).map((m) => (
+                      <option key={m} value={m}>
+                        {String(m).padStart(2, '0')} 分
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
             <div className='text-muted-foreground text-xs'>
-              0 = 关闭自动同步；开启后后台每隔该周期自动从 LDAP 同步一次用户
+              {ldapSchedule.mode === 'monthly'
+                ? '选择每月几号及时分；若所选日期超过当月天数，则在当月最后一天执行'
+                : '按设置的周期与时分定时从 LDAP 同步用户；关闭后不再自动同步'}
             </div>
             <div>
               <Button

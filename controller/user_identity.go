@@ -557,7 +557,63 @@ func SyncLDAPUsers(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": result})
 }
 
-// GetLDAPSyncConfig 获取 LDAP 同步配置（周期 + 上次同步时间/结果）。
+// LDAPSyncSchedule LDAP 定时同步计划：每天 / 每周几 / 每月几号 + 时分。
+type LDAPSyncSchedule struct {
+	Mode    string `json:"mode"`    // off / daily / weekly / monthly
+	Weekday int    `json:"weekday"` // 0=周日, 1=周一 ... 6=周六
+	Day     int    `json:"day"`     // 1-31
+	Hour    int    `json:"hour"`    // 0-23
+	Minute  int    `json:"minute"`  // 0-59
+}
+
+func defaultLDAPSyncSchedule() LDAPSyncSchedule {
+	return LDAPSyncSchedule{Mode: "off", Weekday: 1, Day: 1, Hour: 3, Minute: 0}
+}
+
+func normalizeLDAPSyncSchedule(in LDAPSyncSchedule) (LDAPSyncSchedule, error) {
+	out := defaultLDAPSyncSchedule()
+	switch in.Mode {
+	case "off", "daily", "weekly", "monthly":
+		out.Mode = in.Mode
+	default:
+		return out, errors.New("同步周期类型无效（仅支持 off/daily/weekly/monthly）")
+	}
+	if in.Hour < 0 || in.Hour > 23 || in.Minute < 0 || in.Minute > 59 {
+		return out, errors.New("同步时间需为 00:00 ~ 23:59")
+	}
+	if in.Weekday < 0 || in.Weekday > 6 {
+		return out, errors.New("星期需在 0 ~ 6 之间")
+	}
+	if in.Day < 1 || in.Day > 31 {
+		return out, errors.New("每月日期需在 1 ~ 31 之间")
+	}
+	out.Weekday = in.Weekday
+	out.Day = in.Day
+	out.Hour = in.Hour
+	out.Minute = in.Minute
+	return out, nil
+}
+
+func getLDAPSyncSchedule() LDAPSyncSchedule {
+	out := defaultLDAPSyncSchedule()
+	var opt model.Option
+	if err := model.DB.Where("`key` = ?", "ldap_sync_schedule").First(&opt).Error; err != nil {
+		return out
+	}
+	if strings.TrimSpace(opt.Value) == "" {
+		return out
+	}
+	var parsed LDAPSyncSchedule
+	if err := json.Unmarshal([]byte(opt.Value), &parsed); err != nil {
+		return out
+	}
+	if norm, err := normalizeLDAPSyncSchedule(parsed); err == nil {
+		return norm
+	}
+	return out
+}
+
+// GetLDAPSyncConfig 获取 LDAP 同步配置（周期计划 + 上次同步时间/结果）。
 func GetLDAPSyncConfig(c *gin.Context) {
 	cfg := identity_setting.GetIdentitySetting()
 	lastAt := ldapOptionInt("identity_setting.ldap_sync_last_at")
@@ -571,46 +627,109 @@ func GetLDAPSyncConfig(c *gin.Context) {
 		"message": "",
 		"data": gin.H{
 			"interval_minutes": cfg.LDAPSyncIntervalMinutes,
+			"schedule":         getLDAPSyncSchedule(),
 			"last_sync_at":     lastAt,
 			"last_result":      lastResult,
 		},
 	})
 }
 
-// UpdateLDAPSyncConfig 设置 LDAP 自动同步周期（分钟，0 = 关闭）。
+// UpdateLDAPSyncConfig 设置 LDAP 自动同步计划（每天 / 每周几 / 每月几号 + 时分）。
 func UpdateLDAPSyncConfig(c *gin.Context) {
 	var payload struct {
-		IntervalMinutes int `json:"interval_minutes"`
+		Schedule        *LDAPSyncSchedule `json:"schedule"`
+		IntervalMinutes *int              `json:"interval_minutes"`
 	}
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	if payload.IntervalMinutes < 0 || payload.IntervalMinutes > 10080 {
+	if payload.Schedule != nil {
+		sched, err := normalizeLDAPSyncSchedule(*payload.Schedule)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		encoded, err := json.Marshal(sched)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if err := model.UpdateOption("ldap_sync_schedule", string(encoded)); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": gin.H{"schedule": sched}})
+		return
+	}
+	// 兼容旧的分钟间隔参数
+	if payload.IntervalMinutes == nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "缺少 schedule 参数"})
+		return
+	}
+	if *payload.IntervalMinutes < 0 || *payload.IntervalMinutes > 10080 {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "同步周期需在 0 ~ 10080 分钟之间"})
 		return
 	}
-	if err := model.UpdateOption("identity_setting.ldap_sync_interval_minutes", strconv.Itoa(payload.IntervalMinutes)); err != nil {
+	if err := model.UpdateOption("identity_setting.ldap_sync_interval_minutes", strconv.Itoa(*payload.IntervalMinutes)); err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	identity_setting.GetIdentitySetting().LDAPSyncIntervalMinutes = payload.IntervalMinutes
+	identity_setting.GetIdentitySetting().LDAPSyncIntervalMinutes = *payload.IntervalMinutes
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
 }
 
-// StartLDAPScheduler 启动 LDAP 定时同步调度器（按设置的周期自动同步）。
+func ldapScheduleMatches(sched LDAPSyncSchedule, now time.Time) bool {
+	if sched.Mode == "off" {
+		return false
+	}
+	if now.Hour() != sched.Hour || now.Minute() != sched.Minute {
+		return false
+	}
+	switch sched.Mode {
+	case "daily":
+		return true
+	case "weekly":
+		return int(now.Weekday()) == sched.Weekday
+	case "monthly":
+		day := sched.Day
+		lastDay := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, now.Location()).Day()
+		if day > lastDay {
+			day = lastDay
+		}
+		return now.Day() == day
+	}
+	return false
+}
+
+// StartLDAPScheduler 启动 LDAP 定时同步调度器（每天 / 每周几 / 每月几号 + 时分）。
 func StartLDAPScheduler() {
 	go func() {
-		ticker := time.NewTicker(time.Minute)
+		ticker := time.NewTicker(20 * time.Second)
 		defer ticker.Stop()
-		for range ticker.C {
-			cfg := identity_setting.GetIdentitySetting()
-			interval := cfg.LDAPSyncIntervalMinutes
-			if !cfg.LDAPEnabled || interval <= 0 {
+		lastSlot := ""
+		for now := range ticker.C {
+			sched := getLDAPSyncSchedule()
+			if sched.Mode == "off" {
 				continue
 			}
-			lastAt := ldapOptionInt("identity_setting.ldap_sync_last_at")
-			if time.Now().Unix()-lastAt < int64(interval)*60 {
+			// 兼容旧的 interval_minutes 设置
+			cfg := identity_setting.GetIdentitySetting()
+			legacyInterval := cfg.LDAPSyncIntervalMinutes
+			fire := false
+			slot := now.Format("2006-01-02 15:04")
+			if ldapScheduleMatches(sched, now) {
+				if lastSlot != slot {
+					lastSlot = slot
+					fire = true
+				}
+			} else if legacyInterval > 0 {
+				lastAt := ldapOptionInt("identity_setting.ldap_sync_last_at")
+				if now.Unix()-lastAt >= int64(legacyInterval)*60 {
+					fire = true
+				}
+			}
+			if !fire || !cfg.LDAPEnabled {
 				continue
 			}
 			res, err := runLDAPSync()

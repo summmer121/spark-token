@@ -339,8 +339,17 @@ export async function fetchAdminUserIds(params: AdminUserListParams = {}) {
 }
 
 
+export type LdapSyncSchedule = {
+  mode: 'off' | 'daily' | 'weekly' | 'monthly'
+  weekday: number
+  day: number
+  hour: number
+  minute: number
+}
+
 export type LdapSyncConfig = {
   interval_minutes: number
+  schedule: LdapSyncSchedule
   last_sync_at: number
   last_result: {
     total?: number
@@ -357,15 +366,14 @@ export async function fetchLdapSyncConfig(): Promise<LdapSyncConfig> {
   if (!body?.success) throw new Error(body?.message || '加载 LDAP 同步配置失败')
   return (body.data ?? {
     interval_minutes: 0,
+    schedule: { mode: 'off', weekday: 1, day: 1, hour: 3, minute: 0 },
     last_sync_at: 0,
     last_result: {},
   }) as LdapSyncConfig
 }
 
-export async function updateLdapSyncConfig(intervalMinutes: number) {
-  const res = await api.post('/api/user/admin/ldap-sync-config', {
-    interval_minutes: intervalMinutes,
-  })
+export async function updateLdapSyncConfig(schedule: LdapSyncSchedule) {
+  const res = await api.post('/api/user/admin/ldap-sync-config', { schedule })
   const body = res.data
   if (!body?.success) throw new Error(body?.message || '保存 LDAP 同步周期失败')
 }
