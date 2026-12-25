@@ -352,34 +352,80 @@ func GetUserModels(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	// 分组管理生效后：非管理员用户可见模型 = 其绑定分组在「分组管理」中的模型并集
-	if c.GetInt("role") < common.RoleAdminUser {
-		if allowed, defined := model.GetModelsByGroupNames(boundGroupsForRequest(c)); defined {
-			enabled := make(map[string]struct{})
-			for _, name := range model.GetEnabledModels() {
-				enabled[name] = struct{}{}
-			}
-			out := make([]string, 0, len(allowed))
-			for _, name := range allowed {
-				if _, ok := enabled[name]; ok {
-					out = append(out, name)
-				}
-			}
-			c.JSON(http.StatusOK, gin.H{
-				"success": true,
-				"message": "",
-				"data":    out,
-			})
-			return
-		}
-	}
-	usableGroups := service.GetUserUsableGroups(user.Group)
+	role := c.GetInt("role")
 	boundGroups := boundGroupsForRequest(c)
-	group := strings.TrimSpace(c.Query("group"))
+
+	enabled := make(map[string]struct{})
+	for _, name := range model.GetEnabledModels() {
+		enabled[name] = struct{}{}
+	}
+	filterEnabled := func(names []string) []string {
+		out := make([]string, 0, len(names))
+		for _, name := range names {
+			if _, ok := enabled[name]; ok {
+				out = append(out, name)
+			}
+		}
+		return out
+	}
+	writeModels := func(names []string) {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"message": "",
+			"data":    names,
+		})
+	}
+
+	// 显式传入 groups / auto_groups / group（例如多分组 auto 密钥快照、复制 curl、会话测试按分组查询）：
+	// 统一以「分组管理」里定义的分组模型为准，修改分组模型后立即生效，不依赖 abilities 旧逻辑。
 	groupsParam := strings.TrimSpace(c.Query("groups"))
 	if groupsParam == "" {
 		groupsParam = strings.TrimSpace(c.Query("auto_groups"))
 	}
+	groupParam := strings.TrimSpace(c.Query("group"))
+	var explicitGroups []string
+	seenExplicit := make(map[string]struct{})
+	addExplicit := func(raw string) {
+		raw = strings.TrimSpace(raw)
+		if raw == "" || raw == "auto" {
+			return
+		}
+		if role < common.RoleAdminUser && boundGroups != nil && !groupInList(boundGroups, raw) {
+			return
+		}
+		if _, ok := seenExplicit[raw]; ok {
+			return
+		}
+		seenExplicit[raw] = struct{}{}
+		explicitGroups = append(explicitGroups, raw)
+	}
+	if groupsParam != "" {
+		for _, g := range strings.Split(groupsParam, ",") {
+			addExplicit(g)
+		}
+	} else if groupParam != "" && groupParam != "auto" {
+		addExplicit(groupParam)
+	}
+	if len(explicitGroups) > 0 {
+		if allowed, defined := model.GetModelsByGroupNames(explicitGroups); defined {
+			writeModels(filterEnabled(allowed))
+			return
+		}
+		// 分组管理里还没有这些分组的记录时，回退到渠道 abilities。
+		writeModels(service.GetGroupsEnabledModels(explicitGroups))
+		return
+	}
+
+	// 分组管理生效后：非管理员用户可见模型 = 其绑定分组在「分组管理」中的模型并集
+	if role < common.RoleAdminUser {
+		if allowed, defined := model.GetModelsByGroupNames(boundGroups); defined {
+			writeModels(filterEnabled(allowed))
+			return
+		}
+	}
+
+	// 旧逻辑回退：按可用分组从渠道 abilities 查询。
+	usableGroups := service.GetUserUsableGroups(user.Group)
 	var groupsToQuery []string
 	seen := make(map[string]struct{})
 	addGroup := func(g string) {
@@ -399,38 +445,23 @@ func GetUserModels(c *gin.Context) {
 		seen[g] = struct{}{}
 		groupsToQuery = append(groupsToQuery, g)
 	}
-	if groupsParam != "" {
-		// 显式传入分组列表，例如多分组 auto 密钥的 auto_groups 快照
-		for _, g := range strings.Split(groupsParam, ",") {
-			addGroup(g)
-		}
-	} else {
-		switch group {
-		case "":
+	if groupParam == "auto" {
+		autoGroups := service.GetUserAutoGroup(user.Group)
+		if len(autoGroups) > 0 {
+			for _, g := range autoGroups {
+				addGroup(g)
+			}
+		} else {
 			for g := range usableGroups {
 				addGroup(g)
 			}
-		case "auto":
-			autoGroups := service.GetUserAutoGroup(user.Group)
-			if len(autoGroups) > 0 {
-				for _, g := range autoGroups {
-					addGroup(g)
-				}
-			} else {
-				// 没有全局 auto 顺序时退化为所有可用分组，避免返回空列表
-				for g := range usableGroups {
-					addGroup(g)
-				}
-			}
-		default:
-			addGroup(group)
+		}
+	} else {
+		for g := range usableGroups {
+			addGroup(g)
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    service.GetGroupsEnabledModels(groupsToQuery),
-	})
+	writeModels(service.GetGroupsEnabledModels(groupsToQuery))
 }
 
 func UpdateSelf(c *gin.Context) {
