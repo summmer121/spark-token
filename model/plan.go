@@ -877,3 +877,22 @@ func planWalletUsed(subscriptionId int) int64 {
 		Select("COALESCE(SUM(quota), 0)").Scan(&used)
 	return used
 }
+
+// RevokeUserSubscriptions 批量撤销指定用户的当前生效套餐，返回撤销份数。
+func RevokeUserSubscriptions(userIds []int) (int, error) {
+	if len(userIds) == 0 {
+		return 0, nil
+	}
+	var subs []Subscription
+	if err := DB.Where("user_id IN ? AND status = ?", userIds, SubscriptionActive).Find(&subs).Error; err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, sub := range subs {
+		if err := RevokeSubscription(sub.Id); err != nil {
+			return count, err
+		}
+		count++
+	}
+	return count, nil
+}

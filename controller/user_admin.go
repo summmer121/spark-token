@@ -35,6 +35,7 @@ type adminUserDTO struct {
 	KeyMasked     string   `json:"key_masked"`
 	PlanTitle         string   `json:"plan_title"`
 	PlanExpiresAt     int64    `json:"plan_expires_at"`
+	SubscriptionId    int      `json:"subscription_id"`
 	Available         bool     `json:"available"`
 	UnavailableReason string   `json:"unavailable_reason"`
 }
@@ -131,6 +132,7 @@ func AdminListUsers(c *gin.Context) {
 		if hasPi {
 			dto.PlanTitle = pi.title
 			dto.PlanExpiresAt = pi.expiresAt
+			dto.SubscriptionId = pi.subscriptionId
 		}
 		now := common.GetTimestamp()
 		if dto.Role >= common.RoleAdminUser {
@@ -589,9 +591,10 @@ type adminUserTokenBrief struct {
 }
 
 type adminUserPlanBrief struct {
-	title     string
-	expiresAt int64
-	hasPlan   bool
+	title          string
+	expiresAt      int64
+	hasPlan        bool
+	subscriptionId int
 }
 
 // buildUserAdminTokenInfo 汇总每个用户在列表里需要的密钥（第一把）与套餐信息：
@@ -647,7 +650,9 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 			expiresAt = -1
 		}
 		hasPlan := false
+		subscriptionId := 0
 		if sub, ok := subsByUser[userId]; ok {
+			subscriptionId = sub.Id
 			if planTitle, exists := planTitleByID[sub.PlanId]; exists {
 				title = planTitle
 				hasPlan = true
@@ -667,7 +672,7 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 				title = "未分配"
 			}
 		}
-		planMap[userId] = adminUserPlanBrief{title: title, expiresAt: expiresAt, hasPlan: hasPlan}
+		planMap[userId] = adminUserPlanBrief{title: title, expiresAt: expiresAt, hasPlan: hasPlan, subscriptionId: subscriptionId}
 	}
 	return tokenMap, planMap
 }

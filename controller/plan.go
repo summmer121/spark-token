@@ -242,6 +242,23 @@ func AssignTokenBilling(c *gin.Context) {
 	}
 }
 
+// RevokePlanSubscriptions 批量撤销多个用户的当前生效套餐（用户管理批量操作）。
+func RevokePlanSubscriptions(c *gin.Context) {
+	var payload struct {
+		UserIds []int `json:"user_ids"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil || len(payload.UserIds) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择用户"})
+		return
+	}
+	count, err := model.RevokeUserSubscriptions(payload.UserIds)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"revoked": count}})
+}
+
 func RevokePlanSubscription(c *gin.Context) {
 	var payload struct {
 		Id int `json:"id"`

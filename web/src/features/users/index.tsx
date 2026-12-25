@@ -39,6 +39,8 @@ import { getServerAddress } from '@/lib/server-address'
 
 import {
   assignAdminPlan,
+  bulkRevokeAdminUserPlans,
+  revokeAdminUserPlan,
   bulkSetAdminUserGroups,
   bulkSetAdminUserLoginAccess,
   createAdminUser,
@@ -190,6 +192,15 @@ export function UsersPage() {
   const [bulkPlanId, setBulkPlanId] = useState(0)
   const [bulkPlanDays, setBulkPlanDays] = useState('30')
   const [bulkPlanNote, setBulkPlanNote] = useState('')
+  const [editingPlanInfo, setEditingPlanInfo] = useState<{
+    subscription_id: number
+    title: string
+    expires_at: number
+  } | null>(null)
+  const [editingPlanId, setEditingPlanId] = useState(0)
+  const [editingPlanDays, setEditingPlanDays] = useState('30')
+  const [editingPlanNote, setEditingPlanNote] = useState('')
+  const [cancelPlanBusy, setCancelPlanBusy] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
 
   // 列显隐 / 列宽
@@ -226,7 +237,7 @@ export function UsersPage() {
   const { data: planList = [] } = useQuery({
     queryKey: ['admin-plans'],
     queryFn: fetchAdminPlans,
-    enabled: bulkPlanOpen,
+    enabled: bulkPlanOpen || editing?.id != null,
     staleTime: 60_000,
   })
 
@@ -443,8 +454,22 @@ export function UsersPage() {
     })
   }
 
-  const openCreate = () => setEditing({ ...EMPTY_FORM })
-  const openEdit = (u: AdminUser) =>
+  const openCreate = () => {
+    setEditing({ ...EMPTY_FORM })
+    setEditingPlanInfo(null)
+    setEditingPlanId(0)
+    setEditingPlanDays('30')
+    setEditingPlanNote('')
+  }
+  const openEdit = (u: AdminUser) => {
+    setEditingPlanInfo({
+      subscription_id: u.subscription_id || 0,
+      title: u.plan_title || '',
+      expires_at: u.plan_expires_at,
+    })
+    setEditingPlanId(0)
+    setEditingPlanDays('30')
+    setEditingPlanNote('')
     setEditing({
       id: u.id,
       username: u.username,
@@ -458,6 +483,7 @@ export function UsersPage() {
       password: '',
       remark: '',
     })
+  }
 
   const toggleGroup = (name: string) => {
     setEditing((prev) => {
@@ -482,7 +508,17 @@ export function UsersPage() {
     try {
       if (editing.id) {
         await updateAdminUser(editing)
-        toast.success('已保存')
+        if ((editing.role ?? 1) < 10 && editingPlanId > 0) {
+          await assignAdminPlan({
+            userIds: [editing.id],
+            planId: editingPlanId,
+            days: Math.max(0, Number(editingPlanDays) || 0),
+            note: editingPlanNote.trim(),
+          })
+          toast.success('已保存并更新套餐')
+        } else {
+          toast.success('已保存')
+        }
       } else {
         const res = await createAdminUser(editing)
         setCreated({
@@ -568,6 +604,51 @@ export function UsersPage() {
       const res = await bulkSetAdminUserGroups([...selectedIds], bulkGroups)
       toast.success(`已为 ${res.updated} 位用户分配分组`)
       setBulkGroupOpen(false)
+      await refresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const cancelEditingPlan = async () => {
+    if (!editingPlanInfo?.subscription_id) return
+    if (
+      !window.confirm(
+        `确认取消用户 ${editing?.username ?? ''} 的套餐「${editingPlanInfo.title || ''}」？取消后其套餐模式密钥将被停用。`
+      )
+    )
+      return
+    setCancelPlanBusy(true)
+    try {
+      await revokeAdminUserPlan(editingPlanInfo.subscription_id)
+      toast.success('已取消套餐')
+      setEditingPlanInfo({ subscription_id: 0, title: '', expires_at: -1 })
+      await refresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setCancelPlanBusy(false)
+    }
+  }
+
+  const runBulkRevokePlan = async () => {
+    const targets = users.filter((u) => selectedIds.has(u.id) && u.role < 10)
+    if (targets.length === 0) {
+      toast.error('所选用户中没有普通用户')
+      return
+    }
+    if (
+      !window.confirm(
+        `确认取消所选 ${targets.length} 位用户的套餐？取消后其套餐模式密钥将被停用。`
+      )
+    )
+      return
+    setBulkBusy(true)
+    try {
+      const res = await bulkRevokeAdminUserPlans(targets.map((u) => u.id))
+      toast.success(`已取消 ${res.revoked} 份套餐`)
       await refresh()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
@@ -996,7 +1077,16 @@ export function UsersPage() {
                   setBulkPlanOpen(true)
                 }}
               >
-                批量分配套餐
+                批量修改套餐
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                className='text-destructive'
+                disabled={bulkBusy}
+                onClick={() => void runBulkRevokePlan()}
+              >
+                批量取消套餐
               </Button>
               <Button
                 size='sm'
@@ -1154,8 +1244,8 @@ export function UsersPage() {
       <Dialog
         open={bulkPlanOpen}
         onOpenChange={setBulkPlanOpen}
-        title='批量分配套餐'
-        description={`为所选 ${selectedIds.size} 位用户分配套餐（套餐绑定用户，同一用户只保留最新生效套餐）`}
+        title='批量修改套餐'
+        description={`为所选 ${selectedIds.size} 位用户修改/分配套餐（套餐绑定用户，同一用户只保留最新生效套餐）`}
         footer={
           <Button onClick={() => void runBulkPlan()} disabled={bulkBusy}>
             {bulkBusy ? '分配中…' : '确认分配'}
@@ -1344,6 +1434,69 @@ export function UsersPage() {
                 <option value={2}>禁用</option>
               </select>
             </label>
+            {editing.id && (editing.role ?? 1) < 10 && (
+              <div className='grid gap-3 rounded-md border p-3'>
+                <div className='flex flex-wrap items-center justify-between gap-2'>
+                  <div className='text-sm'>
+                    <span className='font-medium'>当前套餐：</span>
+                    {editingPlanInfo?.title || '未分配'}
+                    {editingPlanInfo?.subscription_id ? (
+                      <span className='text-muted-foreground ml-2 text-xs'>
+                        {fmtPlanExpiry(editingPlanInfo.expires_at, editingPlanInfo.title)}
+                      </span>
+                    ) : null}
+                  </div>
+                  {editingPlanInfo?.subscription_id ? (
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      className='text-destructive'
+                      disabled={cancelPlanBusy}
+                      onClick={() => void cancelEditingPlan()}
+                    >
+                      {cancelPlanBusy ? '取消中…' : '取消套餐'}
+                    </Button>
+                  ) : null}
+                </div>
+                <label className='grid gap-1.5'>
+                  <span className='text-sm font-medium'>修改套餐（选择后保存生效，覆盖当前套餐）</span>
+                  <select
+                    value={editingPlanId}
+                    onChange={(e) => setEditingPlanId(Number(e.target.value))}
+                    className={fieldClass()}
+                  >
+                    <option value={0}>不修改套餐</option>
+                    {planList.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title || `套餐 #${p.id}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {editingPlanId > 0 && (
+                  <div className='grid grid-cols-2 gap-3'>
+                    <label className='grid gap-1.5'>
+                      <span className='text-sm font-medium'>有效天数（0 = 永不过期）</span>
+                      <input
+                        type='number'
+                        min={0}
+                        value={editingPlanDays}
+                        onChange={(e) => setEditingPlanDays(e.target.value)}
+                        className={fieldClass()}
+                      />
+                    </label>
+                    <label className='grid gap-1.5'>
+                      <span className='text-sm font-medium'>备注</span>
+                      <input
+                        value={editingPlanNote}
+                        onChange={(e) => setEditingPlanNote(e.target.value)}
+                        className={fieldClass()}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </Dialog>

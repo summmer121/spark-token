@@ -22,6 +22,7 @@ export type AdminUser = {
   key_masked: string
   plan_title: string
   plan_expires_at: number
+  subscription_id: number
   available: boolean
   unavailable_reason: string
 }
@@ -263,4 +264,21 @@ export async function assignAdminPlan(params: {
   const body = res.data
   if (!body?.success) throw new Error(body?.message || '分配套餐失败')
   return body.data
+}
+
+
+/** 取消指定用户的当前套餐（传 subscription_id）。 */
+export async function revokeAdminUserPlan(subscriptionId: number) {
+  const res = await api.post('/api/plan/revoke', { id: subscriptionId })
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '取消套餐失败')
+  return body.data
+}
+
+/** 批量取消所选用户的套餐。 */
+export async function bulkRevokeAdminUserPlans(userIds: number[]) {
+  const res = await api.post('/api/plan/revoke-bulk', { user_ids: userIds })
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '批量取消套餐失败')
+  return body.data as { revoked: number }
 }
