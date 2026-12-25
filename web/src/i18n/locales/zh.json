@@ -3913,7 +3913,7 @@
     "model": "模型",
     "Model": "模型",
     "Model {{model}}": "模型 {{model}}",
-    "Model Access": "模型访问",
+    "Model Access": "模型接入",
     "Model Analytics": "模型数据分析",
     "Model Analytics Defaults": "模型分析默认设置",
     "Model Analytics Filters": "模型分析筛选",
@@ -8027,8 +8027,7 @@
     "Input / Cache / Output": "输入 / 缓存 / 输出 Token 堆叠",
     "Supports selecting multiple groups. This API key can access channels in all selected groups.": "支持选择多个分组，该密钥可访问所选分组下的全部渠道。",
     "Internal test": "平台测试",
-    "My Keys": "我的密钥"
-  },
-  "Model Access": "模型接入",
-  "Model Management": "模型管理"
+    "My Keys": "我的密钥",
+    "Model Management": "模型管理"
+  }
 }
