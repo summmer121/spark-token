@@ -182,6 +182,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 
+	// 分组模型权限校验：模型必须属于用户所在分组的模型清单
+	if accessErr := service.EnforceGroupModelAccess(c, relayInfo); accessErr != nil {
+		newAPIError = accessErr
+		return
+	}
+
 	if newAPIError = relay.PrepareRequestBilling(c, relayInfo); newAPIError != nil {
 		return
 	}

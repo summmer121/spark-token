@@ -32,6 +32,7 @@ import { ModelsTable } from './components/models-table'
 import { VendorsTable } from './components/vendors-table'
 import { ModelRoutesPanel } from '@/features/model-routes'
 import { ModelGroupsPanel } from '@/features/model-groups'
+import { PricingPresetsButton } from '@/features/model-pricing/presets-dialog'
 import {
   type ModelsSectionId,
   MODELS_DEFAULT_SECTION,
@@ -87,7 +88,12 @@ function ModelsContent() {
 
   const meta = SECTION_META[activeSection] ?? SECTION_META.metadata
 
-  let actions = <ModelsPrimaryButtons />
+  let actions = (
+    <div className='flex items-center gap-2'>
+      <ModelsPrimaryButtons />
+      <PricingPresetsButton />
+    </div>
+  )
   let content = <ModelsTable />
   if (activeSection === 'vendors') {
     actions = (

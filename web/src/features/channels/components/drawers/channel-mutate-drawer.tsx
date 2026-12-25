@@ -61,7 +61,6 @@ import {
 import { ErrorState } from '@/components/error-state'
 import { JsonCodeEditor } from '@/components/json-code-editor'
 import { JsonEditor } from '@/components/json-editor'
-import { MultiSelect } from '@/components/multi-select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -93,7 +92,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { SecureVerificationDialog } from '@/features/auth/secure-verification'
@@ -503,7 +501,7 @@ export function ChannelMutateDrawer({
   })
 
   // Fetch available groups
-  const { data: groupsData, isLoading: isLoadingGroups } = useQuery({
+  const { data: groupsData } = useQuery({
     queryKey: ['groups'],
     queryFn: async () => requireServerSuccess(await getGroups()),
     enabled: open && !showProviderPicker,
@@ -529,7 +527,6 @@ export function ChannelMutateDrawer({
   const multiKeyMode = formValues.multi_key_mode
   const multiKeyType = formValues.multi_key_type
   const keyMode = formValues.key_mode
-  const currentGroups = formValues.group
   const currentType = formValues.type
   const baseUrlPlaceholder = [CHANNEL_TYPE_VLLM, CHANNEL_TYPE_SGLANG].includes(
     currentType
@@ -670,16 +667,6 @@ export function ChannelMutateDrawer({
     hiddenAdvancedCustomRouteTypeCount > 0
       ? advancedCustomStats.routeTypeLabels.join(', ')
       : undefined
-
-  // Transform groups to multi-select options
-  const groupOptions = useMemo(() => {
-    if (!groupsData?.data) return []
-    const allGroups = new Set([...groupsData.data, ...(currentGroups || [])])
-    return [...allGroups].map((group) => ({
-      value: group,
-      label: group,
-    }))
-  }, [groupsData, currentGroups])
 
   // 渠道里可直接新增分组：保存前把未登记的分组补登记到分组配置
   const ensureGroupsRegistered = useCallback(
@@ -1003,6 +990,7 @@ export function ChannelMutateDrawer({
   // Load channel data into form when editing
   useEffect(() => {
     if (!open) {
+      autoFetchSignatureRef.current = ''
       setModelConfiguration(null)
       form.reset(CHANNEL_FORM_DEFAULT_VALUES)
       loadedForm.current = null
@@ -1227,6 +1215,15 @@ export function ChannelMutateDrawer({
     [modelConflictsQuery.data]
   )
 
+  // 强制先填渠道名：自动别名要用「渠道名-模型ID」，没名字就不允许添加模型。
+  const requireChannelName = useCallback((): boolean => {
+    if ((form.getValues('name') || '').trim()) return true
+    toast.error('请先填写渠道名称，再添加模型')
+    form.setError('name', { type: 'manual', message: '请先填写渠道名称' })
+    form.setFocus('name')
+    return false
+  }, [form])
+
   const applyAutoModelAliases = useCallback(
     (addedModels: string[]) => {
       const channelName = (form.getValues('name') || '').trim()
@@ -1289,6 +1286,7 @@ export function ChannelMutateDrawer({
   )
 
   const handleFetchModels = useCallback(async () => {
+    if (!requireChannelName()) return
     const type = form.getValues('type')
     if (!modelFetchable) {
       toast.error(t('This channel type does not support fetching models'))
@@ -1349,6 +1347,33 @@ export function ChannelMutateDrawer({
     t,
     fetchDiscoveredModels,
     applyAutoModelAliases,
+    requireChannelName,
+  ])
+
+  // 新增渠道：填好渠道名 + Base URL + 密钥后自动从上游拉取全部模型并填入
+  const autoFetchSignatureRef = useRef('')
+  useEffect(() => {
+    if (!open || isEditing || !modelFetchable || !canDiscoverModels) return
+    const name = (formValues.name || '').trim()
+    const baseUrl = (currentBaseUrl || '').trim()
+    const keyValue = (formValues.key || '').trim()
+    if (!name || !baseUrl || !keyValue) return
+    const signature = `${name}|${baseUrl}|${keyValue}`
+    if (autoFetchSignatureRef.current === signature) return
+    const timer = setTimeout(() => {
+      autoFetchSignatureRef.current = signature
+      void handleFetchModels()
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [
+    open,
+    isEditing,
+    modelFetchable,
+    canDiscoverModels,
+    formValues.name,
+    formValues.key,
+    currentBaseUrl,
+    handleFetchModels,
   ])
 
   const handleAddManualModel = useCallback(() => {
@@ -1357,24 +1382,25 @@ export function ChannelMutateDrawer({
       .map((item) => item.trim())
       .filter(Boolean)
     if (values.length === 0) return
+    if (!requireChannelName()) return
     const current = parseModelsString(form.getValues('models') || '')
     const fresh = values.filter((model) => !current.includes(model))
     const merged = [...new Set([...current, ...values])]
     form.setValue('models', formatModelsArray(merged), { shouldDirty: true })
     applyAutoModelAliases(fresh)
     setManualModelInput('')
-  }, [form, manualModelInput, applyAutoModelAliases])
+  }, [form, manualModelInput, applyAutoModelAliases, requireChannelName])
 
   // Handle model selection change from MultiSelect
   const handleModelsChange = useCallback(
     (selected: string[]) => {
       const previous = parseModelsString(form.getValues('models') || '')
+      const added = selected.filter((model) => !previous.includes(model))
+      if (added.length > 0 && !requireChannelName()) return
       form.setValue('models', selected.join(','))
-      applyAutoModelAliases(
-        selected.filter((model) => !previous.includes(model))
-      )
+      applyAutoModelAliases(added)
     },
-    [form, applyAutoModelAliases]
+    [form, applyAutoModelAliases, requireChannelName]
   )
 
   const handleFetchedAliasChange = useCallback(
@@ -3046,37 +3072,6 @@ export function ChannelMutateDrawer({
             />
           </div>
 
-          <div className='border-border/60 rounded-lg border p-4'>
-            <FormField
-              control={form.control}
-              name='group'
-              render={({ field }) => (
-                <FormItem className='space-y-3'>
-                  <div className='space-y-1'>
-                    <FormLabel required>{t('Groups')}</FormLabel>
-                    <FormDescription>
-                      {t(FIELD_DESCRIPTIONS.GROUP)}
-                    </FormDescription>
-                  </div>
-                  <FormControl>
-                    {isLoadingGroups ? (
-                      <Skeleton className='h-10 w-full' />
-                    ) : (
-                      <MultiSelect
-                        options={groupOptions}
-                        selected={field.value}
-                        onChange={field.onChange}
-                        placeholder={t(FIELD_PLACEHOLDERS.GROUP)}
-                        allowCreate
-                        createLabel='新建分组 "{{value}}"'
-                      />
-                    )}
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
         </div>
       </ChannelModelsSection>
     </div>

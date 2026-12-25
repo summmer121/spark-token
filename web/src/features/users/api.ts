@@ -18,6 +18,10 @@ export type AdminUser = {
   created_at: number
   last_login_at: number
   token_count: number
+  key_id: number
+  key_masked: string
+  plan_title: string
+  plan_expires_at: number
 }
 
 export type AdminUserListParams = {
@@ -189,4 +193,64 @@ export async function deleteAdminUserToken(id: number) {
   const body = res.data
   if (!body?.success) throw new Error(body?.message || '删除密钥失败')
   return true
+}
+
+/** 批量分配分组（同步该用户名下密钥的分组）。 */
+export async function bulkSetAdminUserGroups(ids: number[], autoGroups: string[]) {
+  const res = await api.post('/api/user/admin/bulk-groups', {
+    ids,
+    auto_groups: autoGroups,
+  })
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '批量分配分组失败')
+  return body.data as { updated: number }
+}
+
+/** 批量设置是否允许登录。 */
+export async function bulkSetAdminUserLoginAccess(
+  ids: number[],
+  allowLogin: boolean
+) {
+  const res = await api.post('/api/user/admin/bulk-login-access', {
+    ids,
+    allow_login: allowLogin,
+  })
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '批量设置登录权限失败')
+  return body.data as { updated: number; skipped: number }
+}
+
+export type AdminPlan = {
+  id: number
+  title: string
+  window_5h: number
+  window_1d: number
+  window_7d: number
+  window_30d: number
+  status: number
+}
+
+export async function fetchAdminPlans(): Promise<AdminPlan[]> {
+  const res = await api.get('/api/plan/plans')
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '加载套餐失败')
+  return (body.data ?? []) as AdminPlan[]
+}
+
+/** 给一组密钥分配套餐（days=0 表示永不过期）。 */
+export async function assignAdminPlan(params: {
+  tokenIds: number[]
+  planId: number
+  days: number
+  note?: string
+}) {
+  const res = await api.post('/api/plan/assign', {
+    token_ids: params.tokenIds,
+    plan_id: params.planId,
+    days: params.days,
+    note: params.note ?? '',
+  })
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '分配套餐失败')
+  return body.data
 }

@@ -1,6 +1,24 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { KeyRound, Lock, LockOpen, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import {
+  Columns3,
+  Copy,
+  Loader2,
+  Lock,
+  LockOpen,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
@@ -15,9 +33,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { CopyConnectionDialog } from '@/features/keys/components/dialogs/copy-connection-dialog'
+import { resolveApiKeyModels } from '@/features/keys/lib/api-key-models'
+import { getServerAddress } from '@/lib/server-address'
+
 import {
+  assignAdminPlan,
+  bulkSetAdminUserGroups,
+  bulkSetAdminUserLoginAccess,
   createAdminUser,
   deleteAdminUser,
+  fetchAdminPlans,
+  fetchAdminUserTokens,
   fetchAdminUsers,
   fetchGroups,
   importAdminUsers,
@@ -28,7 +55,6 @@ import {
   type AdminUserPayload,
   type ImportUserRow,
 } from './api'
-import { UserKeysDialog } from './user-keys-dialog'
 
 const EMPTY_FORM: AdminUserPayload = {
   username: '',
@@ -46,7 +72,92 @@ function fieldClass() {
   return 'border-border bg-background h-8 w-full rounded-md border px-2 text-sm'
 }
 
-/** 管理端用户管理：CRUD + Excel 导入 */
+type ColumnId =
+  | 'username'
+  | 'display_name'
+  | 'email'
+  | 'phone'
+  | 'department'
+  | 'groups'
+  | 'status'
+  | 'role'
+  | 'key'
+  | 'plan'
+  | 'plan_expires_at'
+  | 'today_tokens'
+  | 'created_at'
+  | 'actions'
+
+type ColumnDef = {
+  id: ColumnId
+  label: string
+  align?: 'right'
+  hideable?: boolean
+  minWidth: number
+}
+
+const COLUMN_DEFS: ColumnDef[] = [
+  { id: 'username', label: '用户名', minWidth: 110 },
+  { id: 'display_name', label: '姓名', minWidth: 80 },
+  { id: 'email', label: '邮箱', minWidth: 140 },
+  { id: 'phone', label: '手机', minWidth: 110 },
+  { id: 'department', label: '部门', minWidth: 90 },
+  { id: 'groups', label: '分组', minWidth: 100 },
+  { id: 'status', label: '状态', minWidth: 70 },
+  { id: 'role', label: '角色', minWidth: 90 },
+  { id: 'key', label: '密钥', minWidth: 170 },
+  { id: 'plan', label: '套餐', minWidth: 100 },
+  { id: 'plan_expires_at', label: '套餐到期时间', minWidth: 150 },
+  { id: 'today_tokens', label: '今日 tokens', align: 'right', minWidth: 100 },
+  { id: 'created_at', label: '创建时间', minWidth: 150 },
+  { id: 'actions', label: '操作', align: 'right', hideable: false, minWidth: 150 },
+]
+
+const COLUMN_PREFS_KEY = 'admin-users:columns:v1'
+const WIDTH_PREFS_KEY = 'admin-users:widths:v1'
+
+function loadColumnVisibility(): Partial<Record<ColumnId, boolean>> {
+  try {
+    const raw = window.localStorage.getItem(COLUMN_PREFS_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Partial<Record<ColumnId, boolean>>
+      }
+    }
+  } catch {
+    // ignore corrupted preferences
+  }
+  return {}
+}
+
+function loadColumnWidths(): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(WIDTH_PREFS_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Record<string, number>
+      }
+    }
+  } catch {
+    // ignore corrupted preferences
+  }
+  return {}
+}
+
+function fmtTime(ts: number): string {
+  if (!ts) return '-'
+  return new Date(ts * 1000).toLocaleString()
+}
+
+function fmtPlanExpiry(ts: number, planTitle: string): string {
+  if (!planTitle || planTitle === '未分配') return '-'
+  if (!ts || ts < 0) return '永久'
+  return new Date(ts * 1000).toLocaleString()
+}
+
+/** 管理端用户管理：CRUD + 批量操作 + 列显隐/列宽调整 + Excel 导入 */
 export function UsersPage() {
   const queryClient = useQueryClient()
   const [keyword, setKeyword] = useState('')
@@ -61,14 +172,53 @@ export function UsersPage() {
     key?: string
   } | null>(null)
   const [importOpen, setImportOpen] = useState(false)
-  const [keysUser, setKeysUser] = useState<AdminUser | null>(null)
   const [importRows, setImportRows] = useState<ImportUserRow[] | null>(null)
   const [importing, setImporting] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
 
+  // 批量选择与批量操作
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [bulkGroupOpen, setBulkGroupOpen] = useState(false)
+  const [bulkGroups, setBulkGroups] = useState<string[]>([])
+  const [bulkPlanOpen, setBulkPlanOpen] = useState(false)
+  const [bulkPlanId, setBulkPlanId] = useState(0)
+  const [bulkPlanDays, setBulkPlanDays] = useState('30')
+  const [bulkPlanNote, setBulkPlanNote] = useState('')
+  const [bulkBusy, setBulkBusy] = useState(false)
+
+  // 列显隐 / 列宽
+  const [showColumnMenu, setShowColumnMenu] = useState(false)
+  const [hiddenColumns, setHiddenColumns] = useState<
+    Partial<Record<ColumnId, boolean>>
+  >(() => loadColumnVisibility())
+  const [colWidths, setColWidths] = useState<Record<string, number>>(() =>
+    loadColumnWidths()
+  )
+  const tableWrapRef = useRef<HTMLDivElement | null>(null)
+  const resizeStateRef = useRef<{
+    id: ColumnId
+    startX: number
+    startWidth: number
+    widths: Record<string, number>
+  } | null>(null)
+
+  // 复制 curl（协议 / 模型 ID 可选）
+  const [curlBusyId, setCurlBusyId] = useState<number | null>(null)
+  const [curlDialog, setCurlDialog] = useState<{
+    key: string
+    models: string[]
+  } | null>(null)
+
   const { data: groupList = [] } = useQuery({
     queryKey: ['admin-user-groups'],
     queryFn: fetchGroups,
+    staleTime: 60_000,
+  })
+
+  const { data: planList = [] } = useQuery({
+    queryKey: ['admin-plans'],
+    queryFn: fetchAdminPlans,
+    enabled: bulkPlanOpen,
     staleTime: 60_000,
   })
 
@@ -82,12 +232,133 @@ export function UsersPage() {
         status: statusFilter === '' ? undefined : Number(statusFilter),
       }),
   })
-  const users = data?.items ?? []
+  const users = useMemo(() => data?.items ?? [], [data])
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev
+      const valid = new Set(users.map((u) => u.id))
+      const next = new Set([...prev].filter((id) => valid.has(id)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [users])
+
+  useEffect(() => {
+    const count = Object.keys(colWidths).length
+    try {
+      if (count > 0) {
+        window.localStorage.setItem(
+          WIDTH_PREFS_KEY,
+          JSON.stringify(colWidths)
+        )
+      } else {
+        window.localStorage.removeItem(WIDTH_PREFS_KEY)
+      }
+    } catch {
+      // ignore storage failures
+    }
+  }, [colWidths])
+
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+
+  const visibleColumns = useMemo(
+    () =>
+      COLUMN_DEFS.filter(
+        (col) => col.id === 'actions' || hiddenColumns[col.id] !== true
+      ),
+    [hiddenColumns]
+  )
+
+  const toggleColumn = (id: ColumnId) => {
+    setHiddenColumns((prev) => {
+      const next = { ...prev, [id]: !prev[id] }
+      try {
+        window.localStorage.setItem(COLUMN_PREFS_KEY, JSON.stringify(next))
+      } catch {
+        // ignore storage failures
+      }
+      return next
+    })
+  }
+
+  const fixedLayout = Object.keys(colWidths).length > 0
+  const tableWidth = useMemo(() => {
+    if (!fixedLayout) return undefined
+    return visibleColumns.reduce(
+      (sum, col) => sum + (colWidths[col.id] ?? col.minWidth),
+      0
+    )
+  }, [fixedLayout, visibleColumns, colWidths])
+
+  const startResize = useCallback(
+    (event: React.MouseEvent<HTMLSpanElement>, id: ColumnId) => {
+      event.preventDefault()
+      event.stopPropagation()
+      const th = event.currentTarget.parentElement
+      const table = tableWrapRef.current?.querySelector('table') ?? null
+      if (!th || !table) return
+      const ths = Array.from(table.querySelectorAll('thead th'))
+      const widths: Record<string, number> = {}
+      visibleColumns.forEach((col, index) => {
+        const el = ths[index] as HTMLElement | undefined
+        if (el) widths[col.id] = Math.round(el.getBoundingClientRect().width)
+      })
+      const startWidth =
+        widths[id] || visibleColumns.find((c) => c.id === id)?.minWidth || 80
+      resizeStateRef.current = {
+        id,
+        startX: event.clientX,
+        startWidth,
+        widths,
+      }
+      setColWidths(widths)
+      const onMove = (moveEvent: MouseEvent) => {
+        const state = resizeStateRef.current
+        if (!state) return
+        const nextWidth = Math.max(
+          60,
+          state.startWidth + (moveEvent.clientX - state.startX)
+        )
+        const next = { ...state.widths, [state.id]: Math.round(nextWidth) }
+        state.widths = next
+        setColWidths(next)
+      }
+      const onUp = () => {
+        resizeStateRef.current = null
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+      }
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+    },
+    [visibleColumns]
+  )
+
+  const resetColumnWidths = () => {
+    setColWidths({})
+  }
+
+  const allSelected =
+    users.length > 0 && users.every((u) => selectedIds.has(u.id))
+  const toggleSelectAll = () => {
+    setSelectedIds((prev) => {
+      if (allSelected) return new Set()
+      const next = new Set(prev)
+      users.forEach((u) => next.add(u.id))
+      return next
+    })
+  }
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
 
   const openCreate = () => setEditing({ ...EMPTY_FORM })
   const openEdit = (u: AdminUser) =>
@@ -147,7 +418,8 @@ export function UsersPage() {
   }
 
   const remove = async (u: AdminUser) => {
-    if (!window.confirm(`确认删除用户 ${u.username}？其名下密钥也会一并删除。`)) return
+    if (!window.confirm(`确认删除用户 ${u.username}？其名下密钥也会一并删除。`))
+      return
     try {
       await deleteAdminUser(u.id)
       toast.success('已删除')
@@ -169,13 +441,107 @@ export function UsersPage() {
 
   const toggleLogin = async (u: AdminUser) => {
     const allow = u.login_disabled === true
-    if (!allow && !window.confirm(`确认禁止 ${u.username} 登录平台？其密钥仍可继续调用模型。`)) return
+    if (
+      !allow &&
+      !window.confirm(
+        `确认禁止 ${u.username} 登录平台？其密钥仍可继续调用模型。`
+      )
+    )
+      return
     try {
       await setAdminUserLoginAccess(u.id, allow)
       toast.success(allow ? '已允许登录' : '已禁止登录')
       await refresh()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const copyCurl = async (u: AdminUser) => {
+    if (curlBusyId !== null) return
+    setCurlBusyId(u.id)
+    try {
+      const res = await fetchAdminUserTokens(u.id)
+      const token = res.items.find((t) => t.id === u.key_id) ?? res.items[0]
+      if (!token) {
+        toast.error('该用户还没有密钥')
+        return
+      }
+      const models = await resolveApiKeyModels({
+        group: token.group,
+        auto_groups: token.auto_groups,
+      })
+      setCurlDialog({ key: `sk-${token.key}`, models })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setCurlBusyId(null)
+    }
+  }
+
+  const runBulkGroups = async () => {
+    setBulkBusy(true)
+    try {
+      const res = await bulkSetAdminUserGroups([...selectedIds], bulkGroups)
+      toast.success(`已为 ${res.updated} 位用户分配分组`)
+      setBulkGroupOpen(false)
+      await refresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const runBulkPlan = async () => {
+    const targets = users.filter((u) => selectedIds.has(u.id) && u.key_id > 0)
+    if (bulkPlanId <= 0) {
+      toast.error('请选择套餐')
+      return
+    }
+    if (targets.length === 0) {
+      toast.error('所选用户没有可用密钥')
+      return
+    }
+    setBulkBusy(true)
+    try {
+      await assignAdminPlan({
+        tokenIds: targets.map((u) => u.key_id),
+        planId: bulkPlanId,
+        days: Math.max(0, Number(bulkPlanDays) || 0),
+        note: bulkPlanNote.trim(),
+      })
+      toast.success(`已为 ${targets.length} 位用户分配套餐`)
+      setBulkPlanOpen(false)
+      await refresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const runBulkLogin = async (allow: boolean) => {
+    if (
+      !allow &&
+      !window.confirm(
+        `确认禁止所选 ${selectedIds.size} 位用户登录平台？其密钥仍可调用模型。`
+      )
+    )
+      return
+    setBulkBusy(true)
+    try {
+      const res = await bulkSetAdminUserLoginAccess([...selectedIds], allow)
+      toast.success(
+        `已${allow ? '允许' : '禁止'} ${res.updated} 人登录${
+          res.skipped ? `（跳过 ${res.skipped} 人）` : ''
+        }`
+      )
+      await refresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBulkBusy(false)
     }
   }
 
@@ -198,13 +564,148 @@ export function UsersPage() {
     }
   }
 
-  const groups = editing?.auto_groups ?? []
+  const renderCell = (id: ColumnId, u: AdminUser): ReactNode => {
+    switch (id) {
+      case 'username':
+        return (
+          <span className='inline-flex items-center gap-1.5 font-medium'>
+            <span className='truncate'>{u.username}</span>
+            {u.login_disabled && (
+              <Badge variant='outline' className='text-destructive shrink-0'>
+                禁止登录
+              </Badge>
+            )}
+          </span>
+        )
+      case 'display_name':
+        return u.display_name || '-'
+      case 'email':
+        return u.email || '-'
+      case 'phone':
+        return u.phone || '-'
+      case 'department':
+        return u.department || '-'
+      case 'groups':
+        return (
+          <span className='flex flex-wrap gap-1'>
+            {(u.auto_groups ?? []).length > 0 ? (
+              u.auto_groups.map((g) => (
+                <Badge key={g} variant='outline'>
+                  {g}
+                </Badge>
+              ))
+            ) : (
+              <span className='text-muted-foreground text-xs'>default</span>
+            )}
+          </span>
+        )
+      case 'status':
+        return (
+          <Badge variant={u.status === 1 ? 'secondary' : 'outline'}>
+            {u.status === 1 ? '启用' : '禁用'}
+          </Badge>
+        )
+      case 'role':
+        return (
+          <Badge variant={u.role >= 10 ? 'secondary' : 'outline'}>
+            {u.role >= 100 ? '超级管理员' : u.role >= 10 ? '管理员' : '普通用户'}
+          </Badge>
+        )
+      case 'key':
+        return (
+          <span className='flex items-center gap-1.5'>
+            <span
+              className='min-w-0 truncate font-mono text-xs'
+              title={u.key_masked || '-'}
+            >
+              {u.key_masked || '-'}
+            </span>
+            <Button
+              size='icon'
+              variant='ghost'
+              className='size-7 shrink-0'
+              title='复制 curl（可选协议 / 模型 ID）'
+              disabled={curlBusyId !== null}
+              onClick={() => void copyCurl(u)}
+            >
+              {curlBusyId === u.id ? (
+                <Loader2 className='size-4 animate-spin' />
+              ) : (
+                <Copy className='size-4' />
+              )}
+            </Button>
+          </span>
+        )
+      case 'plan':
+        return (
+          <span className='truncate' title={u.plan_title || '-'}>
+            {u.plan_title || '-'}
+          </span>
+        )
+      case 'plan_expires_at':
+        return (
+          <span className='truncate'>
+            {fmtPlanExpiry(u.plan_expires_at, u.plan_title)}
+          </span>
+        )
+      case 'today_tokens':
+        return (u.today_tokens ?? 0).toLocaleString()
+      case 'created_at':
+        return fmtTime(u.created_at)
+      case 'actions':
+        return (
+          <div className='flex justify-end gap-1'>
+            <Button
+              size='icon'
+              variant='ghost'
+              title='编辑'
+              onClick={() => openEdit(u)}
+            >
+              <Pencil className='size-4' />
+            </Button>
+            <Button
+              size='icon'
+              variant='ghost'
+              title={u.login_disabled ? '允许登录' : '禁止登录'}
+              onClick={() => void toggleLogin(u)}
+            >
+              {u.login_disabled ? (
+                <LockOpen className='size-4' />
+              ) : (
+                <Lock className='size-4' />
+              )}
+            </Button>
+            <Button
+              size='icon'
+              variant='ghost'
+              title='重置密码'
+              onClick={() => void resetPassword(u)}
+            >
+              <RefreshCw className='size-4' />
+            </Button>
+            <Button
+              size='icon'
+              variant='ghost'
+              title='删除'
+              className='text-destructive'
+              onClick={() => void remove(u)}
+            >
+              <Trash2 className='size-4' />
+            </Button>
+          </div>
+        )
+    }
+  }
 
+  const colCount = visibleColumns.length + 1
   let tableBody: ReactNode
   if (isLoading) {
     tableBody = (
       <TableRow>
-        <TableCell colSpan={11} className='text-muted-foreground py-6 text-center text-sm'>
+        <TableCell
+          colSpan={colCount}
+          className='text-muted-foreground py-6 text-center text-sm'
+        >
           加载中…
         </TableCell>
       </TableRow>
@@ -212,109 +713,55 @@ export function UsersPage() {
   } else if (users.length === 0) {
     tableBody = (
       <TableRow>
-        <TableCell colSpan={11} className='text-muted-foreground py-6 text-center text-sm'>
+        <TableCell
+          colSpan={colCount}
+          className='text-muted-foreground py-6 text-center text-sm'
+        >
           暂无用户
         </TableCell>
       </TableRow>
     )
   } else {
     tableBody = users.map((u) => (
-                    <TableRow key={u.id}>
-                      <TableCell className='font-medium'>
-                        <span className='inline-flex items-center gap-1.5'>
-                          {u.username}
-                          {u.login_disabled && (
-                            <Badge variant='outline' className='text-destructive'>
-                              禁止登录
-                            </Badge>
-                          )}
-                        </span>
-                      </TableCell>
-                      <TableCell>{u.display_name || '-'}</TableCell>
-                      <TableCell>{u.email || '-'}</TableCell>
-                      <TableCell>{u.phone || '-'}</TableCell>
-                      <TableCell>{u.department || '-'}</TableCell>
-                      <TableCell>
-                        <div className='flex flex-wrap gap-1'>
-                          {(u.auto_groups ?? []).length > 0 ? (
-                            u.auto_groups.map((g) => (
-                              <Badge key={g} variant='outline'>
-                                {g}
-                              </Badge>
-                            ))
-                          ) : (
-                            <span className='text-muted-foreground text-xs'>default</span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={u.status === 1 ? 'secondary' : 'outline'}>
-                          {u.status === 1 ? '启用' : '禁用'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={u.role >= 10 ? 'secondary' : 'outline'}>
-                          {u.role >= 100 ? '超级管理员' : u.role >= 10 ? '管理员' : '普通用户'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className='text-right tabular-nums'>{u.token_count}</TableCell>
-                      <TableCell className='text-right tabular-nums'>
-                        {(u.today_tokens ?? 0).toLocaleString()}
-                      </TableCell>
-                      <TableCell className='text-right'>
-                        <div className='flex justify-end gap-1'>
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            title='管理密钥'
-                            onClick={() => setKeysUser(u)}
-                          >
-                            <KeyRound className='size-4' />
-                          </Button>
-                          <Button size='icon' variant='ghost' title='编辑' onClick={() => openEdit(u)}>
-                            <Pencil className='size-4' />
-                          </Button>
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            title={u.login_disabled ? '允许登录' : '禁止登录'}
-                            onClick={() => void toggleLogin(u)}
-                          >
-                            {u.login_disabled ? (
-                              <LockOpen className='size-4' />
-                            ) : (
-                              <Lock className='size-4' />
-                            )}
-                          </Button>
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            title='重置密码'
-                            onClick={() => void resetPassword(u)}
-                          >
-                            <RefreshCw className='size-4' />
-                          </Button>
-                          <Button
-                            size='icon'
-                            variant='ghost'
-                            title='删除'
-                            className='text-destructive'
-                            onClick={() => void remove(u)}
-                          >
-                            <Trash2 className='size-4' />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  
+      <TableRow key={u.id}>
+        <TableCell className='w-8 pr-0'>
+          <input
+            type='checkbox'
+            aria-label={`选择 ${u.username}`}
+            checked={selectedIds.has(u.id)}
+            onChange={() => toggleSelect(u.id)}
+          />
+        </TableCell>
+        {visibleColumns.map((col) => (
+          <TableCell
+            key={col.id}
+            className={
+              (col.align === 'right' ? 'text-right tabular-nums ' : '') +
+              (col.id === 'groups' ? '' : 'overflow-hidden')
+            }
+          >
+            {renderCell(col.id, u)}
+          </TableCell>
+        ))}
+      </TableRow>
     ))
   }
+
+  const groups = editing?.auto_groups ?? []
 
   return (
     <>
       <SectionPageLayout>
         <SectionPageLayout.Title>用户管理</SectionPageLayout.Title>
         <SectionPageLayout.Actions>
+          <Button
+            size='sm'
+            variant='outline'
+            onClick={() => setShowColumnMenu((v) => !v)}
+          >
+            <Columns3 className='mr-1 size-4' />
+            列设置
+          </Button>
           <Button size='sm' variant='outline' onClick={() => setImportOpen(true)}>
             <Upload className='mr-1 size-4' />
             Excel 导入
@@ -348,23 +795,134 @@ export function UsersPage() {
               <option value='2'>禁用</option>
             </select>
             <span className='text-muted-foreground text-xs'>共 {total} 人</span>
+            {fixedLayout && (
+              <Button
+                size='sm'
+                variant='ghost'
+                onClick={resetColumnWidths}
+                title='恢复自适应列宽'
+              >
+                重置列宽
+              </Button>
+            )}
           </div>
 
-          <div className='overflow-x-auto rounded-lg border'>
-            <Table>
+          {showColumnMenu && (
+            <div className='mb-3 flex flex-wrap gap-2 rounded-lg border p-2'>
+              {COLUMN_DEFS.filter((c) => c.hideable !== false).map((col) => (
+                <label key={col.id} className='flex items-center gap-1 text-xs'>
+                  <input
+                    type='checkbox'
+                    checked={hiddenColumns[col.id] !== true}
+                    onChange={() => toggleColumn(col.id)}
+                  />
+                  {col.label}
+                </label>
+              ))}
+            </div>
+          )}
+
+          {selectedIds.size > 0 && (
+            <div className='bg-muted/30 mb-3 flex flex-wrap items-center gap-2 rounded-lg border p-2 text-xs'>
+              <span className='font-medium'>已选 {selectedIds.size} 人</span>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={bulkBusy}
+                onClick={() => {
+                  setBulkGroups([])
+                  setBulkGroupOpen(true)
+                }}
+              >
+                批量分配分组
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={bulkBusy}
+                onClick={() => {
+                  setBulkPlanId(0)
+                  setBulkPlanDays('30')
+                  setBulkPlanNote('')
+                  setBulkPlanOpen(true)
+                }}
+              >
+                批量分配套餐
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={bulkBusy}
+                onClick={() => void runBulkLogin(true)}
+              >
+                允许登录
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={bulkBusy}
+                onClick={() => void runBulkLogin(false)}
+              >
+                禁止登录
+              </Button>
+              <Button
+                size='sm'
+                variant='ghost'
+                disabled={bulkBusy}
+                onClick={() => setSelectedIds(new Set())}
+              >
+                取消选择
+              </Button>
+            </div>
+          )}
+
+          <div ref={tableWrapRef} className='overflow-x-auto rounded-lg border'>
+            <Table
+              className={fixedLayout ? 'table-fixed' : 'table-auto'}
+              style={tableWidth ? { width: tableWidth } : undefined}
+            >
+              {fixedLayout && (
+                <colgroup>
+                  <col style={{ width: 36 }} />
+                  {visibleColumns.map((col) => (
+                    <col
+                      key={col.id}
+                      style={{ width: colWidths[col.id] ?? col.minWidth }}
+                    />
+                  ))}
+                </colgroup>
+              )}
               <TableHeader>
                 <TableRow>
-                  <TableHead>用户名</TableHead>
-                  <TableHead>姓名</TableHead>
-                  <TableHead>邮箱</TableHead>
-                  <TableHead>手机</TableHead>
-                  <TableHead>部门</TableHead>
-                  <TableHead>分组</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead>角色</TableHead>
-                  <TableHead className='text-right'>密钥</TableHead>
-                  <TableHead className='text-right'>今日 tokens</TableHead>
-                  <TableHead className='text-right'>操作</TableHead>
+                  <TableHead className='w-8 pr-0'>
+                    <input
+                      type='checkbox'
+                      aria-label='全选'
+                      checked={allSelected}
+                      onChange={toggleSelectAll}
+                    />
+                  </TableHead>
+                  {visibleColumns.map((col) => (
+                    <TableHead
+                      key={col.id}
+                      className={
+                        (col.align === 'right' ? 'text-right ' : '') +
+                        'relative select-none whitespace-nowrap'
+                      }
+                    >
+                      <span>{col.label}</span>
+                      {col.id !== 'actions' && (
+                        <span
+                          role='separator'
+                          aria-orientation='vertical'
+                          title='拖动调整列宽，双击恢复自适应'
+                          onMouseDown={(event) => startResize(event, col.id)}
+                          onDoubleClick={resetColumnWidths}
+                          className='hover:bg-primary/60 absolute top-0 right-0 h-full w-1.5 cursor-col-resize select-none'
+                        />
+                      )}
+                    </TableHead>
+                  ))}
                 </TableRow>
               </TableHeader>
               <TableBody>{tableBody}</TableBody>
@@ -395,12 +953,104 @@ export function UsersPage() {
         </SectionPageLayout.Content>
       </SectionPageLayout>
 
+      {/* 批量分配分组 */}
+      <Dialog
+        open={bulkGroupOpen}
+        onOpenChange={setBulkGroupOpen}
+        title='批量分配分组'
+        description={`为所选 ${selectedIds.size} 位用户设置可用分组（会同步其密钥分组）；用户可用模型 = 所绑定分组在「分组管理」中的模型并集`}
+        footer={
+          <Button onClick={() => void runBulkGroups()} disabled={bulkBusy}>
+            {bulkBusy ? '保存中…' : '确认分配'}
+          </Button>
+        }
+      >
+        <div className='flex flex-wrap gap-2'>
+          {(groupList.length > 0 ? groupList : ['default', 'vip']).map((g) => {
+            const active = bulkGroups.includes(g)
+            return (
+              <button
+                key={g}
+                type='button'
+                onClick={() =>
+                  setBulkGroups((prev) =>
+                    prev.includes(g)
+                      ? prev.filter((x) => x !== g)
+                      : [...prev, g]
+                  )
+                }
+                className={`rounded-md border px-2.5 py-1 text-xs ${
+                  active
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border text-muted-foreground'
+                }`}
+              >
+                {g}
+              </button>
+            )
+          })}
+        </div>
+      </Dialog>
+
+      {/* 批量分配套餐 */}
+      <Dialog
+        open={bulkPlanOpen}
+        onOpenChange={setBulkPlanOpen}
+        title='批量分配套餐'
+        description={`为所选 ${selectedIds.size} 位用户的密钥分配套餐（同一密钥只保留最新生效套餐）`}
+        footer={
+          <Button onClick={() => void runBulkPlan()} disabled={bulkBusy}>
+            {bulkBusy ? '分配中…' : '确认分配'}
+          </Button>
+        }
+      >
+        <div className='grid gap-3'>
+          <label className='grid gap-1.5'>
+            <span className='text-sm font-medium'>套餐</span>
+            <select
+              value={bulkPlanId}
+              onChange={(e) => setBulkPlanId(Number(e.target.value))}
+              className={fieldClass()}
+            >
+              <option value={0}>请选择套餐</option>
+              {planList.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title || `套餐 #${p.id}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className='grid gap-1.5'>
+            <span className='text-sm font-medium'>有效天数（0 = 永不过期）</span>
+            <input
+              type='number'
+              min={0}
+              value={bulkPlanDays}
+              onChange={(e) => setBulkPlanDays(e.target.value)}
+              className={fieldClass()}
+            />
+          </label>
+          <label className='grid gap-1.5'>
+            <span className='text-sm font-medium'>备注（可选）</span>
+            <input
+              value={bulkPlanNote}
+              onChange={(e) => setBulkPlanNote(e.target.value)}
+              className={fieldClass()}
+            />
+          </label>
+        </div>
+      </Dialog>
+
       {/* 新建 / 编辑 */}
       <Dialog
         open={editing !== null}
         onOpenChange={(open) => !open && setEditing(null)}
         title={editing?.id ? '编辑用户' : '新建用户'}
-        description={editing?.id ? '修改用户信息与分组绑定' : '创建用户后会自动为其生成一个默认密钥'}
+        description={
+          editing?.id
+            ? '修改用户信息与分组绑定'
+            : '创建用户后会自动为其生成一个默认密钥'
+        }
         footer={
           <Button onClick={() => void submit()} disabled={saving}>
             {saving ? '保存中…' : '保存'}
@@ -414,7 +1064,9 @@ export function UsersPage() {
               <input
                 value={editing.username ?? ''}
                 disabled={Boolean(editing.id)}
-                onChange={(e) => setEditing({ ...editing, username: e.target.value })}
+                onChange={(e) =>
+                  setEditing({ ...editing, username: e.target.value })
+                }
                 className={fieldClass()}
               />
             </label>
@@ -423,7 +1075,9 @@ export function UsersPage() {
                 <span className='text-sm font-medium'>姓名</span>
                 <input
                   value={editing.display_name ?? ''}
-                  onChange={(e) => setEditing({ ...editing, display_name: e.target.value })}
+                  onChange={(e) =>
+                    setEditing({ ...editing, display_name: e.target.value })
+                  }
                   className={fieldClass()}
                 />
               </label>
@@ -431,7 +1085,9 @@ export function UsersPage() {
                 <span className='text-sm font-medium'>部门</span>
                 <input
                   value={editing.department ?? ''}
-                  onChange={(e) => setEditing({ ...editing, department: e.target.value })}
+                  onChange={(e) =>
+                    setEditing({ ...editing, department: e.target.value })
+                  }
                   className={fieldClass()}
                 />
               </label>
@@ -441,7 +1097,9 @@ export function UsersPage() {
                 <span className='text-sm font-medium'>邮箱</span>
                 <input
                   value={editing.email ?? ''}
-                  onChange={(e) => setEditing({ ...editing, email: e.target.value })}
+                  onChange={(e) =>
+                    setEditing({ ...editing, email: e.target.value })
+                  }
                   className={fieldClass()}
                 />
               </label>
@@ -449,7 +1107,9 @@ export function UsersPage() {
                 <span className='text-sm font-medium'>手机</span>
                 <input
                   value={editing.phone ?? ''}
-                  onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
+                  onChange={(e) =>
+                    setEditing({ ...editing, phone: e.target.value })
+                  }
                   className={fieldClass()}
                 />
               </label>
@@ -459,38 +1119,48 @@ export function UsersPage() {
               <input
                 type='text'
                 value={editing.password ?? ''}
-                onChange={(e) => setEditing({ ...editing, password: e.target.value })}
-                placeholder={editing.id ? '留空表示不修改密码' : '留空自动生成随机密码'}
+                onChange={(e) =>
+                  setEditing({ ...editing, password: e.target.value })
+                }
+                placeholder={
+                  editing.id ? '留空表示不修改密码' : '留空自动生成随机密码'
+                }
                 className={fieldClass()}
               />
             </label>
             <div className='grid gap-1.5'>
-              <span className='text-sm font-medium'>绑定分组（可多选，密钥将按这些分组自动选组）</span>
+              <span className='text-sm font-medium'>
+                绑定分组（可多选，用户可用模型 = 这些分组在「分组管理」里的模型并集）
+              </span>
               <div className='flex flex-wrap gap-2'>
-                {(groupList.length > 0 ? groupList : ['default', 'vip']).map((g) => {
-                  const active = groups.includes(g)
-                  return (
-                    <button
-                      key={g}
-                      type='button'
-                      onClick={() => toggleGroup(g)}
-                      className={`rounded-md border px-2.5 py-1 text-xs ${
-                        active
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border text-muted-foreground'
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  )
-                })}
+                {(groupList.length > 0 ? groupList : ['default', 'vip']).map(
+                  (g) => {
+                    const active = groups.includes(g)
+                    return (
+                      <button
+                        key={g}
+                        type='button'
+                        onClick={() => toggleGroup(g)}
+                        className={`rounded-md border px-2.5 py-1 text-xs ${
+                          active
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-border text-muted-foreground'
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    )
+                  }
+                )}
               </div>
             </div>
             <label className='grid gap-1.5'>
               <span className='text-sm font-medium'>角色（是否管理员）</span>
               <select
                 value={editing.role ?? 1}
-                onChange={(e) => setEditing({ ...editing, role: Number(e.target.value) })}
+                onChange={(e) =>
+                  setEditing({ ...editing, role: Number(e.target.value) })
+                }
                 className={fieldClass()}
               >
                 <option value={1}>普通用户（仅前台账单与用量）</option>
@@ -501,7 +1171,9 @@ export function UsersPage() {
               <span className='text-sm font-medium'>状态</span>
               <select
                 value={editing.status ?? 1}
-                onChange={(e) => setEditing({ ...editing, status: Number(e.target.value) })}
+                onChange={(e) =>
+                  setEditing({ ...editing, status: Number(e.target.value) })
+                }
                 className={fieldClass()}
               >
                 <option value={1}>启用</option>
@@ -575,13 +1247,17 @@ export function UsersPage() {
                   {importRows.map((row) => (
                     <TableRow key={row.username + (row.error ?? '')}>
                       <TableCell>{row.username}</TableCell>
-                      <TableCell className='font-mono text-xs'>{row.password ?? '-'}</TableCell>
-                      <TableCell className='font-mono text-xs break-all'>
+                      <TableCell className='font-mono text-xs'>
+                        {row.password ?? '-'}
+                      </TableCell>
+                      <TableCell className='font-mono truncate text-xs'>
                         {row.token_key ?? '-'}
                       </TableCell>
                       <TableCell>
                         {row.error ? (
-                          <span className='text-destructive text-xs'>{row.error}</span>
+                          <span className='text-destructive text-xs'>
+                            {row.error}
+                          </span>
                         ) : (
                           <span className='text-xs'>成功</span>
                         )}
@@ -595,8 +1271,14 @@ export function UsersPage() {
         </div>
       </Dialog>
 
-      {/* 按用户维度管理密钥 */}
-      <UserKeysDialog user={keysUser} onClose={() => setKeysUser(null)} />
+      {/* 复制 curl（支持选协议与模型 ID） */}
+      <CopyConnectionDialog
+        open={curlDialog !== null}
+        onOpenChange={(open) => !open && setCurlDialog(null)}
+        tokenKey={curlDialog?.key ?? ''}
+        models={curlDialog?.models ?? []}
+        serverAddress={getServerAddress()}
+      />
     </>
   )
 }

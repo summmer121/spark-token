@@ -16,8 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
 import type { Table } from '@tanstack/react-table'
-import { Trash2, Copy, Building2, Unlink } from 'lucide-react'
+import { Trash2, Copy, Building2, Unlink, BadgeDollarSign } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -33,6 +34,8 @@ import { copyToClipboard } from '@/lib/copy-to-clipboard'
 
 import type { Model } from '../types'
 import type { VendorOperation } from '../vendor-api'
+import { PricingPresetsDialog } from '@/features/model-pricing/presets-dialog'
+
 import { ModelDeleteDialog } from './dialogs/model-delete-dialog'
 import { VendorOperationDialog } from './dialogs/vendor-operation-dialog'
 
@@ -46,7 +49,9 @@ export function DataTableBulkActions<TData>({
   const { t } = useTranslation()
   const [vendorOperation, setVendorOperation] =
     useState<VendorOperation | null>(null)
+  const queryClient = useQueryClient()
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [presetOpen, setPresetOpen] = useState(false)
 
   const selectedRows = table.getFilteredSelectedRowModel().rows
   const selectedIds = selectedRows.reduce<number[]>((ids, row) => {
@@ -170,6 +175,17 @@ export function DataTableBulkActions<TData>({
           </TooltipContent>
         </Tooltip>
 
+        <Button
+          variant='outline'
+          size='sm'
+          disabled={hasMissingMetadata || selectedModels.length === 0}
+          onClick={() => setPresetOpen(true)}
+          title='把一套价格模式批量分配给所选模型'
+        >
+          <BadgeDollarSign className='size-4' />
+          应用价格模式
+        </Button>
+
         <Tooltip>
           <TooltipTrigger
             render={
@@ -198,6 +214,20 @@ export function DataTableBulkActions<TData>({
           </TooltipContent>
         </Tooltip>
       </BulkActionsToolbar>
+
+      {presetOpen && (
+        <PricingPresetsDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setPresetOpen(false)
+          }}
+          assignModels={selectedModels.map((m) => m.model_name)}
+          onAssigned={() => {
+            table.resetRowSelection()
+            void queryClient.invalidateQueries()
+          }}
+        />
+      )}
 
       {showDeleteConfirm && (
         <ModelDeleteDialog

@@ -29,8 +29,12 @@ type adminUserDTO struct {
 	PackUsed     int64    `json:"pack_used"`
 	TodayTokens  int64    `json:"today_tokens"`
 	CreatedAt    int64    `json:"created_at"`
-	LastLoginAt  int64    `json:"last_login_at"`
-	TokenCount   int64    `json:"token_count"`
+	LastLoginAt   int64    `json:"last_login_at"`
+	TokenCount    int64    `json:"token_count"`
+	KeyId         int      `json:"key_id"`
+	KeyMasked     string   `json:"key_masked"`
+	PlanTitle     string   `json:"plan_title"`
+	PlanExpiresAt int64    `json:"plan_expires_at"`
 }
 
 func toAdminUserDTO(user *model.User, tokenCount int64) adminUserDTO {
@@ -92,9 +96,19 @@ func AdminListUsers(c *gin.Context) {
 		}
 	}
 	todayUsage := model.GetUsersTodayTokenUsage(ids, common.GetTimestamp())
+	tokenInfo, planInfo := buildUserAdminTokenInfo(ids)
 	items := make([]adminUserDTO, 0, len(users))
 	for _, u := range users {
-		items = append(items, toAdminUserDTOWithUsage(u, counts[u.Id], todayUsage[u.Id]))
+		dto := toAdminUserDTOWithUsage(u, counts[u.Id], todayUsage[u.Id])
+		if tk, ok := tokenInfo[u.Id]; ok {
+			dto.KeyId = tk.id
+			dto.KeyMasked = tk.masked
+		}
+		if pi, ok := planInfo[u.Id]; ok {
+			dto.PlanTitle = pi.title
+			dto.PlanExpiresAt = pi.expiresAt
+		}
+		items = append(items, dto)
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -524,4 +538,150 @@ func AdminMigrateKeys(c *gin.Context) {
 			"admin_token": adminToken,
 		},
 	})
+}
+
+type adminUserTokenBrief struct {
+	id     int
+	masked string
+}
+
+type adminUserPlanBrief struct {
+	title     string
+	expiresAt int64
+}
+
+// buildUserAdminTokenInfo 汇总每个用户在列表里需要的密钥（第一把）与套餐信息：
+// 生效中的套餐取订阅的套餐名与到期时间；没有订阅时按计费模式回退成
+// 「未分配」「Token 包」「钱包余额」，到期时间取密钥自身到期时间。
+func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[int]adminUserPlanBrief) {
+	tokenMap := make(map[int]adminUserTokenBrief, len(userIds))
+	planMap := make(map[int]adminUserPlanBrief, len(userIds))
+	if len(userIds) == 0 {
+		return tokenMap, planMap
+	}
+	var tokens []model.Token
+	if err := model.DB.Where("user_id IN ?", userIds).Order("id asc").Find(&tokens).Error; err != nil {
+		return tokenMap, planMap
+	}
+	firstToken := make(map[int]model.Token, len(userIds))
+	tokenIds := make([]int, 0, len(tokens))
+	for i := range tokens {
+		tk := tokens[i]
+		tokenIds = append(tokenIds, tk.Id)
+		if _, ok := firstToken[tk.UserId]; !ok {
+			firstToken[tk.UserId] = tk
+			tokenMap[tk.UserId] = adminUserTokenBrief{id: tk.Id, masked: tk.GetMaskedKey()}
+		}
+	}
+	now := common.GetTimestamp()
+	subsByToken := make(map[int]model.Subscription, len(tokenIds))
+	if len(tokenIds) > 0 {
+		var subs []model.Subscription
+		if err := model.DB.Where("token_id IN ? AND status = ?", tokenIds, model.SubscriptionActive).Order("id asc").Find(&subs).Error; err == nil {
+			for _, sub := range subs {
+				if sub.EndAt != 0 && sub.EndAt <= now {
+					continue
+				}
+				subsByToken[sub.TokenId] = sub
+			}
+		}
+	}
+	planTitleByID := make(map[int]string)
+	if plans, err := model.GetAllPlans(); err == nil {
+		for _, plan := range plans {
+			if plan.Status == model.PlanStatusEnabled {
+				planTitleByID[plan.Id] = plan.Title
+			}
+		}
+	}
+	for userId, tk := range firstToken {
+		title := ""
+		expiresAt := tk.ExpiredTime
+		if expiresAt == 0 {
+			expiresAt = -1
+		}
+		if sub, ok := subsByToken[tk.Id]; ok {
+			if planTitle, exists := planTitleByID[sub.PlanId]; exists {
+				title = planTitle
+				expiresAt = sub.EndAt
+				if expiresAt == 0 {
+					expiresAt = -1
+				}
+			}
+		}
+		if title == "" {
+			switch model.NormalizeBillingMode(tk.BillingMode) {
+			case model.BillingModeTokenPack:
+				title = "Token 包"
+			case model.BillingModeWallet:
+				title = "钱包余额"
+			default:
+				title = "未分配"
+			}
+		}
+		planMap[userId] = adminUserPlanBrief{title: title, expiresAt: expiresAt}
+	}
+	return tokenMap, planMap
+}
+
+// AdminBulkSetUserGroups 管理端：批量为用户分配分组（同步其密钥分组）。
+func AdminBulkSetUserGroups(c *gin.Context) {
+	var payload struct {
+		Ids        []int    `json:"ids"`
+		AutoGroups []string `json:"auto_groups"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if len(payload.Ids) == 0 {
+		common.ApiErrorT(c, "请选择用户")
+		return
+	}
+	updated, err := model.BulkSetUsersAutoGroups(payload.Ids, payload.AutoGroups)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": gin.H{"updated": updated}})
+}
+
+// AdminBulkSetUserLoginAccess 管理端：批量设置是否允许用户登录（跳过自己与超级管理员）。
+func AdminBulkSetUserLoginAccess(c *gin.Context) {
+	var payload struct {
+		Ids        []int `json:"ids"`
+		AllowLogin *bool `json:"allow_login"`
+	}
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if len(payload.Ids) == 0 || payload.AllowLogin == nil {
+		common.ApiErrorT(c, "缺少参数")
+		return
+	}
+	disabled := !*payload.AllowLogin
+	updated := 0
+	skipped := 0
+	for _, id := range payload.Ids {
+		if id <= 0 || id == c.GetInt("id") {
+			skipped++
+			continue
+		}
+		target, err := model.GetUserForAdmin(id)
+		if err != nil {
+			skipped++
+			continue
+		}
+		if target.Role >= common.RoleRootUser {
+			skipped++
+			continue
+		}
+		if err := model.SetUserLoginDisabled(id, disabled); err != nil {
+			skipped++
+			continue
+		}
+		updated++
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": gin.H{"updated": updated, "skipped": skipped}})
 }

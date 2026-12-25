@@ -724,6 +724,9 @@ func AddChannel(c *gin.Context) {
 		return
 	}
 
+	if strings.TrimSpace(addChannelRequest.Channel.Group) == "" {
+		addChannelRequest.Channel.Group = "default"
+	}
 	addChannelRequest.Channel.CreatedTime = common.GetTimestamp()
 	keys := make([]string, 0)
 	inputIndices := make([]int, 0)

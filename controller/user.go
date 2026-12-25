@@ -352,6 +352,27 @@ func GetUserModels(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	// 分组管理生效后：非管理员用户可见模型 = 其绑定分组在「分组管理」中的模型并集
+	if c.GetInt("role") < common.RoleAdminUser {
+		if allowed, defined := model.GetModelsByGroupNames(boundGroupsForRequest(c)); defined {
+			enabled := make(map[string]struct{})
+			for _, name := range model.GetEnabledModels() {
+				enabled[name] = struct{}{}
+			}
+			out := make([]string, 0, len(allowed))
+			for _, name := range allowed {
+				if _, ok := enabled[name]; ok {
+					out = append(out, name)
+				}
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"success": true,
+				"message": "",
+				"data":    out,
+			})
+			return
+		}
+	}
 	usableGroups := service.GetUserUsableGroups(user.Group)
 	boundGroups := boundGroupsForRequest(c)
 	group := strings.TrimSpace(c.Query("group"))

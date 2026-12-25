@@ -65,3 +65,13 @@ func DeleteModelGroup(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
+
+// SyncModelGroupsFromChannels 管理端：按当前渠道归属补齐缺失的分组（不覆盖已有分组的模型清单）。
+func SyncModelGroupsFromChannels(c *gin.Context) {
+	created, err := model.SeedModelGroupsFromChannels()
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"created": created}})
+}

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+
 	"gorm.io/gorm"
 )
 
@@ -162,4 +164,109 @@ func GetChannelModelInfos() ([]ChannelModelInfo, error) {
 		})
 	}
 	return out, nil
+}
+
+// GetModelsByGroupNames 返回这些分组在「分组管理」中定义的模型并集。
+// defined=false 表示这些分组在分组管理里没有任何记录，调用方应回退旧分组逻辑。
+func GetModelsByGroupNames(names []string) ([]string, bool) {
+	clean := make([]string, 0, len(names))
+	seenName := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" || name == "auto" {
+			continue
+		}
+		if _, ok := seenName[name]; ok {
+			continue
+		}
+		seenName[name] = struct{}{}
+		clean = append(clean, name)
+	}
+	if len(clean) == 0 {
+		return nil, false
+	}
+	var groups []ModelGroup
+	if err := DB.Where("name IN ?", clean).Find(&groups).Error; err != nil || len(groups) == 0 {
+		return nil, false
+	}
+	seen := make(map[string]struct{})
+	out := make([]string, 0)
+	for i := range groups {
+		for _, name := range parseModelGroupList(groups[i].Models) {
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			out = append(out, name)
+		}
+	}
+	return out, true
+}
+
+// SeedModelGroupsFromChannels 按当前渠道归属补齐缺失的分组记录：
+// 渠道 group 字段里的每个分组 × 该渠道的模型 → 该分组管理的模型清单；
+// 同时补上 GroupRatio 里已登记的分组（空清单）。已存在的分组不覆盖。
+func SeedModelGroupsFromChannels() (int, error) {
+	var channels []Channel
+	if err := DB.Select("id", "models", commonGroupCol).Find(&channels).Error; err != nil {
+		return 0, err
+	}
+	groupModels := make(map[string]map[string]struct{})
+	ensureGroup := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" || name == "auto" {
+			return
+		}
+		if _, ok := groupModels[name]; !ok {
+			groupModels[name] = make(map[string]struct{})
+		}
+	}
+	if ratio := ratio_setting.GetGroupRatioCopy(); ratio != nil {
+		for name := range ratio {
+			ensureGroup(name)
+		}
+	}
+	ensureGroup("default")
+	for i := range channels {
+		channelGroupNames := channels[i].GetGroups()
+		channelModels := channels[i].GetModels()
+		for _, group := range channelGroupNames {
+			ensureGroup(group)
+			for _, modelName := range channelModels {
+				modelName = strings.TrimSpace(modelName)
+				if modelName == "" {
+					continue
+				}
+				groupModels[strings.TrimSpace(group)][modelName] = struct{}{}
+			}
+		}
+	}
+	now := time.Now().Unix()
+	created := 0
+	for name, modelSet := range groupModels {
+		var count int64
+		if err := DB.Model(&ModelGroup{}).Where("name = ?", name).Count(&count).Error; err != nil {
+			return created, err
+		}
+		if count > 0 {
+			continue
+		}
+		list := make([]string, 0, len(modelSet))
+		for modelName := range modelSet {
+			list = append(list, modelName)
+		}
+		sort.Strings(list)
+		group := &ModelGroup{
+			Name:        name,
+			Models:      strings.Join(list, ","),
+			ModelList:   list,
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		if err := DB.Create(group).Error; err != nil {
+			return created, err
+		}
+		created++
+	}
+	return created, nil
 }

@@ -140,6 +140,18 @@ func GetChannel(
 		}
 		abilities = filterAbilitiesByConstraints(abilities, model, filters)
 	}
+	// 当前分组没有该模型的渠道时跨分组兜底（渠道默认在 default 组，分组由分组管理定义模型归属）
+	if len(abilities) == 0 {
+		names := []string{model}
+		if normalized := ratio_setting.RoutingMatchModelName(model); normalized != "" && normalized != model {
+			names = append(names, normalized)
+		}
+		err = DB.Where("model IN ? and enabled = ?", names, true).Order("priority DESC, weight DESC").Find(&abilities).Error
+		if err != nil {
+			return nil, err
+		}
+		abilities = filterAbilitiesByConstraints(abilities, model, filters)
+	}
 	if len(abilities) > 0 {
 		priorities := make([]int64, 0)
 		seen := make(map[int64]bool)

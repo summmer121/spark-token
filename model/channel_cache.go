@@ -141,6 +141,34 @@ func GetRandomSatisfiedChannel(
 		channels, _ = filterCandidateIDs(group2model2channels[group][normalizedModel], model, filters)
 	}
 
+	// 分组管理生效后渠道默认只在 default 组，但模型可能被其他分组使用：
+	// 当前分组没有候选渠道时，跨分组兜底查找提供该模型的渠道。
+	if len(channels) == 0 {
+		collectAcrossGroups := func(modelName string) []int {
+			if modelName == "" {
+				return nil
+			}
+			ids := make([]int, 0)
+			seen := make(map[int]struct{})
+			for _, modelMap := range group2model2channels {
+				for _, channelId := range modelMap[modelName] {
+					if _, ok := seen[channelId]; ok {
+						continue
+					}
+					seen[channelId] = struct{}{}
+					ids = append(ids, channelId)
+				}
+			}
+			filtered, _ := filterCandidateIDs(ids, model, filters)
+			return filtered
+		}
+		channels = collectAcrossGroups(model)
+		if len(channels) == 0 {
+			normalizedModel := ratio_setting.RoutingMatchModelName(model)
+			channels = collectAcrossGroups(normalizedModel)
+		}
+	}
+
 	if len(channels) == 0 {
 		return nil, nil
 	}

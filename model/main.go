@@ -381,6 +381,7 @@ func migrateDB() error {
 		&ModelAlias{},
 		&ModelRouteLog{},
 		&ModelGroup{},
+		&ModelPricingPreset{},
 		&UserPackRequest{},
 	)
 	if err != nil {
@@ -394,6 +395,9 @@ func migrateDB() error {
 	}
 	if err := EnsureLegacyAccessTokenRetireAt(common.GetTimestamp()); err != nil {
 		return fmt.Errorf("initialize legacy access token deadline: %w", err)
+	}
+	if _, err := SeedModelGroupsFromChannels(); err != nil {
+		common.SysLog(common.LogText("seed model groups failed: %s", err.Error()))
 	}
 	return nil
 }

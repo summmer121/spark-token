@@ -146,6 +146,8 @@ func SetApiRouter(router *gin.Engine) {
 			adminUserRoute.PUT("/token", controller.AdminUpdateUserToken)
 			adminUserRoute.DELETE("/token/:id", controller.AdminDeleteUserToken)
 			adminUserRoute.PUT("/login-access", controller.AdminSetUserLoginAccess)
+			adminUserRoute.POST("/bulk-groups", controller.AdminBulkSetUserGroups)
+			adminUserRoute.POST("/bulk-login-access", controller.AdminBulkSetUserLoginAccess)
 			adminUserRoute.POST("/migrate-keys", controller.AdminMigrateKeys)
 		}
 
@@ -229,6 +231,15 @@ func SetApiRouter(router *gin.Engine) {
 		dataRoute.GET("/flow/self", middleware.UserAuth(), controller.GetUserFlowQuotaDates)
 
 		// 套餐（订阅额度）：绑定在密钥上，密钥即用户
+		// 价格模式：可复用的一组模型计价配置，可批量分配给模型
+		pricingPresetRoute := apiRouter.Group("/model_pricing_preset", middleware.AdminAuth())
+		{
+			pricingPresetRoute.GET("/list", controller.ListModelPricingPresets)
+			pricingPresetRoute.POST("/save", controller.SaveModelPricingPreset)
+			pricingPresetRoute.DELETE("/:id", controller.DeleteModelPricingPreset)
+			pricingPresetRoute.POST("/assign", controller.AssignModelPricingPreset)
+		}
+
 		planRoute := apiRouter.Group("/plan", middleware.UserAuth())
 		planRoute.GET("/token-status", controller.GetTokenPlanStatus)
 		planRoute.GET("/my-status", controller.GetMyPlanStatus)
@@ -257,6 +268,7 @@ func SetApiRouter(router *gin.Engine) {
 		modelGroup.GET("/list", controller.ListModelGroups)
 		modelGroup.POST("/save", controller.SaveModelGroup)
 		modelGroup.DELETE("/:id", controller.DeleteModelGroup)
+		modelGroup.POST("/sync", controller.SyncModelGroupsFromChannels)
 		planRoute.GET("/quota-overview", middleware.AdminAuth(), controller.GetPlanQuotaOverview)
 		planRoute.GET("/billing-overview", middleware.AdminAuth(), controller.GetBillingOverview)
 		planRoute.GET("/subscriptions/detail", middleware.AdminAuth(), controller.GetSubscriptionDetails)

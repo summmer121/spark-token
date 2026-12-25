@@ -514,3 +514,34 @@ func MigrateTokensToUsers(ownerId int, password string, dryRun bool, tokenIds []
 	}
 	return rows, nil
 }
+
+// BulkSetUsersAutoGroups 批量设置用户可用分组，并同步各用户名下密钥的分组。
+// 超级管理员账号会被跳过，返回实际更新的用户数。
+func BulkSetUsersAutoGroups(ids []int, groups []string) (int, error) {
+	if len(ids) == 0 {
+		return 0, errors.New("未选择用户")
+	}
+	normalized := JoinGroupNames(SplitGroupNames(strings.Join(groups, ",")))
+	var users []User
+	if err := DB.Select("id", "role").Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return 0, err
+	}
+	targets := make([]int, 0, len(users))
+	for _, user := range users {
+		if user.Role >= common.RoleRootUser {
+			continue
+		}
+		targets = append(targets, user.Id)
+	}
+	if len(targets) == 0 {
+		return 0, nil
+	}
+	if err := DB.Model(&User{}).Where("id IN ?", targets).Update("auto_groups", normalized).Error; err != nil {
+		return 0, err
+	}
+	for _, id := range targets {
+		_ = SyncUserTokensGroups(id)
+		_ = invalidateUserCache(id)
+	}
+	return len(targets), nil
+}
