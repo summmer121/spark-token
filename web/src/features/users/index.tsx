@@ -88,7 +88,6 @@ type ColumnId =
   | 'key'
   | 'plan'
   | 'plan_expires_at'
-  | 'today_tokens'
   | 'created_at'
   | 'actions'
 
@@ -103,17 +102,16 @@ type ColumnDef = {
 const COLUMN_DEFS: ColumnDef[] = [
   { id: 'username', label: '用户名', minWidth: 110 },
   { id: 'display_name', label: '姓名', minWidth: 80 },
+  { id: 'role', label: '角色', minWidth: 90 },
+  { id: 'status', label: '状态', minWidth: 70 },
+  { id: 'department', label: '部门', minWidth: 90 },
   { id: 'email', label: '邮箱', minWidth: 140 },
   { id: 'phone', label: '手机', minWidth: 110 },
-  { id: 'department', label: '部门', minWidth: 90 },
   { id: 'groups', label: '分组', minWidth: 100 },
-  { id: 'status', label: '状态', minWidth: 70 },
-  { id: 'role', label: '角色', minWidth: 90 },
   { id: 'key', label: '密钥', minWidth: 170 },
   { id: 'plan', label: '套餐', minWidth: 100 },
-  { id: 'plan_expires_at', label: '套餐到期时间', minWidth: 150 },
-  { id: 'today_tokens', label: '今日 tokens', align: 'right', minWidth: 100 },
   { id: 'created_at', label: '创建时间', minWidth: 150 },
+  { id: 'plan_expires_at', label: '到期时间', minWidth: 150 },
   { id: 'actions', label: '操作', align: 'right', hideable: false, minWidth: 150 },
 ]
 
@@ -705,8 +703,6 @@ export function UsersPage() {
               : fmtPlanExpiry(u.plan_expires_at, u.plan_title)}
           </span>
         )
-      case 'today_tokens':
-        return (u.today_tokens ?? 0).toLocaleString()
       case 'created_at':
         return fmtTime(u.created_at)
       case 'actions':
