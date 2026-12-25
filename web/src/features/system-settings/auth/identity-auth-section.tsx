@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Dialog } from '@/components/dialog'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -132,6 +134,7 @@ export function IdentityAuthSection({ defaultValues }: Props) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
   const [values, setValues] = useState<IdentityAuthValues>(defaultValues)
+  const [disableConfirmOpen, setDisableConfirmOpen] = useState(false)
 
   const setValue = <K extends keyof IdentityAuthValues>(
     key: K,
@@ -187,9 +190,17 @@ export function IdentityAuthSection({ defaultValues }: Props) {
           label={item.label}
           hint={item.hint}
           checked={Boolean(values[item.key])}
-          onCheckedChange={(next) =>
+          onCheckedChange={(next) => {
+            if (
+              item.key === 'identity_setting.ldap_enabled' &&
+              next === false &&
+              Boolean(values['identity_setting.ldap_enabled'])
+            ) {
+              setDisableConfirmOpen(true)
+              return
+            }
             setValue(item.key, next as IdentityAuthValues[typeof item.key])
-          }
+          }}
         />
       ))}
     </div>
@@ -241,6 +252,52 @@ export function IdentityAuthSection({ defaultValues }: Props) {
           </div>
         </div>
       </SettingsForm>
+
+      <Dialog
+        open={disableConfirmOpen}
+        onOpenChange={setDisableConfirmOpen}
+        title='确认关闭 LDAP 登录？'
+        description='关闭后需点击「保存设置」才会正式生效'
+        footer={
+          <>
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => setDisableConfirmOpen(false)}
+            >
+              取消
+            </Button>
+            <Button
+              size='sm'
+              variant='destructive'
+              onClick={() => {
+                setValue('identity_setting.ldap_enabled', false)
+                setDisableConfirmOpen(false)
+              }}
+            >
+              确认关闭
+            </Button>
+          </>
+        }
+      >
+        <div className='text-muted-foreground space-y-2 text-sm'>
+          <p>关闭 LDAP 登录不会删除任何底层数据，具体影响如下：</p>
+          <ul className='list-disc space-y-1 pl-5'>
+            <li>
+              已同步的 LDAP 用户、分组、套餐和已开通的 API Key
+              全部保留，已有 Key 仍可继续调用模型，套餐额度继续有效。
+            </li>
+            <li>
+              之后重新开启 LDAP 时，原有 LDAP 账号、套餐和 Key
+              可继续使用，无需重新创建或重新授权。
+            </li>
+            <li>
+              关闭期间 LDAP 用户无法使用原 LDAP
+              密码登录控制台，自动同步也会暂停。
+            </li>
+          </ul>
+        </div>
+      </Dialog>
     </SettingsSection>
   )
 }
