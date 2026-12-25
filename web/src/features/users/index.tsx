@@ -206,6 +206,8 @@ export function UsersPage() {
     startX: number
     startWidth: number
     widths: Record<string, number>
+    neighborId?: ColumnId | null
+    neighborStart?: number | null
   } | null>(null)
 
   // 复制 curl（协议 / 模型 ID 可选）
@@ -340,11 +342,19 @@ export function UsersPage() {
         }
       })
       const startWidth = widths[id] ?? 80
+      const colIndex = visibleColumns.findIndex((c) => c.id === id)
+      const nextCol =
+        colIndex >= 0 ? visibleColumns[colIndex + 1] ?? null : null
       resizeStateRef.current = {
         id,
         startX: event.clientX,
         startWidth,
         widths,
+        neighborId: nextCol && nextCol.id !== 'actions' ? nextCol.id : null,
+        neighborStart:
+          nextCol && nextCol.id !== 'actions'
+            ? (widths[nextCol.id] ?? nextCol.minWidth)
+            : null,
       }
       setColWidths({ ...widths })
       const prevCursor = document.body.style.cursor
@@ -355,10 +365,37 @@ export function UsersPage() {
       const onMove = (moveEvent: MouseEvent) => {
         const state = resizeStateRef.current
         if (!state) return
-        const nextWidth = Math.max(
-          60,
-          Math.round(state.startWidth + (moveEvent.clientX - state.startX))
-        )
+        const rawDelta = Math.round(moveEvent.clientX - state.startX)
+        if (
+          state.neighborId &&
+          state.neighborStart != null &&
+          state.widths[state.neighborId] != null
+        ) {
+          // 拖动某列时由右侧相邻列吸收同样宽度，表格总宽不变，最右列始终贴右
+          const nextId = state.neighborId as ColumnId
+          const neighborStart = state.neighborStart
+          const delta = Math.min(
+            neighborStart - 60,
+            Math.max(-(state.startWidth - 60), rawDelta)
+          )
+          const targetWidth = Math.round(state.startWidth + delta)
+          const neighborWidth = Math.round(neighborStart - delta)
+          if (
+            state.widths[state.id] === targetWidth &&
+            state.widths[nextId] === neighborWidth
+          ) {
+            return
+          }
+          const next = {
+            ...state.widths,
+            [state.id]: targetWidth,
+            [nextId]: neighborWidth,
+          }
+          state.widths = next
+          setColWidths(next)
+          return
+        }
+        const nextWidth = Math.max(60, Math.round(state.startWidth + rawDelta))
         if (state.widths[state.id] === nextWidth) return
         const next = { ...state.widths, [state.id]: nextWidth }
         state.widths = next
@@ -790,6 +827,9 @@ export function UsersPage() {
             key={col.id}
             className={
               (col.align === 'right' ? 'text-right tabular-nums ' : '') +
+              (col.id === 'actions'
+                ? 'bg-background sticky right-0 z-10 border-l shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.35)] '
+                : '') +
               (col.id === 'groups' ? '' : 'overflow-hidden')
             }
           >
@@ -981,7 +1021,9 @@ export function UsersPage() {
           <div ref={tableWrapRef} className='overflow-x-auto rounded-lg border'>
             <Table
               className={fixedLayout ? 'table-fixed' : 'table-auto'}
-              style={tableWidth ? { width: tableWidth } : undefined}
+              style={
+                tableWidth ? { width: tableWidth, minWidth: '100%' } : undefined
+              }
             >
               {fixedLayout && (
                 <colgroup>
@@ -1013,6 +1055,9 @@ export function UsersPage() {
                       data-col-id={col.id}
                       className={
                         (col.align === 'right' ? 'text-right ' : '') +
+                        (col.id === 'actions'
+                          ? 'bg-background sticky right-0 z-10 border-l shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.35)] '
+                          : '') +
                         'relative select-none whitespace-nowrap'
                       }
                     >
