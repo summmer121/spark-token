@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/identity_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/go-ldap/ldap/v3"
 	"gorm.io/gorm"
@@ -267,6 +268,24 @@ func GetLoginProviders(c *gin.Context) {
 }
 
 // ---- CAS ----
+
+// LogoutCASRedirect 退出登录后清掉 CAS 服务端 TGT（单点退出），再回到平台登录页。
+// 不这样做的话 CAS 浏览器端 cas_tgt 仍有效，再次点「CAS 登录」会直接免密登录成功。
+func LogoutCASRedirect(c *gin.Context) {
+	cfg := identity_setting.GetIdentitySetting()
+	frontendBase := strings.TrimRight(strings.TrimSpace(system_setting.ServerAddress), "/")
+	if !cfg.CASEnabled || strings.TrimSpace(cfg.CASServerURL) == "" {
+		c.Redirect(http.StatusFound, "/sign-in")
+		return
+	}
+	service := frontendBase + "/sign-in"
+	if frontendBase == "" {
+		service = "/sign-in"
+	}
+	target := strings.TrimRight(cfg.CASServerURL, "/") + "/logout?service=" + url.QueryEscape(service)
+	c.Redirect(http.StatusFound, target)
+}
+
 
 // LoginCASRedirect 跳转到 CAS 登录页。
 func LoginCASRedirect(c *gin.Context) {

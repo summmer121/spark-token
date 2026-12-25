@@ -53,6 +53,7 @@ func SetApiRouter(router *gin.Engine) {
 			userRoute.POST("/login/ldap", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.LoginLDAP)
 			userRoute.GET("/login/cas", controller.LoginCASRedirect)
 			userRoute.GET("/login/cas/callback", controller.LoginCASCallback)
+			userRoute.GET("/login/cas/logout", controller.LogoutCASRedirect)
 			userRoute.GET("/login/providers", middleware.DisableCache(), controller.GetLoginProviders)
 			userRoute.POST("/login/2fa", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.Verify2FALogin)
 			userRoute.POST("/login/verify", middleware.CriticalRateLimit(), middleware.DisableCache(), anonymousRequestBodyLimit, controller.VerifyLogin)
