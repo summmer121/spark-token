@@ -65,7 +65,9 @@ export function useSidebarView(): ResolvedSidebarView {
       .filter((group) => (group.id === 'admin' ? isAdmin : true))
       .map((group) => {
         const items = group.items.filter(
-          (item) => item.requiredRole === undefined || role >= item.requiredRole
+          (item) =>
+            (item.requiredRole === undefined || role >= item.requiredRole) &&
+            !(item.hiddenForAdmin && role >= ROLE.ADMIN)
         )
         return items.length === group.items.length ? group : { ...group, items }
       })

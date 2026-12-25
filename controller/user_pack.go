@@ -18,6 +18,10 @@ type packRequestCreatePayload struct {
 
 // CreateUserPackRequest 普通用户提交叠加包申请。
 func CreateUserPackRequest(c *gin.Context) {
+	if c.GetInt("role") >= common.RoleAdminUser {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "管理员无需申请叠加包"})
+		return
+	}
 	var payload packRequestCreatePayload
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		common.ApiError(c, err)

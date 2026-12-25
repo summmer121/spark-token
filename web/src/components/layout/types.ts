@@ -34,6 +34,7 @@ type BaseNavItem = {
    * `useSidebarView`). Route-level guards still enforce access independently.
    */
   requiredRole?: number
+  hiddenForAdmin?: boolean
 }
 
 /**

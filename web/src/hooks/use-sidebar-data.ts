@@ -34,6 +34,7 @@ import { useTranslation } from 'react-i18next'
 
 import type { SidebarBadges, SidebarData } from '@/components/layout/types'
 import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 /**
  * Root navigation groups for the application sidebar.
@@ -43,6 +44,8 @@ import { ROLE } from '@/lib/roles'
  */
 export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const { t } = useTranslation()
+  const role = useAuthStore((s) => s.auth.user?.role ?? 0)
+  const isAdmin = role >= ROLE.ADMIN
 
   return {
     navGroups: [
@@ -56,12 +59,13 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             icon: FlaskConical,
           },
           {
-            title: t('My Usage'),
+            title: '我的用量',
             url: '/my-usage',
             icon: LayoutDashboard,
+            hiddenForAdmin: true,
           },
           {
-            title: t('Token Add-on Pack'),
+            title: isAdmin ? '叠加包审核' : 'Token 叠加包',
             url: '/pack-requests',
             icon: Package,
           },

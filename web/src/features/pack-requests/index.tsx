@@ -184,7 +184,7 @@ export function PackRequestsPage() {
 
   return (
     <SectionPageLayout>
-      <SectionPageLayout.Title>Token 叠加包</SectionPageLayout.Title>
+      <SectionPageLayout.Title>{isAdmin ? '叠加包审核' : 'Token 叠加包'}</SectionPageLayout.Title>
       <SectionPageLayout.Content>
         <div className='space-y-6'>
           {!isAdmin && (
