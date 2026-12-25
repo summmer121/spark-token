@@ -289,3 +289,72 @@ func SeedModelGroupsFromChannels() (int, error) {
 	}
 	return created, nil
 }
+
+// ModelGroupReferenceCount 统计仍引用该分组名的渠道 / 用户 / 密钥 / 套餐数量；
+// 删除分组管理记录前用于阻止误删仍在使用的分组。
+func ModelGroupReferenceCount(name string) (int, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return 0, nil
+	}
+	count := 0
+	var channels []Channel
+	if err := DB.Select("id", "group").Find(&channels).Error; err != nil {
+		return 0, err
+	}
+	for i := range channels {
+		for _, g := range channels[i].GetGroups() {
+			if strings.TrimSpace(g) == name {
+				count++
+				break
+			}
+		}
+	}
+	var users []User
+	if err := DB.Select("id", "group", "auto_groups").Find(&users).Error; err != nil {
+		return 0, err
+	}
+	for i := range users {
+		if strings.TrimSpace(users[i].Group) == name {
+			count++
+			continue
+		}
+		for _, g := range users[i].AutoGroupList() {
+			if strings.TrimSpace(g) == name {
+				count++
+				break
+			}
+		}
+	}
+	var tokens []Token
+	if err := DB.Select("id", "group", "auto_groups").Find(&tokens).Error; err != nil {
+		return 0, err
+	}
+	for i := range tokens {
+		if strings.TrimSpace(tokens[i].Group) == name {
+			count++
+			continue
+		}
+		if autoGroups, err := tokens[i].GetAutoGroups(); err == nil {
+			for _, g := range autoGroups {
+				if strings.TrimSpace(g) == name {
+					count++
+					break
+				}
+			}
+		}
+	}
+	var plans []Plan
+	if err := DB.Select("id", "group_scope").Find(&plans).Error; err != nil {
+		return 0, err
+	}
+	for i := range plans {
+		for _, g := range strings.Split(plans[i].GroupScope, ",") {
+			if strings.TrimSpace(g) == name {
+				count++
+				break
+			}
+		}
+	}
+	return count, nil
+}
