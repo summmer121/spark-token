@@ -38,6 +38,9 @@ type QuotaOverviewRow = {
   subscription_id: number
   user_id: number
   user_name: string
+  billing_type?: 'token' | 'wallet'
+  wallet_quota?: number
+  wallet_used?: number
   plan_title: string
   end_at: number
   blocked: boolean
@@ -48,6 +51,9 @@ type SubscriptionRow = {
   id: number
   user_id: number
   user_name: string
+  billing_type?: 'token' | 'wallet'
+  wallet_quota?: number
+  wallet_used?: number
   plan_id: number
   plan_title: string
   status: number
@@ -187,6 +193,9 @@ export function PlanUsageReportPage() {
         subscription_id: row.id,
         user_id: row.user_id,
         user_name: row.user_name,
+        billing_type: row.billing_type,
+        wallet_quota: row.wallet_quota,
+        wallet_used: row.wallet_used,
         plan_title: row.plan_title,
         end_at: row.end_at,
         blocked: row.blocked,
@@ -358,6 +367,7 @@ export function PlanUsageReportPage() {
                         {kind === '5h' ? '5 小时' : kind === '1d' ? '1 天' : kind === '7d' ? '7 天' : '30 天'}
                       </TableHead>
                     ))}
+                    <TableHead className='text-right'>{t('Wallet balance')}</TableHead>
                     <TableHead className='text-right'>{t('Start')}</TableHead>
                     <TableHead className='text-right'>{t('Expires')}</TableHead>
                   </TableRow>
@@ -365,7 +375,7 @@ export function PlanUsageReportPage() {
                 <TableBody>
                   {filteredSubscriptions.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={9} className='text-muted-foreground py-5 text-center text-sm'>
+                      <TableCell colSpan={10} className='text-muted-foreground py-5 text-center text-sm'>
                         {quotaLoading ? t('Loading') : '暂无套餐窗口用户'}
                       </TableCell>
                     </TableRow>
@@ -392,6 +402,13 @@ export function PlanUsageReportPage() {
                             )}
                           </TableCell>
                           {['5h', '1d', '7d', '30d'].map((kind) => {
+                            if (row.billing_type === 'wallet') {
+                              return (
+                                <TableCell key={kind} className='text-muted-foreground text-right text-xs'>
+                                  —
+                                </TableCell>
+                              )
+                            }
                             const window = row.windows.find((item) => item.kind === kind)
                             if (!window || window.limit <= 0) {
                               return (
@@ -426,6 +443,11 @@ export function PlanUsageReportPage() {
                               </TableCell>
                             )
                           })}
+                          <TableCell className='text-right text-xs tabular-nums'>
+                            {row.billing_type === 'wallet'
+                              ? `$${((row.wallet_used ?? 0) / 500000).toFixed(2)} / $${((row.wallet_quota ?? 0) / 500000).toFixed(2)}`
+                              : '—'}
+                          </TableCell>
                           <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
                             {formatDate(row.start_at)}
                           </TableCell>
