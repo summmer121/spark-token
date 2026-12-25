@@ -2,6 +2,7 @@ package controller
 
 import (
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -51,6 +52,22 @@ func playgroundRelay(c *gin.Context, format types.RelayFormat) {
 	}
 
 	userId := c.GetInt("id")
+
+	// 会话测试同样按用户维度准入：账号禁用、未绑定分组或无可用套餐时拒绝，
+	// 避免用户列表中「不可用」的用户绕过 API Key 校验继续在界面里调用模型。
+	if available, reason, checkErr := model.CheckUserAvailableForAI(userId); checkErr != nil {
+		newAPIError = types.NewError(checkErr, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+		return
+	} else if !available {
+		common.SysLog(common.LogText("playground rejected: user=%d reason=%s", userId, reason))
+		newAPIError = types.NewErrorWithStatusCode(
+			errors.New("无可用套餐"),
+			types.ErrorCode("no_available_plan"),
+			http.StatusForbidden,
+			types.ErrOptionWithSkipRetry(),
+		)
+		return
+	}
 
 	// Write user context to ensure acceptUnsetRatio is available
 	userCache, err := model.GetUserCache(userId)
