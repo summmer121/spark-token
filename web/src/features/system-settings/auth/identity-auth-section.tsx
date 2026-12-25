@@ -288,8 +288,8 @@ export function IdentityAuthSection({ defaultValues }: Props) {
               全部保留，已有 Key 仍可继续调用模型，套餐额度继续有效。
             </li>
             <li>
-              关闭后用户列表默认只显示自建用户，LDAP
-              用户会被隐藏；可在用户管理点击「显示 LDAP 用户」查看。
+              关闭后 LDAP 用户不会在用户列表显示（也无法通过筛选或接口查看），重新开启
+              LDAP 后自动恢复显示。
             </li>
             <li>
               之后重新开启 LDAP 时，原有 LDAP 账号、套餐和 Key

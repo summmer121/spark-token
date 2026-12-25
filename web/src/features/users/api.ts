@@ -45,7 +45,6 @@ export type AdminUserListParams = {
   plan?: string
   created_from?: number
   created_to?: number
-  include_ldap?: boolean
 }
 
 function appendAdminUserFilterParams(
@@ -73,7 +72,6 @@ function appendAdminUserFilterParams(
   if (params.created_to !== undefined) {
     q.set('created_to', String(params.created_to))
   }
-  if (params.include_ldap) q.set('include_ldap', '1')
 }
 
 export async function fetchAdminUsers(params: AdminUserListParams = {}) {

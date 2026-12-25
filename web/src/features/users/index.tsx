@@ -290,7 +290,6 @@ export function UsersPage() {
   const [importRows, setImportRows] = useState<ImportUserRow[] | null>(null)
   const [importing, setImporting] = useState(false)
   const [ldapSyncing, setLdapSyncing] = useState(false)
-  const [showLdapUsers, setShowLdapUsers] = useState(false)
   const [ldapDialogOpen, setLdapDialogOpen] = useState(false)
   const [ldapSchedule, setLdapSchedule] = useState<LdapSyncSchedule>({
     mode: 'off',
@@ -393,7 +392,6 @@ export function UsersPage() {
       created_to: createdTo
         ? Math.floor(new Date(`${createdTo}T23:59:59`).getTime() / 1000)
         : undefined,
-      include_ldap: showLdapUsers || undefined,
     }),
     [
       keyword,
@@ -411,7 +409,6 @@ export function UsersPage() {
       planFilter,
       createdFrom,
       createdTo,
-      showLdapUsers,
     ]
   )
 
@@ -472,7 +469,6 @@ export function UsersPage() {
       planFilter,
       createdFrom,
       createdTo,
-      showLdapUsers,
     ],
     queryFn: () =>
       fetchAdminUsers({
@@ -485,8 +481,8 @@ export function UsersPage() {
   const total = data?.total ?? 0
   const ldapDisabled = data?.ldap_enabled === false
   useEffect(() => {
-    if (!ldapDisabled) setShowLdapUsers(false)
-  }, [ldapDisabled])
+    if (ldapDisabled && sourceFilter === 'ldap') setSourceFilter('')
+  }, [ldapDisabled, sourceFilter])
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
   // 筛选条件变化时清空已选（避免把旧筛选的用户带到新条件下）；翻页保留已选，支持跨页批量
@@ -508,7 +504,6 @@ export function UsersPage() {
     planFilter,
     createdFrom,
     createdTo,
-    showLdapUsers,
   ])
 
   useEffect(() => {
@@ -1258,7 +1253,7 @@ export function UsersPage() {
             options={[
               { label: '全部来源', value: '' },
               { label: '自建', value: 'local' },
-              { label: 'LDAP', value: 'ldap' },
+              ...(ldapDisabled ? [] : [{ label: 'LDAP', value: 'ldap' }]),
             ]}
           />
         )
@@ -1421,17 +1416,6 @@ export function UsersPage() {
             <span className='text-muted-foreground shrink-0 text-xs whitespace-nowrap'>
               共 {total} 人
             </span>
-            {ldapDisabled && (
-              <Button
-                size='sm'
-                variant={showLdapUsers ? 'default' : 'outline'}
-                className='shrink-0'
-                onClick={() => setShowLdapUsers((v) => !v)}
-                title='LDAP 功能已关闭，LDAP 用户默认隐藏；点击切换是否显示'
-              >
-                {showLdapUsers ? '隐藏 LDAP 用户' : '显示 LDAP 用户'}
-              </Button>
-            )}
             <Button
               size='sm'
               variant='outline'

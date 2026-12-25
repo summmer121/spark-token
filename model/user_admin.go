@@ -143,7 +143,7 @@ type AdminUserFilter struct {
 	Department    string
 	Group         string
 	Source        string
-	ExcludeLDAP   bool   // LDAP 功能关闭且未显式要求显示时，默认隐藏 source=ldap 用户
+	ExcludeLDAP   bool   // LDAP 功能关闭时始终隐藏 source=ldap 用户（CAS/自建仍显示）
 	PlanFilter    string // "" 全部；"none" 未分配；数字为 plan_id
 	Status        *int   // 账号状态 1 启用 / 2 禁用
 	Role          *int
@@ -200,7 +200,7 @@ func buildAdminUsersQuery(f AdminUserFilter) *gorm.DB {
 		}
 	}
 	if f.ExcludeLDAP {
-		query = query.Where("(source = ? OR source = '' OR source IS NULL)", "local")
+		query = query.Where("(source IS NULL OR source <> ?)", "ldap")
 	}
 	now := common.GetTimestamp()
 	activeSubCond := "SELECT 1 FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.user_id = users.id AND s.status = ? AND (s.end_at = 0 OR s.end_at > ?) AND p.status = ?"

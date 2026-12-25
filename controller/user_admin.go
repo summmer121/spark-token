@@ -108,8 +108,8 @@ func parseAdminUserFilter(c *gin.Context) model.AdminUserFilter {
 	if v, err := strconv.ParseInt(c.Query("created_to"), 10, 64); err == nil && v > 0 {
 		f.CreatedTo = v
 	}
-	includeLDAP := c.Query("include_ldap") == "1" || c.Query("include_ldap") == "true"
-	if !identity_setting.GetIdentitySetting().LDAPEnabled && !includeLDAP && strings.TrimSpace(f.Source) == "" {
+	// LDAP 关闭时永久隐藏所有 LDAP 用户：无论筛选来源还是传 include_ldap 都不返回
+	if !identity_setting.GetIdentitySetting().LDAPEnabled {
 		f.ExcludeLDAP = true
 	}
 	return f
