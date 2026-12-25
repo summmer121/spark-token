@@ -56,8 +56,6 @@ export function UserUsageCombo({ startTimestamp, metric }: UserUsageComboProps) 
           params: {
             start_timestamp: startTimestamp || 0,
             end_timestamp: 0,
-            // 只看当前账号自己创建的 key
-            self: 1,
           },
         }
       )

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { KeyRound, Pencil, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 
@@ -27,6 +27,7 @@ import {
   type AdminUserPayload,
   type ImportUserRow,
 } from './api'
+import { UserKeysDialog } from './user-keys-dialog'
 
 const EMPTY_FORM: AdminUserPayload = {
   username: '',
@@ -58,6 +59,7 @@ export function UsersPage() {
     key?: string
   } | null>(null)
   const [importOpen, setImportOpen] = useState(false)
+  const [keysUser, setKeysUser] = useState<AdminUser | null>(null)
   const [importRows, setImportRows] = useState<ImportUserRow[] | null>(null)
   const [importing, setImporting] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
@@ -187,7 +189,7 @@ export function UsersPage() {
   if (isLoading) {
     tableBody = (
       <TableRow>
-        <TableCell colSpan={9} className='text-muted-foreground py-6 text-center text-sm'>
+        <TableCell colSpan={10} className='text-muted-foreground py-6 text-center text-sm'>
           加载中…
         </TableCell>
       </TableRow>
@@ -195,7 +197,7 @@ export function UsersPage() {
   } else if (users.length === 0) {
     tableBody = (
       <TableRow>
-        <TableCell colSpan={9} className='text-muted-foreground py-6 text-center text-sm'>
+        <TableCell colSpan={10} className='text-muted-foreground py-6 text-center text-sm'>
           暂无用户
         </TableCell>
       </TableRow>
@@ -227,8 +229,19 @@ export function UsersPage() {
                         </Badge>
                       </TableCell>
                       <TableCell className='text-right tabular-nums'>{u.token_count}</TableCell>
+                      <TableCell className='text-right tabular-nums'>
+                        {(u.today_tokens ?? 0).toLocaleString()}
+                      </TableCell>
                       <TableCell className='text-right'>
                         <div className='flex justify-end gap-1'>
+                          <Button
+                            size='icon'
+                            variant='ghost'
+                            title='管理密钥'
+                            onClick={() => setKeysUser(u)}
+                          >
+                            <KeyRound className='size-4' />
+                          </Button>
                           <Button size='icon' variant='ghost' title='编辑' onClick={() => openEdit(u)}>
                             <Pencil className='size-4' />
                           </Button>
@@ -308,6 +321,7 @@ export function UsersPage() {
                   <TableHead>分组</TableHead>
                   <TableHead>状态</TableHead>
                   <TableHead className='text-right'>密钥</TableHead>
+                  <TableHead className='text-right'>今日 tokens</TableHead>
                   <TableHead className='text-right'>操作</TableHead>
                 </TableRow>
               </TableHeader>
@@ -527,6 +541,9 @@ export function UsersPage() {
           )}
         </div>
       </Dialog>
+
+      {/* 按用户维度管理密钥 */}
+      <UserKeysDialog user={keysUser} onClose={() => setKeysUser(null)} />
     </>
   )
 }

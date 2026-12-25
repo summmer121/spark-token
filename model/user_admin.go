@@ -309,3 +309,35 @@ func DeleteUserForAdmin(id int) error {
 	_ = invalidateUserCache(id)
 	return nil
 }
+
+// ---- 管理端：按用户维度管理密钥 ----
+
+// ListUserTokensForAdmin 返回指定用户的全部密钥（管理端）。
+func ListUserTokensForAdmin(userId int) ([]Token, error) {
+	var tokens []Token
+	if err := DB.Where("user_id = ?", userId).Order("id asc").Find(&tokens).Error; err != nil {
+		return nil, err
+	}
+	return tokens, nil
+}
+
+// GetTokenForAdmin 管理端读取任意密钥。
+func GetTokenForAdmin(tokenId int) (*Token, error) {
+	var token Token
+	if err := DB.First(&token, tokenId).Error; err != nil {
+		return nil, err
+	}
+	return &token, nil
+}
+
+// DeleteTokenForAdmin 管理端删除任意密钥（并清理缓存）。
+func DeleteTokenForAdmin(tokenId int) error {
+	token, err := GetTokenForAdmin(tokenId)
+	if err != nil {
+		return err
+	}
+	if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
+		common.SysLog(common.LogText("failed to invalidate token cache %d: %v", token.Id, cacheErr))
+	}
+	return DB.Delete(&Token{}, tokenId).Error
+}

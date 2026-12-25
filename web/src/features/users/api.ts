@@ -13,6 +13,7 @@ export type AdminUser = {
   source: string
   pack_total: number
   pack_used: number
+  today_tokens: number
   created_at: number
   last_login_at: number
   token_count: number
@@ -115,4 +116,65 @@ export async function fetchGroups(): Promise<string[]> {
   const body = res.data
   if (!body?.success) return []
   return body.data ?? []
+}
+
+export type AdminUserToken = {
+  id: number
+  user_id: number
+  name: string
+  key: string
+  masked_key: string
+  status: number
+  group: string
+  auto_groups: string[]
+  billing_mode: string
+  created_time: number
+  accessed_time: number
+  expired_time: number
+}
+
+export type AdminUserUsageBucket = {
+  tokens: number
+  prompt_tokens: number
+  completion_tokens: number
+  requests: number
+}
+
+export type AdminUserUsage = {
+  today: AdminUserUsageBucket
+  week: AdminUserUsageBucket
+  month: AdminUserUsageBucket
+  models: { model_name: string; tokens: number; requests: number }[]
+}
+
+export async function fetchAdminUserTokens(userId: number) {
+  const res = await api.get(`/api/user/admin/${userId}/tokens`)
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '加载密钥失败')
+  return body.data as { items: AdminUserToken[]; usage?: AdminUserUsage | null }
+}
+
+export async function createAdminUserToken(userId: number, name: string) {
+  const res = await api.post(`/api/user/admin/${userId}/tokens`, { name })
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '创建密钥失败')
+  return body.data as AdminUserToken
+}
+
+export async function updateAdminUserToken(payload: {
+  id: number
+  name?: string
+  status?: number
+}) {
+  const res = await api.put('/api/user/admin/token', payload)
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '更新密钥失败')
+  return body.data as AdminUserToken
+}
+
+export async function deleteAdminUserToken(id: number) {
+  const res = await api.delete(`/api/user/admin/token/${id}`)
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '删除密钥失败')
+  return true
 }

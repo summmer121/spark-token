@@ -137,6 +137,10 @@ func SetApiRouter(router *gin.Engine) {
 			adminUserRoute.PUT("", controller.AdminUpdateUser)
 			adminUserRoute.DELETE("/:id", controller.AdminDeleteUser)
 			adminUserRoute.POST("/:id/password", controller.AdminResetUserPassword)
+			adminUserRoute.GET("/:id/tokens", controller.AdminListUserTokens)
+			adminUserRoute.POST("/:id/tokens", controller.AdminCreateUserToken)
+			adminUserRoute.PUT("/token", controller.AdminUpdateUserToken)
+			adminUserRoute.DELETE("/token/:id", controller.AdminDeleteUserToken)
 		}
 
 		// 用户级 token 叠加包：用户申请 / 管理员审批

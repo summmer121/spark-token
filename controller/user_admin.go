@@ -26,12 +26,17 @@ type adminUserDTO struct {
 	Source       string   `json:"source"`
 	PackTotal    int64    `json:"pack_total"`
 	PackUsed     int64    `json:"pack_used"`
+	TodayTokens  int64    `json:"today_tokens"`
 	CreatedAt    int64    `json:"created_at"`
 	LastLoginAt  int64    `json:"last_login_at"`
 	TokenCount   int64    `json:"token_count"`
 }
 
 func toAdminUserDTO(user *model.User, tokenCount int64) adminUserDTO {
+	return toAdminUserDTOWithUsage(user, tokenCount, 0)
+}
+
+func toAdminUserDTOWithUsage(user *model.User, tokenCount, todayTokens int64) adminUserDTO {
 	return adminUserDTO{
 		Id:          user.Id,
 		Username:    user.Username,
@@ -45,6 +50,7 @@ func toAdminUserDTO(user *model.User, tokenCount int64) adminUserDTO {
 		Source:      user.Source,
 		PackTotal:   user.PackTotal,
 		PackUsed:    user.PackUsed,
+		TodayTokens: todayTokens,
 		CreatedAt:   user.CreatedAt,
 		LastLoginAt: user.LastLoginAt,
 		TokenCount:  tokenCount,
@@ -83,9 +89,10 @@ func AdminListUsers(c *gin.Context) {
 			counts[r.UserId] = r.Count
 		}
 	}
+	todayUsage := model.GetUsersTodayTokenUsage(ids, common.GetTimestamp())
 	items := make([]adminUserDTO, 0, len(users))
 	for _, u := range users {
-		items = append(items, toAdminUserDTO(u, counts[u.Id]))
+		items = append(items, toAdminUserDTOWithUsage(u, counts[u.Id], todayUsage[u.Id]))
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

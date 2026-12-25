@@ -19,6 +19,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatLogQuota } from '@/lib/format'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   fetchUsageOverview,
@@ -143,6 +145,8 @@ function UsageTable(props: {
 /** 表格 + 指标卡本体；数据看板的「Token 数据」sheet 直接复用它。 */
 export function UsageOverviewContent() {
   const { t } = useTranslation()
+  const role = useAuthStore((s) => s.auth.user?.role ?? 0)
+  const isAdmin = role >= ROLE.ADMIN
   const [rangeDays, setRangeDays] = useState<number>(7)
   const [data, setData] = useState<UsageOverviewData | null>(null)
   const [loading, setLoading] = useState(false)
@@ -154,13 +158,14 @@ export function UsageOverviewContent() {
     try {
       const end = Math.floor(Date.now() / 1000)
       const start = end - days * 24 * 60 * 60
-      setData(await fetchUsageOverview(start, end))
+      // 管理员看全量（按用户维度汇总）；普通用户只看自己名下的密钥。
+      setData(await fetchUsageOverview(start, end, !isAdmin))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [isAdmin])
 
   useEffect(() => {
     void load(rangeDays)
