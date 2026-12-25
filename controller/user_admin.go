@@ -98,7 +98,8 @@ func AdminListUsers(c *gin.Context) {
 			available = &v
 		}
 	}
-	users, total, err := model.ListUsersForAdmin(keyword, status, group, role, loginDisabled, available, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	source := c.Query("source")
+	users, total, err := model.ListUsersForAdmin(keyword, status, group, role, loginDisabled, available, source, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -164,6 +165,49 @@ func AdminListUsers(c *gin.Context) {
 			"page":      pageInfo.Page,
 			"page_size": pageInfo.GetPageSize(),
 		},
+	})
+}
+
+// AdminListUserIds 返回当前筛选条件下的全部用户 ID（用户管理跨页全选/批量操作）。
+func AdminListUserIds(c *gin.Context) {
+	keyword := c.Query("keyword")
+	group := c.Query("group")
+	var status *int
+	if raw := c.Query("status"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil {
+			status = &v
+		}
+	}
+	var role *int
+	if raw := c.Query("role"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil {
+			role = &v
+		}
+	}
+	var loginDisabled *bool
+	switch c.Query("login_disabled") {
+	case "1":
+		v := true
+		loginDisabled = &v
+	case "0":
+		v := false
+		loginDisabled = &v
+	}
+	var available *int
+	if raw := c.Query("available"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil {
+			available = &v
+		}
+	}
+	ids, err := model.ListUserIdsForAdmin(keyword, status, group, role, loginDisabled, available, c.Query("source"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data":    gin.H{"ids": ids, "total": len(ids)},
 	})
 }
 

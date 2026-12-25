@@ -33,6 +33,7 @@ export type AdminUserListParams = {
   keyword?: string
   status?: number
   available?: number
+  source?: string
   group?: string
   role?: number
   login_disabled?: boolean
@@ -45,6 +46,7 @@ export async function fetchAdminUsers(params: AdminUserListParams = {}) {
   if (params.keyword) q.set('keyword', params.keyword)
   if (params.status !== undefined) q.set('status', String(params.status))
   if (params.available !== undefined) q.set('available', String(params.available))
+  if (params.source) q.set('source', params.source)
   if (params.group) q.set('group', params.group)
   if (params.role !== undefined) q.set('role', String(params.role))
   if (params.login_disabled !== undefined) {
@@ -296,4 +298,23 @@ export async function syncAdminLdapUsers() {
     skipped: number
     failed: string[]
   }
+}
+
+
+/** 获取当前筛选条件下的全部用户 ID（跨页全选）。 */
+export async function fetchAdminUserIds(params: AdminUserListParams = {}) {
+  const q = new URLSearchParams()
+  if (params.keyword) q.set('keyword', params.keyword)
+  if (params.status !== undefined) q.set('status', String(params.status))
+  if (params.available !== undefined) q.set('available', String(params.available))
+  if (params.source) q.set('source', params.source)
+  if (params.group) q.set('group', params.group)
+  if (params.role !== undefined) q.set('role', String(params.role))
+  if (params.login_disabled !== undefined) {
+    q.set('login_disabled', params.login_disabled ? '1' : '0')
+  }
+  const res = await api.get(`/api/user/admin/list-ids?${q.toString()}`)
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '获取用户列表失败')
+  return body.data as { ids: number[]; total: number }
 }

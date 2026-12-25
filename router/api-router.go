@@ -136,6 +136,7 @@ func SetApiRouter(router *gin.Engine) {
 		adminUserRoute.Use(middleware.AdminAuth())
 		{
 			adminUserRoute.GET("/list", controller.AdminListUsers)
+			adminUserRoute.GET("/list-ids", controller.AdminListUserIds)
 			adminUserRoute.POST("", controller.AdminCreateUser)
 			adminUserRoute.POST("/import", controller.AdminImportUsers)
 			adminUserRoute.POST("/ldap-sync", controller.SyncLDAPUsers)

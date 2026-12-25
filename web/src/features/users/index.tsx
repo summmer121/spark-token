@@ -48,6 +48,7 @@ import {
   deleteAdminUser,
   fetchAdminPlans,
   fetchAdminUserTokens,
+  fetchAdminUserIds,
   fetchAdminUsers,
   fetchGroups,
   importAdminUsers,
@@ -88,6 +89,7 @@ type ColumnId =
   | 'groups'
   | 'status'
   | 'role'
+  | 'source'
   | 'key'
   | 'plan'
   | 'plan_expires_at'
@@ -106,6 +108,7 @@ const COLUMN_DEFS: ColumnDef[] = [
   { id: 'username', label: '用户名', minWidth: 110 },
   { id: 'display_name', label: '姓名', minWidth: 80 },
   { id: 'role', label: '角色', minWidth: 90 },
+  { id: 'source', label: '来源', minWidth: 76 },
   { id: 'status', label: '状态', minWidth: 70 },
   { id: 'department', label: '部门', minWidth: 90 },
   { id: 'email', label: '邮箱', minWidth: 140 },
@@ -171,8 +174,11 @@ export function UsersPage() {
   const [groupFilter, setGroupFilter] = useState<string>('')
   const [roleFilter, setRoleFilter] = useState<string>('')
   const [loginFilter, setLoginFilter] = useState<string>('')
+  const [sourceFilter, setSourceFilter] = useState<string>('')
   const [page, setPage] = useState(1)
-  const [pageSize] = useState(20)
+  const [pageSize, setPageSize] = useState(20)
+  const [jumpPage, setJumpPage] = useState('')
+  const [selectingAll, setSelectingAll] = useState(false)
   const [editing, setEditing] = useState<AdminUserPayload | null>(null)
   const [saving, setSaving] = useState(false)
   const [created, setCreated] = useState<{
@@ -243,12 +249,34 @@ export function UsersPage() {
     staleTime: 60_000,
   })
 
+  const filterParams = useMemo(
+    () => ({
+      keyword: keyword.trim() || undefined,
+      available: statusFilter === '' ? undefined : Number(statusFilter),
+      source: sourceFilter || undefined,
+      group: groupFilter || undefined,
+      role: roleFilter === '' ? undefined : Number(roleFilter),
+      login_disabled:
+        loginFilter === '' ? undefined : loginFilter === '1',
+    }),
+    [
+      keyword,
+      statusFilter,
+      sourceFilter,
+      groupFilter,
+      roleFilter,
+      loginFilter,
+    ]
+  )
+
   const { data, isLoading } = useQuery({
     queryKey: [
       'admin-users',
       page,
+      pageSize,
       keyword,
       statusFilter,
+      sourceFilter,
       groupFilter,
       roleFilter,
       loginFilter,
@@ -257,26 +285,34 @@ export function UsersPage() {
       fetchAdminUsers({
         page,
         pageSize,
-        keyword: keyword.trim() || undefined,
-        available: statusFilter === '' ? undefined : Number(statusFilter),
-        group: groupFilter || undefined,
-        role: roleFilter === '' ? undefined : Number(roleFilter),
-        login_disabled:
-          loginFilter === '' ? undefined : loginFilter === '1',
+        ...filterParams,
       }),
   })
   const users = useMemo(() => data?.items ?? [], [data])
   const total = data?.total ?? 0
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
+  // 筛选条件变化时清空已选（避免把旧筛选的用户带到新条件下）；翻页保留已选，支持跨页批量
   useEffect(() => {
-    setSelectedIds((prev) => {
-      if (prev.size === 0) return prev
-      const valid = new Set(users.map((u) => u.id))
-      const next = new Set([...prev].filter((id) => valid.has(id)))
-      return next.size === prev.size ? prev : next
-    })
-  }, [users])
+    setSelectedIds(new Set())
+  }, [keyword, statusFilter, sourceFilter, groupFilter, roleFilter, loginFilter])
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
+
+  const selectAllFiltered = async () => {
+    setSelectingAll(true)
+    try {
+      const res = await fetchAdminUserIds(filterParams)
+      setSelectedIds(new Set(res.ids))
+      toast.success(`已全选筛选结果 ${res.ids.length} 人`)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSelectingAll(false)
+    }
+  }
 
   useEffect(() => {
     const count = Object.keys(colWidths).length
@@ -441,9 +477,12 @@ export function UsersPage() {
     users.length > 0 && users.every((u) => selectedIds.has(u.id))
   const toggleSelectAll = () => {
     setSelectedIds((prev) => {
-      if (allSelected) return new Set()
       const next = new Set(prev)
-      users.forEach((u) => next.add(u.id))
+      if (allSelected) {
+        users.forEach((u) => next.delete(u.id))
+      } else {
+        users.forEach((u) => next.add(u.id))
+      }
       return next
     })
   }
@@ -636,20 +675,19 @@ export function UsersPage() {
   }
 
   const runBulkRevokePlan = async () => {
-    const targets = users.filter((u) => selectedIds.has(u.id) && u.role < 10)
-    if (targets.length === 0) {
-      toast.error('所选用户中没有普通用户')
+    if (selectedIds.size === 0) {
+      toast.error('请先选择用户')
       return
     }
     if (
       !window.confirm(
-        `确认取消所选 ${targets.length} 位用户的套餐？取消后其套餐模式密钥将被停用。`
+        `确认取消所选 ${selectedIds.size} 位用户的套餐？取消后其套餐模式密钥将被停用。`
       )
     )
       return
     setBulkBusy(true)
     try {
-      const res = await bulkRevokeAdminUserPlans(targets.map((u) => u.id))
+      const res = await bulkRevokeAdminUserPlans([...selectedIds])
       toast.success(`已取消 ${res.revoked} 份套餐`)
       await refresh()
     } catch (error) {
@@ -660,26 +698,24 @@ export function UsersPage() {
   }
 
   const runBulkPlan = async () => {
-    const targets = users.filter(
-      (u) => selectedIds.has(u.id) && u.role < 10
-    )
     if (bulkPlanId <= 0) {
       toast.error('请选择套餐')
       return
     }
-    if (targets.length === 0) {
-      toast.error('所选用户中没有可分配套餐的普通用户')
+    if (selectedIds.size === 0) {
+      toast.error('请先选择用户')
       return
     }
     setBulkBusy(true)
     try {
-      await assignAdminPlan({
-        userIds: targets.map((u) => u.id),
+      const created = await assignAdminPlan({
+        userIds: [...selectedIds],
         planId: bulkPlanId,
         days: Math.max(0, Number(bulkPlanDays) || 0),
         note: bulkPlanNote.trim(),
       })
-      toast.success(`已为 ${targets.length} 位用户分配套餐`)
+      const count = Array.isArray(created) ? created.length : selectedIds.size
+      toast.success(`已为 ${count} 位用户修改套餐`)
       setBulkPlanOpen(false)
       await refresh()
     } catch (error) {
@@ -794,6 +830,12 @@ export function UsersPage() {
               </span>
             )}
           </span>
+        )
+      case 'source':
+        return u.source === 'ldap' ? (
+          <Badge variant='default'>LDAP</Badge>
+        ) : (
+          <Badge variant='outline'>自建</Badge>
         )
       case 'status':
         return (
@@ -1020,9 +1062,31 @@ export function UsersPage() {
               <option value='0'>允许登录</option>
               <option value='1'>禁止登录</option>
             </select>
+            <select
+              value={sourceFilter}
+              onChange={(e) => {
+                setPage(1)
+                setSourceFilter(e.target.value)
+              }}
+              className={compactControlClass() + ' w-[104px]'}
+            >
+              <option value=''>全部来源</option>
+              <option value='local'>自建</option>
+              <option value='ldap'>LDAP</option>
+            </select>
             <span className='text-muted-foreground shrink-0 text-xs whitespace-nowrap'>
               共 {total} 人
             </span>
+            <Button
+              size='sm'
+              variant='outline'
+              className='shrink-0'
+              disabled={selectingAll || total === 0}
+              onClick={() => void selectAllFiltered()}
+              title='勾选当前搜索/筛选条件下的全部用户（跨页）'
+            >
+              {selectingAll ? '全选中…' : '全选筛选结果'}
+            </Button>
             <Button
               size='sm'
               variant='outline'
@@ -1084,7 +1148,17 @@ export function UsersPage() {
 
           {selectedIds.size > 0 && (
             <div className='bg-muted/30 mb-3 flex flex-wrap items-center gap-2 rounded-lg border p-2 text-xs'>
-              <span className='font-medium'>已选 {selectedIds.size} 人</span>
+              <span className='font-medium'>
+                已选 {selectedIds.size} 人（可跨页批量操作）
+              </span>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={selectingAll || total === 0}
+                onClick={() => void selectAllFiltered()}
+              >
+                {selectingAll ? '全选中…' : `全选筛选结果（${total} 人）`}
+              </Button>
               <Button
                 size='sm'
                 variant='outline'
@@ -1207,7 +1281,28 @@ export function UsersPage() {
             </Table>
           </div>
 
-          <div className='mt-3 flex items-center justify-end gap-2'>
+          <div className='mt-3 flex flex-wrap items-center justify-end gap-2 text-xs'>
+            <span className='text-muted-foreground'>
+              共 {total} 条，{totalPages} 页
+            </span>
+            <label className='flex items-center gap-1'>
+              <span className='text-muted-foreground'>每页</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value))
+                  setPage(1)
+                }}
+                className='border-border bg-background h-7 rounded-md border px-1.5 text-xs'
+              >
+                {[10, 20, 50, 100, 200].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+              <span className='text-muted-foreground'>条</span>
+            </label>
             <Button
               size='sm'
               variant='outline'
@@ -1216,7 +1311,7 @@ export function UsersPage() {
             >
               上一页
             </Button>
-            <span className='text-muted-foreground text-xs'>
+            <span className='text-muted-foreground'>
               {page} / {totalPages}
             </span>
             <Button
@@ -1227,6 +1322,41 @@ export function UsersPage() {
             >
               下一页
             </Button>
+            <span className='flex items-center gap-1'>
+              <span className='text-muted-foreground'>跳至</span>
+              <input
+                type='number'
+                min={1}
+                max={totalPages}
+                value={jumpPage}
+                onChange={(e) => setJumpPage(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    const n = Number(jumpPage)
+                    if (Number.isFinite(n) && n >= 1) {
+                      setPage(Math.min(totalPages, Math.max(1, Math.floor(n))))
+                      setJumpPage('')
+                    }
+                  }
+                }}
+                placeholder={String(page)}
+                className='border-border bg-background h-7 w-14 rounded-md border px-1.5 text-center text-xs tabular-nums'
+              />
+              <span className='text-muted-foreground'>页</span>
+              <Button
+                size='sm'
+                variant='outline'
+                onClick={() => {
+                  const n = Number(jumpPage)
+                  if (Number.isFinite(n) && n >= 1) {
+                    setPage(Math.min(totalPages, Math.max(1, Math.floor(n))))
+                    setJumpPage('')
+                  }
+                }}
+              >
+                跳转
+              </Button>
+            </span>
           </div>
         </SectionPageLayout.Content>
       </SectionPageLayout>
@@ -1275,7 +1405,7 @@ export function UsersPage() {
         open={bulkPlanOpen}
         onOpenChange={setBulkPlanOpen}
         title='批量修改套餐'
-        description={`为所选 ${selectedIds.size} 位用户修改/分配套餐（套餐绑定用户，同一用户只保留最新生效套餐）`}
+        description={`为所选 ${selectedIds.size} 位用户修改/分配套餐（支持跨页/全选筛选结果；管理员会自动跳过）`}
         footer={
           <Button onClick={() => void runBulkPlan()} disabled={bulkBusy}>
             {bulkBusy ? '分配中…' : '确认分配'}

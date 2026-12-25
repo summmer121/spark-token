@@ -160,8 +160,27 @@ func AssignPlan(c *gin.Context) {
 		return
 	}
 
-	created := make([]model.Subscription, 0, len(targets))
-	for _, userId := range targets {
+	// 平台管理员不受套餐规则约束，批量分配时自动跳过
+	eligible := make([]int, 0, len(targets))
+	if len(targets) > 0 {
+		var adminIds []int
+		model.DB.Model(&model.User{}).Where("id IN ? AND role >= ?", targets, common.RoleAdminUser).Pluck("id", &adminIds)
+		skip := make(map[int]bool, len(adminIds))
+		for _, id := range adminIds {
+			skip[id] = true
+		}
+		for _, id := range targets {
+			if !skip[id] {
+				eligible = append(eligible, id)
+			}
+		}
+	}
+	if len(eligible) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "所选用户中没有可分配套餐的普通用户"})
+		return
+	}
+	created := make([]model.Subscription, 0, len(eligible))
+	for _, userId := range eligible {
 		sub, err := model.AssignSubscription(userId, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})

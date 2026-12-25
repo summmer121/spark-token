@@ -133,8 +133,8 @@ func NewDefaultToken(user *User, name string) (*Token, error) {
 // ---- 管理端用户 CRUD ----
 
 // ListUsersForAdmin 管理端用户列表：按关键字/状态/分组/角色/登录权限筛选。
-func ListUsersForAdmin(keyword string, status *int, group string, role *int, loginDisabled *bool, available *int, startIdx, num int) ([]*User, int64, error) {
-	query := DB.Model(&User{}).Omit("password", "access_token")
+func buildAdminUsersQuery(keyword string, status *int, group string, role *int, loginDisabled *bool, available *int, source string) *gorm.DB {
+	query := DB.Model(&User{})
 	keyword = strings.TrimSpace(keyword)
 	if keyword != "" {
 		like := "%" + keyword + "%"
@@ -162,6 +162,13 @@ func ListUsersForAdmin(keyword string, status *int, group string, role *int, log
 	if loginDisabled != nil {
 		query = query.Where("login_disabled = ?", *loginDisabled)
 	}
+	if src := strings.TrimSpace(source); src != "" {
+		if src == "local" {
+			query = query.Where("(source = ? OR source = '' OR source IS NULL)", "local")
+		} else {
+			query = query.Where("source = ?", src)
+		}
+	}
 	if available != nil {
 		now := common.GetTimestamp()
 		cond := "(users.role >= ? OR (users.status = ? AND users.auto_groups IS NOT NULL AND users.auto_groups != '' AND EXISTS (SELECT 1 FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.user_id = users.id AND s.status = ? AND (s.end_at = 0 OR s.end_at > ?) AND p.status = ?)))"
@@ -172,6 +179,11 @@ func ListUsersForAdmin(keyword string, status *int, group string, role *int, log
 			query = query.Where("NOT "+cond, args...)
 		}
 	}
+	return query
+}
+
+func ListUsersForAdmin(keyword string, status *int, group string, role *int, loginDisabled *bool, available *int, source string, startIdx, num int) ([]*User, int64, error) {
+	query := buildAdminUsersQuery(keyword, status, group, role, loginDisabled, available, source).Omit("password", "access_token")
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -181,6 +193,15 @@ func ListUsersForAdmin(keyword string, status *int, group string, role *int, log
 		return nil, 0, err
 	}
 	return users, total, nil
+}
+
+// ListUserIdsForAdmin 返回符合筛选条件的全部用户 ID（用于跨页全选后批量操作）。
+func ListUserIdsForAdmin(keyword string, status *int, group string, role *int, loginDisabled *bool, available *int, source string) ([]int, error) {
+	var ids []int
+	if err := buildAdminUsersQuery(keyword, status, group, role, loginDisabled, available, source).Order("id asc").Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 func parseIntSafe(s string) (int, error) {
