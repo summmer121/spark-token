@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"strconv"
+
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-gonic/gin"
@@ -47,4 +49,19 @@ func GetMyPlanStatus(c *gin.Context) {
 		"pack_used":    user.PackUsed,
 		"pack_remaining": remaining,
 	})
+}
+
+
+// GetMyUsageInsights 普通用户用量洞察（按天用量 / 上下文分布 / TTFT 延迟 / 模型维度）。
+func GetMyUsageInsights(c *gin.Context) {
+	days, _ := strconv.Atoi(c.Query("days"))
+	if days <= 0 || days > 180 {
+		days = 30
+	}
+	data, err := model.GetUserUsageInsights(c.GetInt("id"), days, common.GetTimestamp())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, data)
 }
