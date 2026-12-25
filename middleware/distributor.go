@@ -172,7 +172,6 @@ func sortedUsableGroups(userGroup string) []string {
 	return groups
 }
 
-
 // sortedUsableGroupsForRequest 在会话测试中优先使用用户显式绑定的分组（auto_groups），
 // 没有绑定分组时回退旧的 UserUsableGroups 逻辑。
 func sortedUsableGroupsForRequest(c *gin.Context, userGroup string) []string {
@@ -218,8 +217,13 @@ func groupHasEnabledModel(group, modelName string) bool {
 	if group == "" || modelName == "" {
 		return false
 	}
-	for _, enabled := range model.GetGroupEnabledModels(group) {
-		if enabled == modelName {
+	allowed, defined := model.GetModelsByGroupNames([]string{group})
+	if !defined {
+		allowed = model.GetGroupEnabledModels(group)
+	}
+	resolved := model.ResolveModelAlias(modelName)
+	for _, enabled := range allowed {
+		if enabled == modelName || enabled == resolved {
 			return true
 		}
 	}

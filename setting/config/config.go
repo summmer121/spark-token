@@ -210,6 +210,10 @@ func updateConfigFromMap(config any, configMap map[string]string) error {
 			}
 			field.SetBool(boolValue)
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			if strings.TrimSpace(strValue) == "" {
+				field.SetInt(0)
+				continue
+			}
 			intValue, err := strconv.ParseInt(strValue, 10, 64)
 			if err != nil {
 				// 兼容 float 格式的字符串（如 "2.000000"）

@@ -15,13 +15,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/go-ldap/ldap/v3"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/model"
 	"github.com/summmer121/spark-token/service"
 	"github.com/summmer121/spark-token/setting/identity_setting"
 	"github.com/summmer121/spark-token/setting/system_setting"
-	"github.com/gin-gonic/gin"
-	"github.com/go-ldap/ldap/v3"
 	"gorm.io/gorm"
 )
 
@@ -132,13 +132,8 @@ func dialLDAP(cfg *identity_setting.IdentitySetting) (*ldap.Conn, error) {
 		conn.SetTimeout(10 * time.Second)
 		return conn, nil
 	}
+	// 显式启用 TLS/LDAPS 时绝不回退明文，避免绑定密码与用户密码被明文发送。
 	conn, err := dial(useTLS)
-	if err != nil && useTLS {
-		if plain, plainErr := dial(false); plainErr == nil {
-			common.SysLog(common.LogText("ldap TLS dial failed (%v), fallback to plain ldap", err))
-			return plain, nil
-		}
-	}
 	return conn, err
 }
 
@@ -332,7 +327,6 @@ func LogoutCASRedirect(c *gin.Context) {
 	c.Redirect(http.StatusFound, target)
 }
 
-
 // LoginCASRedirect 跳转到 CAS 登录页。
 func LoginCASRedirect(c *gin.Context) {
 	cfg := identity_setting.GetIdentitySetting()
@@ -377,7 +371,7 @@ type casXMLAttributes struct {
 }
 
 type casXMLSuccess struct {
-	User       string            `xml:"user"`
+	User       string           `xml:"user"`
 	Attributes casXMLAttributes `xml:"attributes"`
 }
 
@@ -480,6 +474,10 @@ func LoginCASCallback(c *gin.Context) {
 	}
 	if user.Status != common.UserStatusEnabled {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "User has been banned"})
+		return
+	}
+	if user.LoginDisabled {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "该账号已被禁止登录"})
 		return
 	}
 	c.Set("login_method", "cas")
@@ -828,12 +826,12 @@ func StartLDAPScheduler() {
 		lastSlot := ""
 		for now := range ticker.C {
 			sched := getLDAPSyncSchedule()
-			if sched.Mode == "off" {
-				continue
-			}
-			// 兼容旧的 interval_minutes 设置
+			// 兼容旧的 interval_minutes 设置：即使新 schedule 为 off，只要 legacyInterval>0 也要运行。
 			cfg := identity_setting.GetIdentitySetting()
 			legacyInterval := cfg.LDAPSyncIntervalMinutes
+			if sched.Mode == "off" && legacyInterval <= 0 {
+				continue
+			}
 			fire := false
 			slot := now.Format("2006-01-02 15:04")
 			if ldapScheduleMatches(sched, now) {

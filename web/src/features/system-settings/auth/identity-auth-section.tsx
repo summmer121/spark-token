@@ -361,14 +361,15 @@ export function IdentityAuthSection({ defaultValues }: Props) {
                       value: String(p.id),
                       label: p.title || `套餐 #${p.id}`,
                     }))
-                    const cur = String(values['identity_setting.default_plan_id'] ?? '')
+                    const rawCur = String(values['identity_setting.default_plan_id'] ?? '')
+                    const cur = rawCur === '0' ? '' : rawCur
                     if (cur && !list.some((p) => p.value === cur)) {
                       list.unshift({ value: cur, label: `套餐 #${cur}` })
                     }
                     return list
                   })(),
                 ]}
-                value={values['identity_setting.default_plan_id'] || '__none__'}
+                value={['', '0'].includes(String(values['identity_setting.default_plan_id'] ?? '')) ? '__none__' : String(values['identity_setting.default_plan_id'])}
                 onValueChange={(v) => {
                   if (!v) return
                   setValue(
@@ -387,9 +388,9 @@ export function IdentityAuthSection({ defaultValues }: Props) {
                       {p.title || `套餐 #${p.id}`}
                     </SelectItem>
                   ))}
-                  {values['identity_setting.default_plan_id'] &&
+                  {!['', '0'].includes(String(values['identity_setting.default_plan_id'] ?? '')) &&
                     !(plansQuery.data ?? []).some(
-                      (p) => String(p.id) === values['identity_setting.default_plan_id']
+                      (p) => String(p.id) === String(values['identity_setting.default_plan_id'])
                     ) && (
                       <SelectItem value={values['identity_setting.default_plan_id']}>
                         {`套餐 #${values['identity_setting.default_plan_id']}`}

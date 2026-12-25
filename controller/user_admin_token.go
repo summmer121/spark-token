@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/model"
-	"github.com/gin-gonic/gin"
 )
 
 // adminTokenDTO 管理端用户密钥视图（包含完整 key，便于管理员复制给用户）。
@@ -153,7 +153,13 @@ func AdminUpdateUserToken(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": toAdminTokenDTO(token)})
 		return
 	}
-	if err := model.DB.Model(&model.Token{}).Where("id = ?", payload.Id).Updates(updates).Error; err != nil {
+	if v, ok := updates["name"].(string); ok {
+		token.Name = v
+	}
+	if v, ok := updates["status"].(int); ok {
+		token.Status = v
+	}
+	if err := token.Update(); err != nil {
 		common.ApiError(c, err)
 		return
 	}

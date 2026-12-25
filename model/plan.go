@@ -220,19 +220,20 @@ func UpdatePlan(plan *Plan) error {
 
 func DeletePlan(id int) error {
 	var count int64
+	now := common.GetTimestamp()
 	if err := DB.Table("subscriptions AS s").
-		Joins("JOIN users AS us ON us.id = s.user_id").
-		Where("s.plan_id = ? AND s.status = ?", id, SubscriptionActive).
+		Joins("JOIN users AS us ON us.id = s.user_id AND us.deleted_at IS NULL").
+		Where("s.plan_id = ? AND s.status = ? AND (s.end_at = 0 OR s.end_at > ?)", id, SubscriptionActive, now).
 		Count(&count).Error; err != nil {
 		return err
 	}
 	if count > 0 {
 		return errors.New("该套餐还有生效中的订阅，请先停用这些订阅")
 	}
-	// 用户已删除留下的孤儿订阅不参与保护，直接清理掉，避免它们占着套餐。
+	// 用户已删除（软删）留下的孤儿订阅不参与保护，直接清理掉，避免它们占着套餐。
 	orphanIds := make([]int, 0)
 	if err := DB.Table("subscriptions AS s").
-		Joins("LEFT JOIN users AS us ON us.id = s.user_id").
+		Joins("LEFT JOIN users AS us ON us.id = s.user_id AND us.deleted_at IS NULL").
 		Where("s.plan_id = ? AND us.id IS NULL", id).
 		Pluck("s.id", &orphanIds).Error; err != nil {
 		return err
@@ -354,6 +355,10 @@ func AssignSubscription(userId, planId int, days int, note string, createdBy int
 	DB.Model(&Subscription{}).
 		Where("user_id = ? and status = ? and id <> ?", userId, SubscriptionActive, sub.Id).
 		Update("status", SubscriptionInactive)
+	// 重新分配套餐时恢复该用户此前因撤销套餐被停用的套餐模式密钥。
+	DB.Model(&Token{}).
+		Where("user_id = ? AND billing_mode = ? AND status = ?", userId, BillingModePlan, common.TokenStatusDisabled).
+		Update("status", common.TokenStatusEnabled)
 	return sub, nil
 }
 
@@ -441,7 +446,7 @@ func PlanUsageSummary(sub *Subscription, plan *Plan) []PlanWindowStatus {
 		windowStart, windowEnd := planWindowRange(sub, kind, now)
 		var used int64
 		DB.Model(&PlanUsage{}).
-			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), windowEnd).
+			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planBucketStart(windowEnd)).
 			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
 		windows = append(windows, PlanWindowStatus{
 			Kind:    kind,
@@ -461,36 +466,91 @@ func RecordPlanUsage(tokenId int, modelName, group string, promptTokens, complet
 	RecordPlanUsageWithQuota(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, 0)
 }
 
-// RecordPlanUsageWithQuota 记录一次成功请求的用量；钱包余额套餐同时累计实际扣费额度 quota。
-func RecordPlanUsageWithQuota(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens int, quota int) {
-	sub, plan, err := GetActiveSubscriptionByToken(tokenId)
+// CheckPlanQuotaForUser 按用户当前生效订阅校验套餐窗口（用于会话测试临时 Key Id=0 的场景）。
+func CheckPlanQuotaForUser(userId int, modelName, group string) *PlanQuotaError {
+	if userId <= 0 || IsAdmin(userId) {
+		return nil
+	}
+	sub, plan, err := GetActiveSubscriptionByUser(userId)
+	if err != nil || sub == nil || plan == nil {
+		return nil
+	}
+	return checkPlanQuotaForSub(sub, plan, modelName, group)
+}
+
+func checkPlanQuotaForSub(sub *Subscription, plan *Plan, modelName, group string) *PlanQuotaError {
+	_ = modelName
+	if !plan.matchesGroup(group) {
+		return nil
+	}
+	now := common.GetTimestamp()
+	if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
+		used := planWalletUsed(sub.Id)
+		limit := plan.WalletQuota
+		if limit > 0 && used >= limit {
+			return &PlanQuotaError{Window: "wallet", PlanTitle: plan.Title, Used: used, Limit: limit, ResetHint: "充值或联系管理员调整套餐"}
+		}
+		return nil
+	}
+	for _, kind := range []string{PlanWindow5h, PlanWindow1d, PlanWindow7d, PlanWindow30d} {
+		limit := plan.windowLimit(kind)
+		if limit <= 0 {
+			continue
+		}
+		windowStart, windowEnd := planWindowRange(sub, kind, now)
+		var used int64
+		DB.Model(&PlanUsage{}).
+			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planBucketStart(windowEnd)).
+			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
+		if used >= limit {
+			return &PlanQuotaError{Window: kind, PlanTitle: plan.Title, Used: used, Limit: limit, ResetHint: time.Unix(windowEnd, 0).Format("01-02 15:04")}
+		}
+	}
+	return nil
+}
+
+// RecordPlanUsageForUser 按用户当前生效订阅记录会话测试用量。
+func RecordPlanUsageForUser(userId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int) {
+	if userId <= 0 || IsAdmin(userId) {
+		return
+	}
+	sub, plan, err := GetActiveSubscriptionByUser(userId)
 	if err != nil || sub == nil || plan == nil {
 		return
 	}
-	// 套餐对所有模型生效（不再按模型范围过滤）；逐步收敛到仅分组范围校验
+	recordPlanUsageForSub(sub, plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+}
+
+func recordPlanUsageForSub(sub *Subscription, plan *Plan, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int) {
 	if !plan.matchesGroup(group) {
 		return
 	}
 	_ = modelName
-	// prompt_tokens 已经包含缓存命中的部分，所以不能直接再加一遍：
-	// 先按比例替换掉缓存部分，再计入总量。
 	cache := int64(cacheTokens)
 	if cache > int64(promptTokens) {
 		cache = int64(promptTokens)
 	}
 	tokens := int64(promptTokens+completionTokens) - cache + int64(math.Round(float64(cache)*plan.CacheRatio))
 	if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
-		tokens = 0 // 钱包余额套餐只累计额度
+		tokens = 0
 	}
 	if tokens <= 0 && quota <= 0 {
 		return
 	}
 	bucket := planBucketStart(common.GetTimestamp())
 	usage := PlanUsage{SubscriptionId: sub.Id, BucketTs: bucket, Tokens: tokens, Quota: int64(quota), Requests: 1}
-	// 主键 upsert：SQLite/MySQL/PG 都支持 ON CONFLICT 语义的 GORM 写法
 	if err := DB.Clauses(clauseOnConflictAdd(&usage)).Create(&usage).Error; err != nil {
 		common.SysError("failed to record plan usage: " + err.Error())
 	}
+}
+
+// RecordPlanUsageWithQuota 记录一次成功请求的用量；钱包余额套餐同时累计实际扣费额度 quota。
+func RecordPlanUsageWithQuota(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens int, quota int) {
+	sub, plan, err := GetActiveSubscriptionByToken(tokenId)
+	if err != nil || sub == nil || plan == nil {
+		return
+	}
+	recordPlanUsageForSub(sub, plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
 }
 
 // RecordPlanBlocked 记录一次「套餐超限被拒」，用于报表统计。
@@ -550,7 +610,7 @@ func CheckPlanQuota(tokenId int, modelName, group string) *PlanQuotaError {
 		windowStart, windowEnd := planWindowRange(sub, kind, now)
 		var used int64
 		DB.Model(&PlanUsage{}).
-			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), windowEnd).
+			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planBucketStart(windowEnd)).
 			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
 		if used >= limit {
 			return &PlanQuotaError{
@@ -721,14 +781,14 @@ type SubscriptionDetailRow struct {
 	BillingType string             `json:"billing_type"`
 	WalletQuota int64              `json:"wallet_quota"`
 	WalletUsed  int64              `json:"wallet_used"`
-	PlanId    int                `json:"plan_id"`
-	PlanTitle string             `json:"plan_title"`
-	Status    int                `json:"status"`
-	StartAt   int64              `json:"start_at"`
-	EndAt     int64              `json:"end_at"`
-	Note      string             `json:"note"`
-	Blocked   bool               `json:"blocked"`
-	Windows   []PlanWindowStatus `json:"windows"`
+	PlanId      int                `json:"plan_id"`
+	PlanTitle   string             `json:"plan_title"`
+	Status      int                `json:"status"`
+	StartAt     int64              `json:"start_at"`
+	EndAt       int64              `json:"end_at"`
+	Note        string             `json:"note"`
+	Blocked     bool               `json:"blocked"`
+	Windows     []PlanWindowStatus `json:"windows"`
 }
 
 // ListSubscriptionDetails 订阅明细列表；status 为空表示全部。
@@ -785,14 +845,14 @@ func ListSubscriptionDetails(status *int) ([]SubscriptionDetailRow, error) {
 			BillingType: billingType,
 			WalletQuota: plan.WalletQuota,
 			WalletUsed:  walletUsed,
-			PlanId:    plan.Id,
-			PlanTitle: plan.Title,
-			Status:    sub.Status,
-			StartAt:   sub.StartAt,
-			EndAt:     sub.EndAt,
-			Note:      sub.Note,
-			Blocked:   blocked && sub.Status == SubscriptionActive && (sub.EndAt == 0 || sub.EndAt > now),
-			Windows:   windows,
+			PlanId:      plan.Id,
+			PlanTitle:   plan.Title,
+			Status:      sub.Status,
+			StartAt:     sub.StartAt,
+			EndAt:       sub.EndAt,
+			Note:        sub.Note,
+			Blocked:     blocked && sub.Status == SubscriptionActive && (sub.EndAt == 0 || sub.EndAt > now),
+			Windows:     windows,
 		})
 	}
 	return rows, nil
@@ -803,8 +863,8 @@ type PlanUsageDailyKey struct {
 	Day      string `json:"day"`
 	UserId   int    `json:"user_id"`
 	UserName string `json:"user_name"`
-	Tokens    int64  `json:"tokens"`
-	Requests  int64  `json:"requests"`
+	Tokens   int64  `json:"tokens"`
+	Requests int64  `json:"requests"`
 }
 
 func GetPlanUsageDailyByKey(start, end int64, planId int) ([]PlanUsageDailyKey, error) {

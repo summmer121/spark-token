@@ -50,6 +50,9 @@ func playgroundRelay(c *gin.Context, format types.RelayFormat) {
 		gatewayError = types.NewError(err, types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
 		return
 	}
+	// Responses/Messages/Images 路由会提前把 URL 改写成 /v1/...，GenRelayInfo 依赖路径前缀判断会丢标志；
+	// 此处显式标记会话测试，保证临时 Key(Id=0) 走与 /pg/chat/completions 一致的计费分支。
+	relayInfo.IsPlayground = true
 
 	userId := c.GetInt("id")
 
@@ -86,6 +89,10 @@ func playgroundRelay(c *gin.Context, format types.RelayFormat) {
 		UnlimitedQuota: true,
 	}
 	_ = middleware.SetupContextForToken(c, tempToken)
+	if tempToken.Group != "" {
+		relayInfo.TokenGroup = tempToken.Group
+	}
+	c.Set("is_playground", true)
 
 	Relay(c, format)
 }

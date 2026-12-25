@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/model"
-	"github.com/gin-gonic/gin"
 )
 
 func ListPlans(c *gin.Context) {
@@ -21,19 +21,19 @@ func ListPlans(c *gin.Context) {
 }
 
 type planPayload struct {
-	Id         int     `json:"id"`
-	Title      string  `json:"title"`
-	Window5h   int64   `json:"window_5h"`
-	Window1d   int64   `json:"window_1d"`
-	Window7d   int64   `json:"window_7d"`
-	Window30d  int64   `json:"window_30d"`
-	CacheRatio float64 `json:"cache_ratio"`
+	Id               int     `json:"id"`
+	Title            string  `json:"title"`
+	Window5h         int64   `json:"window_5h"`
+	Window1d         int64   `json:"window_1d"`
+	Window7d         int64   `json:"window_7d"`
+	Window30d        int64   `json:"window_30d"`
+	CacheRatio       float64 `json:"cache_ratio"`
 	BillingType      string  `json:"billing_type"`
 	WalletBalanceUsd float64 `json:"wallet_balance_usd"`
 	WalletQuota      int64   `json:"wallet_quota"`
-	ModelScope string  `json:"model_scope"`
-	GroupScope string  `json:"group_scope"`
-	Status     int     `json:"status"`
+	ModelScope       string  `json:"model_scope"`
+	GroupScope       string  `json:"group_scope"`
+	Status           int     `json:"status"`
 }
 
 func SavePlan(c *gin.Context) {
@@ -76,10 +76,7 @@ func SavePlan(c *gin.Context) {
 	if billingType == model.PlanBillingWallet {
 		plan.Window5h, plan.Window1d, plan.Window7d, plan.Window30d = 0, 0, 0, 0
 	}
-	if plan.Status == 0 {
-		plan.Status = model.PlanStatusEnabled
-	}
-
+	// Status 显式来自前端（1 启用 / 0 停用），不再把 0 强制改回启用。
 	var err error
 	if payload.Id > 0 {
 		plan.Id = payload.Id

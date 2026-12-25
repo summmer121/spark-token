@@ -6,34 +6,35 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/model"
 	"github.com/summmer121/spark-token/setting/identity_setting"
-	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 )
 
 // adminUserDTO 管理端用户列表返回结构（绝不包含密码哈希）。
 type adminUserDTO struct {
-	Id           int      `json:"id"`
-	Username     string   `json:"username"`
-	DisplayName  string   `json:"display_name"`
-	Role         int      `json:"role"`
-	Status        int      `json:"status"`
-	LoginDisabled bool     `json:"login_disabled"`
-	Email        string   `json:"email"`
-	Phone        string   `json:"phone"`
-	Department   string   `json:"department"`
-	AutoGroups   []string `json:"auto_groups"`
-	Source       string   `json:"source"`
-	PackTotal    int64    `json:"pack_total"`
-	PackUsed     int64    `json:"pack_used"`
-	TodayTokens  int64    `json:"today_tokens"`
-	CreatedAt    int64    `json:"created_at"`
-	LastLoginAt   int64    `json:"last_login_at"`
-	TokenCount    int64    `json:"token_count"`
-	KeyId         int      `json:"key_id"`
-	KeyMasked     string   `json:"key_masked"`
+	Id                int      `json:"id"`
+	Username          string   `json:"username"`
+	DisplayName       string   `json:"display_name"`
+	Role              int      `json:"role"`
+	Status            int      `json:"status"`
+	LoginDisabled     bool     `json:"login_disabled"`
+	Email             string   `json:"email"`
+	Phone             string   `json:"phone"`
+	Department        string   `json:"department"`
+	Remark            string   `json:"remark"`
+	AutoGroups        []string `json:"auto_groups"`
+	Source            string   `json:"source"`
+	PackTotal         int64    `json:"pack_total"`
+	PackUsed          int64    `json:"pack_used"`
+	TodayTokens       int64    `json:"today_tokens"`
+	CreatedAt         int64    `json:"created_at"`
+	LastLoginAt       int64    `json:"last_login_at"`
+	TokenCount        int64    `json:"token_count"`
+	KeyId             int      `json:"key_id"`
+	KeyMasked         string   `json:"key_masked"`
 	PlanTitle         string   `json:"plan_title"`
 	PlanExpiresAt     int64    `json:"plan_expires_at"`
 	SubscriptionId    int      `json:"subscription_id"`
@@ -47,23 +48,24 @@ func toAdminUserDTO(user *model.User, tokenCount int64) adminUserDTO {
 
 func toAdminUserDTOWithUsage(user *model.User, tokenCount, todayTokens int64) adminUserDTO {
 	return adminUserDTO{
-		Id:          user.Id,
-		Username:    user.Username,
-		DisplayName: user.DisplayName,
+		Id:            user.Id,
+		Username:      user.Username,
+		DisplayName:   user.DisplayName,
 		Role:          user.Role,
 		Status:        user.Status,
 		LoginDisabled: user.LoginDisabled,
-		Email:       user.Email,
-		Phone:       user.Phone,
-		Department:  user.Department,
-		AutoGroups:  user.AutoGroupList(),
-		Source:      user.Source,
-		PackTotal:   user.PackTotal,
-		PackUsed:    user.PackUsed,
-		TodayTokens: todayTokens,
-		CreatedAt:   user.CreatedAt,
-		LastLoginAt: user.LastLoginAt,
-		TokenCount:  tokenCount,
+		Email:         user.Email,
+		Phone:         user.Phone,
+		Department:    user.Department,
+		Remark:        user.Remark,
+		AutoGroups:    user.AutoGroupList(),
+		Source:        user.Source,
+		PackTotal:     user.PackTotal,
+		PackUsed:      user.PackUsed,
+		TodayTokens:   todayTokens,
+		CreatedAt:     user.CreatedAt,
+		LastLoginAt:   user.LastLoginAt,
+		TokenCount:    tokenCount,
 	}
 }
 
@@ -267,16 +269,16 @@ func AdminCreateUser(c *gin.Context) {
 }
 
 type adminUpdateUserPayload struct {
-	Id          int      `json:"id"`
-	DisplayName string   `json:"display_name"`
-	Email       string   `json:"email"`
-	Phone       string   `json:"phone"`
-	Department  string   `json:"department"`
+	Id          int       `json:"id"`
+	DisplayName string    `json:"display_name"`
+	Email       string    `json:"email"`
+	Phone       string    `json:"phone"`
+	Department  string    `json:"department"`
 	AutoGroups  *[]string `json:"auto_groups"`
 	Role        *int      `json:"role"`
 	Status      int       `json:"status"`
-	Remark      string   `json:"remark"`
-	Password    string   `json:"password"`
+	Remark      *string   `json:"remark"`
+	Password    string    `json:"password"`
 }
 
 // AdminUpdateUser 管理端：编辑用户信息 / 分组绑定 / 状态。
@@ -295,6 +297,11 @@ func AdminUpdateUser(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	myRole := c.GetInt("role")
+	if !canManageTargetRole(myRole, user.Role) {
+		common.ApiErrorT(c, "无权操作同级或更高级别账号")
+		return
+	}
 	if payload.Status == 0 {
 		payload.Status = user.Status
 	}
@@ -302,7 +309,9 @@ func AdminUpdateUser(c *gin.Context) {
 	user.Email = strings.TrimSpace(payload.Email)
 	user.Phone = strings.TrimSpace(payload.Phone)
 	user.Department = strings.TrimSpace(payload.Department)
-	user.Remark = payload.Remark
+	if payload.Remark != nil {
+		user.Remark = *payload.Remark
+	}
 	user.Status = payload.Status
 	if payload.AutoGroups != nil {
 		user.AutoGroups = model.JoinGroupNames(*payload.AutoGroups)
@@ -311,6 +320,10 @@ func AdminUpdateUser(c *gin.Context) {
 		role := *payload.Role
 		if role != common.RoleCommonUser && role != common.RoleAdminUser {
 			common.ApiErrorT(c, "不支持的角色")
+			return
+		}
+		if !canManageTargetRole(myRole, role) {
+			common.ApiErrorT(c, "无权授予同级或更高级别角色")
 			return
 		}
 		if user.Role >= common.RoleRootUser {
@@ -357,6 +370,15 @@ func AdminResetUserPassword(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
 		common.ApiErrorT(c, "无效的用户 ID")
+		return
+	}
+	target, err := model.GetUserForAdmin(id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !canManageTargetRole(c.GetInt("role"), target.Role) {
+		common.ApiErrorT(c, "无权重置同级或更高级别账号密码")
 		return
 	}
 	var payload adminResetPasswordPayload
@@ -679,11 +701,15 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 			}
 		}
 	}
-	for userId, tk := range firstToken {
+	for _, userId := range userIds {
+		tk, hasToken := firstToken[userId]
 		title := ""
-		expiresAt := tk.ExpiredTime
-		if expiresAt == 0 {
-			expiresAt = -1
+		expiresAt := int64(-1)
+		if hasToken {
+			expiresAt = tk.ExpiredTime
+			if expiresAt == 0 {
+				expiresAt = -1
+			}
 		}
 		hasPlan := false
 		subscriptionId := 0
@@ -699,12 +725,16 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 			}
 		}
 		if title == "" {
-			switch model.NormalizeBillingMode(tk.BillingMode) {
-			case model.BillingModeTokenPack:
-				title = "Token 包"
-			case model.BillingModeWallet:
-				title = "钱包余额"
-			default:
+			if hasToken {
+				switch model.NormalizeBillingMode(tk.BillingMode) {
+				case model.BillingModeTokenPack:
+					title = "Token 包"
+				case model.BillingModeWallet:
+					title = "钱包余额"
+				default:
+					title = "未分配"
+				}
+			} else if !hasPlan {
 				title = "未分配"
 			}
 		}

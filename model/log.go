@@ -454,7 +454,8 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	common.SetContextKey(c, constant.ContextKeyConsumeLog, &params)
 
 	// 各计费模式独立于日志开关：即使不保存消费日志也要计量/扣费。
-	if params.TokenId > 0 && (params.Quota > 0 || params.PromptTokens > 0 || params.CompletionTokens > 0) {
+	isPlayground := c != nil && c.GetBool("is_playground")
+	if (params.TokenId > 0 || isPlayground) && (params.Quota > 0 || params.PromptTokens > 0 || params.CompletionTokens > 0) {
 		cacheTokens := 0
 		if params.Other != nil {
 			cacheTokens = int(numericFromOther(params.Other.public["cache_tokens"]))
@@ -462,8 +463,11 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		if c != nil && common.GetContextKeyBool(c, constant.ContextKeyUserPackPaid) {
 			// 本次请求由用户级叠加包兜底：消耗记到用户的共享额度池。
 			RecordUserPackUsage(userId, params.PromptTokens, params.CompletionTokens, cacheTokens)
-		} else {
+		} else if params.TokenId > 0 {
 			RecordTokenBillingUsage(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota)
+		} else if isPlayground {
+			// 会话测试临时 Key Id=0：按用户当前订阅计量，避免会话测试绕过套餐窗口。
+			RecordPlanUsageForUser(userId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota)
 		}
 	}
 	if !common.LogConsumeEnabled {

@@ -186,18 +186,36 @@ func GetModelsByGroupNames(names []string) ([]string, bool) {
 		return nil, false
 	}
 	var groups []ModelGroup
-	if err := DB.Where("name IN ?", clean).Find(&groups).Error; err != nil || len(groups) == 0 {
+	if err := DB.Where("name IN ?", clean).Find(&groups).Error; err != nil {
 		return nil, false
+	}
+	byName := make(map[string]ModelGroup, len(groups))
+	for i := range groups {
+		byName[groups[i].Name] = groups[i]
 	}
 	seen := make(map[string]struct{})
 	out := make([]string, 0)
-	for i := range groups {
-		for _, name := range parseModelGroupList(groups[i].Models) {
-			if _, ok := seen[name]; ok {
-				continue
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return
+		}
+		if _, ok := seen[name]; ok {
+			return
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	for _, groupName := range clean {
+		if g, ok := byName[groupName]; ok {
+			for _, m := range parseModelGroupList(g.Models) {
+				add(m)
 			}
-			seen[name] = struct{}{}
-			out = append(out, name)
+			continue
+		}
+		// 分组管理尚无该组记录时按通道 abilities 回退，但不再当作「未定义=放行全部模型」。
+		for _, m := range GetGroupEnabledModels(groupName) {
+			add(m)
 		}
 	}
 	return out, true
@@ -257,11 +275,11 @@ func SeedModelGroupsFromChannels() (int, error) {
 		}
 		sort.Strings(list)
 		group := &ModelGroup{
-			Name:        name,
-			Models:      strings.Join(list, ","),
-			ModelList:   list,
-			CreatedAt:   now,
-			UpdatedAt:   now,
+			Name:      name,
+			Models:    strings.Join(list, ","),
+			ModelList: list,
+			CreatedAt: now,
+			UpdatedAt: now,
 		}
 		if err := DB.Create(group).Error; err != nil {
 			return created, err

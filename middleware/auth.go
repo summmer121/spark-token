@@ -552,16 +552,20 @@ func tokenGroupAllowed(userId int, group string) bool {
 	if group == "" {
 		return false
 	}
-	if _, ok := service.GetUserUsableGroups("default")[group]; ok {
-		return true
+	if model.IsAdmin(userId) {
+		return service.IsUsableGroupName(group) || group == "default"
 	}
-	// 允许管理员在用户管理里分配给用户的分组（auto_groups），即使该分组不在旧 UserUsableGroups 列表里。
-	if ratio_setting.ContainsGroupRatio(group) {
-		for _, bound := range model.GetUserAutoGroups(userId) {
-			if strings.TrimSpace(bound) == group {
+	// 已显式绑定分组的用户，Key 只允许使用绑定分组，不再回退旧的全局可选分组列表。
+	if bound := model.GetUserAutoGroups(userId); len(bound) > 0 {
+		for _, g := range bound {
+			if strings.TrimSpace(g) == group && service.IsUsableGroupName(group) {
 				return true
 			}
 		}
+		return false
+	}
+	if _, ok := service.GetUserUsableGroups("default")[group]; ok {
+		return true
 	}
 	return false
 }

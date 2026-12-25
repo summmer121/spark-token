@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/samber/lo"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/constant"
 	"github.com/summmer121/spark-token/model"
@@ -21,8 +23,6 @@ import (
 	"github.com/summmer121/spark-token/service"
 	"github.com/summmer121/spark-token/setting/operation_setting"
 	"github.com/summmer121/spark-token/setting/ratio_setting"
-	"github.com/gin-gonic/gin"
-	"github.com/samber/lo"
 )
 
 // https://platform.openai.com/docs/api-reference/models/list
@@ -243,6 +243,9 @@ func ListModels(c *gin.Context, modelType int) {
 		}
 	}
 	models := service.GetGroupsEnabledModels(ownerGroups)
+	if allowed, defined := model.GetModelsByGroupNames(ownerGroups); defined {
+		models = allowed
+	}
 	for _, modelName := range models {
 		if modelLimitEnable {
 			matchingName := ratio_setting.RoutingMatchModelName(modelName)

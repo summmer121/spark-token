@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/summmer121/spark-token/common"
-	"github.com/summmer121/spark-token/model"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/model"
 )
 
 const RefreshCookieName = "spark_token_refresh"
@@ -149,7 +149,7 @@ func ValidateLoginSession(identity AuthIdentity) (*model.UserSession, *model.Use
 	if err != nil {
 		return nil, nil, err
 	}
-	if user.Status != common.UserStatusEnabled || user.AuthVersion != identity.UserAuthVersion {
+	if user.Status != common.UserStatusEnabled || user.LoginDisabled || user.AuthVersion != identity.UserAuthVersion {
 		return nil, nil, ErrLoginSessionRevoked
 	}
 	return session, user, nil

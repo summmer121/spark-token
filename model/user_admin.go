@@ -396,7 +396,8 @@ func DeleteUserForAdmin(id int) error {
 	if err := DB.Model(&Subscription{}).Where("user_id = ? AND status = ?", id, SubscriptionActive).Update("status", SubscriptionInactive).Error; err != nil {
 		return err
 	}
-	if err := DB.Delete(&User{}, id).Error; err != nil {
+	// 用户名有唯一索引且不包含 deleted_at，软删会导致同名账号再也无法创建/CAS 重新登录；这里直接硬删除用户行。
+	if err := DB.Unscoped().Delete(&User{}, id).Error; err != nil {
 		return err
 	}
 	_, _ = RevokeAllUserSessions(id, "user_deleted")

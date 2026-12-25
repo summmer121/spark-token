@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/constant"
 	"github.com/summmer121/spark-token/model"
 	relaycommon "github.com/summmer121/spark-token/relay/common"
 	"github.com/summmer121/spark-token/relaykit/types"
-	"github.com/gin-gonic/gin"
 )
 
 // ErrorCodeInsufficientPlanQuota 是套餐窗口用尽的错误码，
@@ -49,11 +49,27 @@ func planWindowLabel(kind string) string {
 // EnforcePlanQuota 在转发前检查密钥的套餐窗口；超限直接拒绝（用户指定策略）。
 // 没有绑定套餐时直接放行，走钱包余额。
 func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.GatewayError {
-	if relayInfo == nil || relayInfo.IsPlayground || relayInfo.TokenId <= 0 {
+	if relayInfo == nil {
 		return nil
 	}
 	// 平台管理员不受套餐 / 限量规则限制
 	if relayInfo.UserId > 0 && model.IsAdmin(relayInfo.UserId) {
+		return nil
+	}
+	// 会话测试使用临时 Key（Id=0），同样按用户当前生效订阅校验窗口与累计用量。
+	if relayInfo.IsPlayground {
+		group := relayInfo.UsingGroup
+		if group == "" {
+			group = common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+		}
+		if quotaErr := model.CheckPlanQuotaForUser(relayInfo.UserId, relayInfo.OriginModelName, group); quotaErr != nil {
+			message := fmt.Sprintf("套餐额度已耗尽（会话测试）：%s 窗口已用 %s / %s，将于 %s 重置",
+				planWindowLabel(quotaErr.Window), humanTokens(quotaErr.Used), humanTokens(quotaErr.Limit), quotaErr.ResetHint)
+			return types.NewErrorWithStatusCode(errors.New(message), ErrorCodeInsufficientPlanQuota, http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
+		}
+		return nil
+	}
+	if relayInfo.TokenId <= 0 {
 		return nil
 	}
 	token, tokenErr := model.GetTokenById(relayInfo.TokenId)

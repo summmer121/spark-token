@@ -3,12 +3,12 @@ package service
 import (
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/constant"
 	"github.com/summmer121/spark-token/model"
 	"github.com/summmer121/spark-token/setting"
 	"github.com/summmer121/spark-token/setting/ratio_setting"
-	"github.com/gin-gonic/gin"
 )
 
 func GetUserUsableGroups(userGroup string) map[string]string {
@@ -72,6 +72,15 @@ func GetUserAutoGroup(userGroup string) []string {
 
 // FilterUserTokenAutoGroups applies current permissions before the current
 // per-token limit. It intentionally does not fall back to the global Auto list.
+// IsUsableGroupName 判定分组名是否有效：GroupRatio 已登记，或「分组管理」已有该分组记录。
+func IsUsableGroupName(groupName string) bool {
+	groupName = strings.TrimSpace(groupName)
+	if groupName == "" || groupName == "auto" {
+		return false
+	}
+	return ratio_setting.ContainsGroupRatio(groupName) || len(model.GroupModelNames(groupName)) > 0
+}
+
 func FilterUserTokenAutoGroups(userGroup string, groups []string) []string {
 	maxCount := setting.GetMaxTokenAutoGroups()
 	filtered := make([]string, 0, min(len(groups), maxCount))
@@ -122,7 +131,7 @@ func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
 				if _, ok := boundSet[g]; !ok {
 					continue
 				}
-				if !ratio_setting.ContainsGroupRatio(g) {
+				if !IsUsableGroupName(g) {
 					continue
 				}
 				if _, ok := seen[g]; ok {
@@ -141,25 +150,29 @@ func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
 // 管理员放行；普通用户优先按用户管理里绑定的 auto_groups 判断，未绑定时回退旧的 UserUsableGroups。
 func UserMayUseGroup(c *gin.Context, group string) bool {
 	group = strings.TrimSpace(group)
-	if group == "" || group == "auto" {
+	if group == "" {
 		return true
 	}
 	if c.GetInt("role") >= common.RoleAdminUser {
 		return true
+	}
+	if group == "auto" {
+		// 普通用户不允许裸 auto 越过绑定分组；自动选组只在其绑定分组内解析。
+		return false
 	}
 	userId := c.GetInt("id")
 	if userId > 0 {
 		if bound := model.GetUserAutoGroups(userId); len(bound) > 0 {
 			for _, g := range bound {
 				if strings.TrimSpace(g) == group {
-					return ratio_setting.ContainsGroupRatio(group) || len(model.GroupModelNames(group)) > 0
+					return IsUsableGroupName(group)
 				}
 			}
 			return false
 		}
 	}
 	userGroup, _ := model.GetUserGroup(userId, false)
-	return GroupInUserUsableGroups(strings.TrimSpace(userGroup), group) && ratio_setting.ContainsGroupRatio(group)
+	return GroupInUserUsableGroups(strings.TrimSpace(userGroup), group) && IsUsableGroupName(group)
 }
 
 // GetGroupsEnabledModels 按 groups 顺序获取各分组启用的模型并去重
