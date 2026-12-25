@@ -109,6 +109,42 @@ export function ApiKeyPlanCell(props: { tokenId: number }) {
     )
   }
 
+  if (status.billing_type === 'wallet') {
+    const used = Number(status.wallet_used ?? 0)
+    const limit = Number(status.wallet_quota ?? 0)
+    const ratio = limit > 0 ? Math.min(1, used / limit) : 0
+    const tooltip = [
+      status.plan_title || '钱包余额套餐',
+      `已用 $${(used / 500000).toFixed(2)} / 额度 $${(limit / 500000).toFixed(2)}`,
+      '套餐按钱包余额额度计费',
+    ].join('\n')
+    return (
+      <div className='min-w-0 space-y-1' title={tooltip}>
+        <div className='flex items-center gap-1.5'>
+          <span className='truncate text-xs font-medium'>
+            {status.plan_title || '钱包余额套餐'}
+          </span>
+          {status.blocked && (
+            <span className='text-destructive text-[10px] font-medium'>
+              {t('Exhausted')}
+            </span>
+          )}
+        </div>
+        <div className='bg-muted h-1.5 w-24 overflow-hidden rounded-full'>
+          <div
+            className={`h-full rounded-full ${
+              ratio >= 0.9 ? 'bg-destructive' : ratio >= 0.7 ? 'bg-amber-500' : 'bg-primary'
+            }`}
+            style={{ width: `${limit > 0 ? Math.max(2, ratio * 100) : 100}%` }}
+          />
+        </div>
+        <div className='text-muted-foreground text-[10px] tabular-nums'>
+          ${(used / 500000).toFixed(2)}/${(limit / 500000).toFixed(2)}
+        </div>
+      </div>
+    )
+  }
+
   const limited = (status.windows ?? []).filter((window) => window.limit > 0)
   // 默认展示 5 小时窗口（最直观），若 5h 不限则回退到最紧张的那个
   const focus =

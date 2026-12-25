@@ -35,6 +35,8 @@ import { getModels, searchModels, getVendors } from '../api'
 import { DEFAULT_PAGE_SIZE } from '../constants'
 import { modelsQueryKeys, vendorsQueryKeys } from '../lib'
 import { DataTableBulkActions } from './data-table-bulk-actions'
+import { ModelsPrimaryButtons } from './models-primary-buttons'
+import { PricingPresetsButton } from '@/features/model-pricing/presets-dialog'
 import { useModelsColumns } from './models-columns'
 import { useModels } from './models-provider'
 
@@ -245,6 +247,12 @@ export function ModelsTable() {
       ]}
       toolbarProps={{
         customSearch: null,
+        preActions: (
+          <div className='flex flex-wrap items-center gap-2'>
+            <ModelsPrimaryButtons />
+            <PricingPresetsButton />
+          </div>
+        ),
         filters: [
           {
             columnId: 'status',

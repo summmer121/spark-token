@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Plus, MoreHorizontal, List, AlertCircle } from 'lucide-react'
+import { MoreHorizontal, List, AlertCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -34,13 +34,8 @@ import { useModels } from './models-provider'
 
 export function ModelsPrimaryButtons() {
   const { t } = useTranslation()
-  const { setOpen, setCurrentRow } = useModels()
+  const { setOpen } = useModels()
   const canPrice = useCanEditModelPricing()
-
-  const handleCreateModel = () => {
-    setCurrentRow(null)
-    setOpen('create-model')
-  }
 
   const handleMissingModels = () => {
     setOpen('missing-models')
@@ -68,12 +63,6 @@ export function ModelsPrimaryButtons() {
           {t('Sync pricing')}
         </Button>
       )}
-      {/* Create Model */}
-      <Button onClick={handleCreateModel} size='sm'>
-        <Plus className='h-4 w-4' />
-        {t('Add Model')}
-      </Button>
-
       {/* More Actions */}
       <DropdownMenu>
         <DropdownMenuTrigger

@@ -20,6 +20,9 @@ export type PlanStatus = {
   cache_ratio: number
   windows: PlanWindow[]
   blocked: boolean
+  billing_type?: 'token' | 'wallet'
+  wallet_quota?: number
+  wallet_used?: number
   billing_mode?: BillingMode
   token_pack_total?: number
   token_pack_used?: number
@@ -36,6 +39,8 @@ export type Plan = {
   window_7d: number
   window_30d: number
   cache_ratio: number
+  billing_type: 'token' | 'wallet'
+  wallet_quota: number
   model_scope: string
   group_scope: string
   status: number

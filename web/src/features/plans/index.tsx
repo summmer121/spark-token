@@ -27,6 +27,7 @@ import {
 import { fromM, formatM, toM } from './format'
 import { SubscriptionsContent } from './subscriptions'
 import { ColumnResizer, useColumnResize } from '@/hooks/use-column-resize'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 function fmtTokens(value: number): string {
   return value ? formatM(value) : '不限'
@@ -34,6 +35,8 @@ function fmtTokens(value: number): string {
 
 const EMPTY: Partial<Plan> = {
   title: '',
+  billing_type: 'token',
+  wallet_quota: 0,
   window_5h: 0,
   window_1d: 0,
   window_7d: 0,
@@ -62,7 +65,11 @@ export function PlansPage() {
   }
   const [editing, setEditing] = useState<Partial<Plan> | null>(null)
   // 窗口额度用文本编辑，允许清空后重新输入（数字受控时删 0 会被重置，无法自定义）
-  const planColumns = ['name', 'w5h', 'w1d', 'w7d', 'w30d', 'cache', 'status', 'actions']
+  const planColumns = ['name', 'type', 'w5h', 'w1d', 'w7d', 'w30d', 'wallet', 'cache', 'status', 'actions']
+  const quotaPerUnit = useSystemConfigStore(
+    (state) => state.config.currency?.quotaPerUnit || 500000
+  )
+  const [walletUsdText, setWalletUsdText] = useState('')
   const { ColGroup, resizerProps, tableStyle } = useColumnResize('plan-templates', planColumns)
   const [windowText, setWindowText] = useState<Record<string, string>>({})
   const initWindowText = (plan?: Partial<Plan>) => {
@@ -72,6 +79,8 @@ export function PlansPage() {
       next[key] = value ? String(toM(value)) : ''
     }
     setWindowText(next)
+    const walletQuota = Number(plan?.wallet_quota ?? 0)
+    setWalletUsdText(walletQuota > 0 ? String(Number((walletQuota / quotaPerUnit).toFixed(4))) : '')
   }
   const [saving, setSaving] = useState(false)
 
@@ -87,7 +96,11 @@ export function PlansPage() {
     }
     setSaving(true)
     try {
-      await savePlan(editing)
+      const payload: Partial<Plan> & { wallet_balance_usd?: number } = {
+        ...editing,
+        wallet_balance_usd: Number(walletUsdText) || 0,
+      }
+      await savePlan(payload)
       toast.success(t('Saved'))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['plans'] }),
@@ -163,10 +176,12 @@ export function PlansPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className='relative'>{t('Name')}<ColumnResizer {...resizerProps('name')} /></TableHead>
+                <TableHead className='relative'>{t('Billing type')}<ColumnResizer {...resizerProps('type')} /></TableHead>
                 <TableHead className='relative text-right'>5h<ColumnResizer {...resizerProps('w5h')} /></TableHead>
                 <TableHead className='relative text-right'>1d<ColumnResizer {...resizerProps('w1d')} /></TableHead>
                 <TableHead className='relative text-right'>7d<ColumnResizer {...resizerProps('w7d')} /></TableHead>
                 <TableHead className='relative text-right'>30d<ColumnResizer {...resizerProps('w30d')} /></TableHead>
+                <TableHead className='relative text-right'>{t('Wallet balance')}<ColumnResizer {...resizerProps('wallet')} /></TableHead>
                 <TableHead className='relative text-right'>{t('Cache ratio')}<ColumnResizer {...resizerProps('cache')} /></TableHead>
                 <TableHead className='relative'>{t('Status')}<ColumnResizer {...resizerProps('status')} /></TableHead>
                 <TableHead className='relative text-right'>{t('Actions')}<ColumnResizer {...resizerProps('actions')} /></TableHead>
@@ -175,24 +190,35 @@ export function PlansPage() {
             <TableBody>
               {isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={8} className='text-muted-foreground py-6 text-center text-sm'>
+                  <TableCell colSpan={10} className='text-muted-foreground py-6 text-center text-sm'>
                     {t('Loading')}
                   </TableCell>
                 </TableRow>
               ) : plans.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={8} className='text-muted-foreground py-6 text-center text-sm'>
+                  <TableCell colSpan={10} className='text-muted-foreground py-6 text-center text-sm'>
                     {t('No plans yet')}
                   </TableCell>
                 </TableRow>
               ) : (
-                plans.map((plan) => (
+                plans.map((plan) => {
+                  const isWallet = (plan.billing_type ?? 'token') === 'wallet'
+                  const walletUsd = Number(plan.wallet_quota ?? 0) / quotaPerUnit
+                  return (
                   <TableRow key={plan.id}>
                     <TableCell className='font-medium'>{plan.title}</TableCell>
-                    <TableCell className='text-right tabular-nums'>{fmtTokens(plan.window_5h)}</TableCell>
-                    <TableCell className='text-right tabular-nums'>{fmtTokens(plan.window_1d)}</TableCell>
-                    <TableCell className='text-right tabular-nums'>{fmtTokens(plan.window_7d)}</TableCell>
-                    <TableCell className='text-right tabular-nums'>{fmtTokens(plan.window_30d)}</TableCell>
+                    <TableCell>
+                      <Badge variant={isWallet ? 'default' : 'secondary'}>
+                        {isWallet ? t('Wallet balance') : t('Token quota')}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className='text-right tabular-nums'>{isWallet ? '—' : fmtTokens(plan.window_5h)}</TableCell>
+                    <TableCell className='text-right tabular-nums'>{isWallet ? '—' : fmtTokens(plan.window_1d)}</TableCell>
+                    <TableCell className='text-right tabular-nums'>{isWallet ? '—' : fmtTokens(plan.window_7d)}</TableCell>
+                    <TableCell className='text-right tabular-nums'>{isWallet ? '—' : fmtTokens(plan.window_30d)}</TableCell>
+                    <TableCell className='text-right tabular-nums'>
+                      {isWallet ? `$${walletUsd.toFixed(2)}` : '—'}
+                    </TableCell>
                     <TableCell className='text-right tabular-nums'>
                       {Math.round((plan.cache_ratio ?? 1) * 100)}%
                     </TableCell>
@@ -220,7 +246,8 @@ export function PlansPage() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))
+                  )
+                })
               )}
             </TableBody>
           </Table>
@@ -233,7 +260,7 @@ export function PlansPage() {
         open={editing !== null}
         onOpenChange={(open) => !open && setEditing(null)}
         title={editing?.id ? t('Edit plan') : t('New plan')}
-        description={t('Windows are rolling; 0 means unlimited')}
+        description={t('Token quota uses rolling windows; wallet balance counts actual spend')}
         footer={
           <Button onClick={() => void submit()} disabled={saving}>
             {t('Save')}
@@ -250,6 +277,44 @@ export function PlansPage() {
                 className='border-border bg-background h-8 rounded-md border px-2 text-sm'
               />
             </label>
+            <label className='grid gap-1.5'>
+              <span className='text-sm font-medium'>{t('Billing type')}</span>
+              <select
+                value={editing.billing_type ?? 'token'}
+                onChange={(event) =>
+                  setEditing({ ...editing, billing_type: event.target.value as 'token' | 'wallet' })
+                }
+                className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+              >
+                <option value='token'>{t('Token quota')}</option>
+                <option value='wallet'>{t('Wallet balance')}</option>
+              </select>
+            </label>
+            {(editing.billing_type ?? 'token') === 'wallet' && (
+              <label className='grid gap-1.5'>
+                <span className='text-sm font-medium'>{t('Wallet balance (USD)')}</span>
+                <input
+                  type='text'
+                  inputMode='decimal'
+                  placeholder='0.00'
+                  value={walletUsdText}
+                  onChange={(event) => {
+                    const raw = event.target.value.replace(/[^\d.]/g, '')
+                    setWalletUsdText(raw)
+                    const usd = raw === '' ? 0 : Number(raw)
+                    setEditing({
+                      ...editing,
+                      wallet_quota: Math.round((Number.isFinite(usd) ? usd : 0) * quotaPerUnit),
+                    })
+                  }}
+                  className='border-border bg-background h-8 w-full rounded-md border px-2 text-sm tabular-nums'
+                />
+                <span className='text-muted-foreground text-[11px]'>
+                  {t('Wallet balance plan deducts actual spend until the balance runs out; no rolling windows')}
+                </span>
+              </label>
+            )}
+            {(editing.billing_type ?? 'token') === 'token' && (
             <div className='grid grid-cols-2 gap-3'>
               {[
                 ['window_5h', '5h'],
@@ -284,6 +349,7 @@ export function PlansPage() {
                 </label>
               ))}
             </div>
+            )}
             <div className='grid grid-cols-2 gap-3'>
               <label className='grid gap-1.5'>
                 <span className='text-sm font-medium'>{t('Cache ratio')}</span>

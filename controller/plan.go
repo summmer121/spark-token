@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -27,6 +28,9 @@ type planPayload struct {
 	Window7d   int64   `json:"window_7d"`
 	Window30d  int64   `json:"window_30d"`
 	CacheRatio float64 `json:"cache_ratio"`
+	BillingType      string  `json:"billing_type"`
+	WalletBalanceUsd float64 `json:"wallet_balance_usd"`
+	WalletQuota      int64   `json:"wallet_quota"`
 	ModelScope string  `json:"model_scope"`
 	GroupScope string  `json:"group_scope"`
 	Status     int     `json:"status"`
@@ -46,17 +50,31 @@ func SavePlan(c *gin.Context) {
 		payload.CacheRatio = 1
 	}
 
+	billingType := model.NormalizePlanBillingType(payload.BillingType)
+	walletQuota := payload.WalletQuota
+	if payload.WalletBalanceUsd > 0 {
+		walletQuota = int64(math.Round(payload.WalletBalanceUsd * common.QuotaPerUnit))
+	}
+	if billingType == model.PlanBillingWallet && walletQuota <= 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "钱包余额套餐请填写大于 0 的钱包余额"})
+		return
+	}
 	plan := &model.Plan{
-		Title:      strings.TrimSpace(payload.Title),
-		Window5h:   payload.Window5h,
-		Window1d:   payload.Window1d,
-		Window7d:   payload.Window7d,
-		Window30d:  payload.Window30d,
-		CacheRatio: payload.CacheRatio,
+		Title:       strings.TrimSpace(payload.Title),
+		Window5h:    payload.Window5h,
+		Window1d:    payload.Window1d,
+		Window7d:    payload.Window7d,
+		Window30d:   payload.Window30d,
+		CacheRatio:  payload.CacheRatio,
+		BillingType: billingType,
+		WalletQuota: walletQuota,
 		// 套餐不再限制模型范围：忽略旧字段并清空
 		ModelScope: "",
 		GroupScope: payload.GroupScope,
 		Status:     payload.Status,
+	}
+	if billingType == model.PlanBillingWallet {
+		plan.Window5h, plan.Window1d, plan.Window7d, plan.Window30d = 0, 0, 0, 0
 	}
 	if plan.Status == 0 {
 		plan.Status = model.PlanStatusEnabled

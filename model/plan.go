@@ -31,6 +31,19 @@ const (
 	PlanWindow30d = "30d"
 )
 
+// 套餐计费类型：按 token 量（多窗口）或按钱包余额（额度）
+const (
+	PlanBillingToken  = "token"
+	PlanBillingWallet = "wallet"
+)
+
+func NormalizePlanBillingType(value string) string {
+	if value == PlanBillingWallet {
+		return PlanBillingWallet
+	}
+	return PlanBillingToken
+}
+
 // Plan 套餐模板。窗口额度为 0 表示该窗口不限制。
 type Plan struct {
 	Id       int    `json:"id" gorm:"primaryKey"`
@@ -42,6 +55,10 @@ type Plan struct {
 	Window30d int64 `json:"window_30d" gorm:"default:0"`
 	// CacheRatio 缓存 token 计入限额的比例：1 = 全额计入，0.1 = 只计 10%
 	CacheRatio float64 `json:"cache_ratio" gorm:"default:1"`
+	// BillingType 计费类型：token=按 token 量（多窗口），wallet=按钱包余额（额度）
+	BillingType string `json:"billing_type" gorm:"size:16;default:'token'"`
+	// WalletQuota 钱包余额模式的额度（内部 quota 单位，钱包余额用尽即拦截）
+	WalletQuota int64 `json:"wallet_quota" gorm:"default:0"`
 	// 逗号分隔的白名单，空表示全部
 	ModelScope string `json:"model_scope" gorm:"type:text"`
 	GroupScope string `json:"group_scope" gorm:"type:text"`
@@ -69,6 +86,7 @@ type PlanUsage struct {
 	SubscriptionId int   `json:"subscription_id" gorm:"primaryKey;autoIncrement:false"`
 	BucketTs       int64 `json:"bucket_ts" gorm:"primaryKey;autoIncrement:false"`
 	Tokens         int64 `json:"tokens" gorm:"default:0"`
+	Quota          int64 `json:"quota" gorm:"default:0"`
 	BlockedCount   int64 `json:"blocked_count" gorm:"default:0"`
 	Requests       int64 `json:"requests" gorm:"default:0"`
 }
@@ -93,7 +111,10 @@ type PlanStatusSnapshot struct {
 	CacheRatio     float64            `json:"cache_ratio"`
 	Windows        []PlanWindowStatus `json:"windows"`
 	// Blocked 表示已有一个窗口用尽
-	Blocked bool `json:"blocked"`
+	Blocked     bool   `json:"blocked"`
+	BillingType string `json:"billing_type"`
+	WalletQuota int64  `json:"wallet_quota"`
+	WalletUsed  int64  `json:"wallet_used"`
 	// 计费模式状态
 	BillingMode         string  `json:"billing_mode"`
 	TokenPackTotal      int64   `json:"token_pack_total"`
@@ -341,6 +362,7 @@ func clauseOnConflictAdd(usage *PlanUsage) clause.OnConflict {
 		Columns: []clause.Column{{Name: "subscription_id"}, {Name: "bucket_ts"}},
 		DoUpdates: clause.Assignments(map[string]interface{}{
 			"tokens":   gorm.Expr("tokens + ?", usage.Tokens),
+			"quota":    gorm.Expr("quota + ?", usage.Quota),
 			"requests": gorm.Expr("requests + ?", usage.Requests),
 		}),
 	}
@@ -369,6 +391,9 @@ func planWindowRange(sub *Subscription, kind string, now int64) (int64, int64) {
 
 // PlanUsageSummary 汇总某订阅四个窗口的已用量。
 func PlanUsageSummary(sub *Subscription, plan *Plan) []PlanWindowStatus {
+	if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
+		return []PlanWindowStatus{}
+	}
 	kinds := []string{PlanWindow5h, PlanWindow1d, PlanWindow7d, PlanWindow30d}
 	now := common.GetTimestamp()
 	windows := make([]PlanWindowStatus, 0, len(kinds))
@@ -398,6 +423,11 @@ func PlanUsageSummary(sub *Subscription, plan *Plan) []PlanWindowStatus {
 // RecordPlanUsage 记录一次成功请求的用量。
 // prompt/completion 为原始 token，cache 按套餐比例折算后计入。
 func RecordPlanUsage(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens int) {
+	RecordPlanUsageWithQuota(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, 0)
+}
+
+// RecordPlanUsageWithQuota 记录一次成功请求的用量；钱包余额套餐同时累计实际扣费额度 quota。
+func RecordPlanUsageWithQuota(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens int, quota int) {
 	sub, plan, err := GetActiveSubscriptionByToken(tokenId)
 	if err != nil || sub == nil || plan == nil {
 		return
@@ -414,11 +444,14 @@ func RecordPlanUsage(tokenId int, modelName, group string, promptTokens, complet
 		cache = int64(promptTokens)
 	}
 	tokens := int64(promptTokens+completionTokens) - cache + int64(math.Round(float64(cache)*plan.CacheRatio))
-	if tokens <= 0 {
+	if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
+		tokens = 0 // 钱包余额套餐只累计额度
+	}
+	if tokens <= 0 && quota <= 0 {
 		return
 	}
 	bucket := planBucketStart(common.GetTimestamp())
-	usage := PlanUsage{SubscriptionId: sub.Id, BucketTs: bucket, Tokens: tokens, Requests: 1}
+	usage := PlanUsage{SubscriptionId: sub.Id, BucketTs: bucket, Tokens: tokens, Quota: int64(quota), Requests: 1}
 	// 主键 upsert：SQLite/MySQL/PG 都支持 ON CONFLICT 语义的 GORM 写法
 	if err := DB.Clauses(clauseOnConflictAdd(&usage)).Create(&usage).Error; err != nil {
 		common.SysError("failed to record plan usage: " + err.Error())
@@ -458,6 +491,21 @@ func CheckPlanQuota(tokenId int, modelName, group string) *PlanQuotaError {
 		return nil
 	}
 	now := common.GetTimestamp()
+	// 钱包余额套餐：订阅有效期内累计额度用尽即拒绝
+	if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
+		used := planWalletUsed(sub.Id)
+		limit := plan.WalletQuota
+		if limit > 0 && used >= limit {
+			return &PlanQuotaError{
+				Window:    "wallet",
+				PlanTitle: plan.Title,
+				Used:      used,
+				Limit:     limit,
+				ResetHint: "充值或联系管理员调整套餐",
+			}
+		}
+		return nil
+	}
 	// 严格按周期执行：5h / 1d / 7d / 30d 各自独立，任一窗口用尽即拒绝，无宽限
 	for _, kind := range []string{PlanWindow5h, PlanWindow1d, PlanWindow7d, PlanWindow30d} {
 		limit := plan.windowLimit(kind)
@@ -563,6 +611,9 @@ type ActiveSubscriptionRow struct {
 	SubscriptionId int                `json:"subscription_id"`
 	UserId         int                `json:"user_id"`
 	UserName       string             `json:"user_name"`
+	BillingType    string             `json:"billing_type"`
+	WalletQuota    int64              `json:"wallet_quota"`
+	WalletUsed     int64              `json:"wallet_used"`
 	PlanId         int                `json:"plan_id"`
 	PlanTitle      string             `json:"plan_title"`
 	StartAt        int64              `json:"start_at"`
@@ -601,10 +652,21 @@ func ListActiveSubscriptionsWithUsage() ([]ActiveSubscriptionRow, error) {
 				blocked = true
 			}
 		}
+		billingType := NormalizePlanBillingType(plan.BillingType)
+		walletUsed := int64(0)
+		if billingType == PlanBillingWallet {
+			walletUsed = planWalletUsed(sub.Id)
+			if plan.WalletQuota > 0 && walletUsed >= plan.WalletQuota {
+				blocked = true
+			}
+		}
 		rows = append(rows, ActiveSubscriptionRow{
 			SubscriptionId: sub.Id,
 			UserId:         sub.UserId,
 			UserName:       name,
+			BillingType:    billingType,
+			WalletQuota:    plan.WalletQuota,
+			WalletUsed:     walletUsed,
 			PlanId:         plan.Id,
 			PlanTitle:      plan.Title,
 			StartAt:        sub.StartAt,
@@ -618,9 +680,12 @@ func ListActiveSubscriptionsWithUsage() ([]ActiveSubscriptionRow, error) {
 
 // SubscriptionDetailRow 管理端订阅明细：订阅 + 用户名 + 套餐名 + 四窗口用量。
 type SubscriptionDetailRow struct {
-	Id        int                `json:"id"`
-	UserId    int                `json:"user_id"`
-	UserName  string             `json:"user_name"`
+	Id          int                `json:"id"`
+	UserId      int                `json:"user_id"`
+	UserName    string             `json:"user_name"`
+	BillingType string             `json:"billing_type"`
+	WalletQuota int64              `json:"wallet_quota"`
+	WalletUsed  int64              `json:"wallet_used"`
 	PlanId    int                `json:"plan_id"`
 	PlanTitle string             `json:"plan_title"`
 	Status    int                `json:"status"`
@@ -670,10 +735,21 @@ func ListSubscriptionDetails(status *int) ([]SubscriptionDetailRow, error) {
 				blocked = true
 			}
 		}
+		billingType := NormalizePlanBillingType(plan.BillingType)
+		walletUsed := int64(0)
+		if billingType == PlanBillingWallet {
+			walletUsed = planWalletUsed(sub.Id)
+			if plan.WalletQuota > 0 && walletUsed >= plan.WalletQuota {
+				blocked = true
+			}
+		}
 		rows = append(rows, SubscriptionDetailRow{
-			Id:       sub.Id,
-			UserId:   sub.UserId,
-			UserName: name,
+			Id:          sub.Id,
+			UserId:      sub.UserId,
+			UserName:    name,
+			BillingType: billingType,
+			WalletQuota: plan.WalletQuota,
+			WalletUsed:  walletUsed,
 			PlanId:    plan.Id,
 			PlanTitle: plan.Title,
 			Status:    sub.Status,
@@ -792,4 +868,12 @@ func userDisplayLabel(user *User) string {
 		return name
 	}
 	return user.Username
+}
+
+// planWalletUsed 钱包余额套餐已用额度（quota 单位）。
+func planWalletUsed(subscriptionId int) int64 {
+	var used int64
+	DB.Model(&PlanUsage{}).Where("subscription_id = ?", subscriptionId).
+		Select("COALESCE(SUM(quota), 0)").Scan(&used)
+	return used
 }

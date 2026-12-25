@@ -98,15 +98,30 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.N
 	common.SysLog(fmt.Sprintf("plan blocked: token=%s(%d) window=%s used=%d limit=%d", tokenLabel, relayInfo.TokenId, quotaErr.Window, quotaErr.Used, quotaErr.Limit))
 	model.RecordPlanBlockLog(relayInfo.TokenId, tokenLabel, quotaErr.PlanTitle, quotaErr.Window, relayInfo.OriginModelName, quotaErr.Used, quotaErr.Limit)
 
-	message := fmt.Sprintf(
-		"套餐额度已耗尽（密钥：%s）：%s 窗口已用 %s / %s（超出 %s），将于 %s 重置；请等待重置或联系管理员调整套餐",
-		tokenLabel,
-		planWindowLabel(quotaErr.Window),
-		humanTokens(quotaErr.Used),
-		humanTokens(quotaErr.Limit),
-		humanTokens(quotaErr.Used-quotaErr.Limit),
-		quotaErr.ResetHint,
-	)
+	var message string
+	if quotaErr.Window == "wallet" {
+		rate := common.QuotaPerUnit
+		if rate <= 0 {
+			rate = 500000
+		}
+		message = fmt.Sprintf(
+			"套餐钱包余额已耗尽（密钥：%s）：已用 $%.2f / 额度 $%.2f；%s",
+			tokenLabel,
+			float64(quotaErr.Used)/rate,
+			float64(quotaErr.Limit)/rate,
+			quotaErr.ResetHint,
+		)
+	} else {
+		message = fmt.Sprintf(
+			"套餐额度已耗尽（密钥：%s）：%s 窗口已用 %s / %s（超出 %s），将于 %s 重置；请等待重置或联系管理员调整套餐",
+			tokenLabel,
+			planWindowLabel(quotaErr.Window),
+			humanTokens(quotaErr.Used),
+			humanTokens(quotaErr.Limit),
+			humanTokens(quotaErr.Used-quotaErr.Limit),
+			quotaErr.ResetHint,
+		)
+	}
 	apiErr := types.NewErrorWithStatusCode(
 		errors.New(message),
 		ErrorCodeInsufficientPlanQuota,

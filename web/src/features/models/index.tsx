@@ -26,13 +26,11 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { ModelsDialogs } from './components/models-dialogs'
-import { ModelsPrimaryButtons } from './components/models-primary-buttons'
 import { ModelsProvider, useModels } from './components/models-provider'
 import { ModelsTable } from './components/models-table'
 import { VendorsTable } from './components/vendors-table'
 import { ModelRoutesPanel } from '@/features/model-routes'
 import { ModelGroupsPanel } from '@/features/model-groups'
-import { PricingPresetsButton } from '@/features/model-pricing/presets-dialog'
 import {
   type ModelsSectionId,
   MODELS_DEFAULT_SECTION,
@@ -88,12 +86,8 @@ function ModelsContent() {
 
   const meta = SECTION_META[activeSection] ?? SECTION_META.metadata
 
-  let actions = (
-    <div className='flex items-center gap-2'>
-      <ModelsPrimaryButtons />
-      <PricingPresetsButton />
-    </div>
-  )
+  // 模型页的操作按钮（同步资料/同步价格/价格模式）已移到表格筛选工具栏同一行
+  let actions: React.ReactNode = null
   let content = <ModelsTable />
   if (activeSection === 'vendors') {
     actions = (

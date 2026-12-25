@@ -69,6 +69,9 @@ export function DataTableBulkActions<TData>({
   )
 
   const selectedModels = selectedRows.map((row) => row.original as Model)
+  const selectedModelsWithMetadata = selectedModels.filter(
+    (m) => typeof m.id === 'number' && m.id > 0
+  )
 
   const handleClearSelection = () => {
     table.resetRowSelection()
@@ -178,12 +181,16 @@ export function DataTableBulkActions<TData>({
         <Button
           variant='outline'
           size='sm'
-          disabled={hasMissingMetadata || selectedModels.length === 0}
+          disabled={selectedModelsWithMetadata.length === 0}
           onClick={() => setPresetOpen(true)}
-          title='把一套价格模式批量分配给所选模型'
+          title={
+            selectedModelsWithMetadata.length === 0
+              ? t('Add metadata to all selected models first.')
+              : '把一套价格模式批量分发（应用）给所选模型'
+          }
         >
           <BadgeDollarSign className='size-4' />
-          应用价格模式
+          批量分发价格
         </Button>
 
         <Tooltip>
@@ -221,7 +228,7 @@ export function DataTableBulkActions<TData>({
           onOpenChange={(next) => {
             if (!next) setPresetOpen(false)
           }}
-          assignModels={selectedModels.map((m) => m.model_name)}
+          assignModels={selectedModelsWithMetadata.map((m) => m.model_name)}
           onAssigned={() => {
             table.resetRowSelection()
             void queryClient.invalidateQueries()

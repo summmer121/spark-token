@@ -20,6 +20,7 @@ import { api } from '@/lib/api'
 import { ColumnResizer, useColumnResize } from '@/hooks/use-column-resize'
 
 import { formatM } from './format'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 type Window = { kind: string; used: number; limit: number; start_at?: number; end_at?: number; grace?: boolean }
 type Row = {
@@ -33,6 +34,9 @@ type Row = {
   note: string
   blocked: boolean
   windows: Window[]
+  billing_type?: 'token' | 'wallet'
+  wallet_quota?: number
+  wallet_used?: number
 }
 
 const STATUS_FILTERS = [
@@ -65,7 +69,10 @@ function formatDate(unix: number): string {
 export function SubscriptionsContent() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const columns = ['key', 'plan', 'status', 'w5h', 'w1d', 'w7d', 'w30d', 'start', 'expires', 'actions']
+  const columns = ['key', 'plan', 'status', 'w5h', 'w1d', 'w7d', 'w30d', 'wallet', 'start', 'expires', 'actions']
+  const quotaPerUnit = useSystemConfigStore(
+    (state) => state.config.currency?.quotaPerUnit || 500000
+  )
   const { ColGroup, resizerProps, tableStyle } = useColumnResize('subscriptions', columns)
   // 默认只看生效中的订阅
   const [status, setStatus] = useState('1')
@@ -148,10 +155,10 @@ export function SubscriptionsContent() {
                 <TableRow>
                   <TableHead className='relative'>
                     <HeaderFilterInput
-                      label={t('Key')}
+                      label={t('User')}
                       value={keyword}
                       onChange={setKeyword}
-                      placeholder={t('Filter by key name')}
+                      placeholder={t('Filter by user name')}
                     />
                     <ColumnResizer {...resizerProps('key')} />
                   </TableHead>
@@ -161,6 +168,7 @@ export function SubscriptionsContent() {
               <TableHead className='relative text-right'>1 天<ColumnResizer {...resizerProps('w1d')} /></TableHead>
               <TableHead className='relative text-right'>7 天<ColumnResizer {...resizerProps('w7d')} /></TableHead>
               <TableHead className='relative text-right'>30 天<ColumnResizer {...resizerProps('w30d')} /></TableHead>
+                  <TableHead className='relative text-right'>{t('Wallet balance')}<ColumnResizer {...resizerProps('wallet')} /></TableHead>
                   <TableHead className='relative text-right'>{t('Start')}<ColumnResizer {...resizerProps('start')} /></TableHead>
                   <TableHead className='relative text-right'>{t('Expires')}<ColumnResizer {...resizerProps('expires')} /></TableHead>
                   <TableHead className='relative text-right'>{t('Actions')}<ColumnResizer {...resizerProps('actions')} /></TableHead>
@@ -169,7 +177,7 @@ export function SubscriptionsContent() {
               <TableBody>
                 {filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className='text-muted-foreground py-8 text-center text-sm'>
+                    <TableCell colSpan={11} className='text-muted-foreground py-8 text-center text-sm'>
                       {isFetching ? t('Loading') : t('No subscriptions')}
                     </TableCell>
                   </TableRow>
@@ -197,6 +205,13 @@ export function SubscriptionsContent() {
                           )}
                         </TableCell>
                         {['5h', '1d', '7d', '30d'].map((kind) => {
+                          if (row.billing_type === 'wallet') {
+                            return (
+                              <TableCell key={kind} className='text-muted-foreground text-right text-xs'>
+                                —
+                              </TableCell>
+                            )
+                          }
                           const window = row.windows.find((item) => item.kind === kind)
                           if (!window || window.limit <= 0) {
                             return (
@@ -230,6 +245,28 @@ export function SubscriptionsContent() {
                             </TableCell>
                           )
                         })}
+                        <TableCell className='text-right text-[11px] tabular-nums'>
+                          {row.billing_type === 'wallet' ? (
+                            <span>
+                              <span
+                                className={
+                                  (row.wallet_used ?? 0) >= (row.wallet_quota ?? 0) &&
+                                  (row.wallet_quota ?? 0) > 0
+                                    ? 'text-destructive font-medium'
+                                    : ''
+                                }
+                              >
+                                ${((row.wallet_used ?? 0) / quotaPerUnit).toFixed(2)}
+                              </span>
+                              <span className='text-muted-foreground'>
+                                {' '}
+                                / ${((row.wallet_quota ?? 0) / quotaPerUnit).toFixed(2)}
+                              </span>
+                            </span>
+                          ) : (
+                            <span className='text-muted-foreground'>—</span>
+                          )}
+                        </TableCell>
                         <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
                           {formatDate(row.start_at)}
                         </TableCell>

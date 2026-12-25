@@ -90,7 +90,7 @@ func RecordTokenBillingUsage(tokenId int, modelName, group string, promptTokens,
 			common.SysError(common.LogText("failed to deduct wallet balance: %s", err.Error()))
 		}
 	default:
-		RecordPlanUsage(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens)
+		RecordPlanUsageWithQuota(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
 	}
 }
 
@@ -204,10 +204,20 @@ func GetTokenBillingStatus(token *Token) *PlanStatusSnapshot {
 			snap.PlanTitle = plan.Title
 			snap.EndAt = sub.EndAt
 			snap.CacheRatio = plan.CacheRatio
-			snap.Windows = PlanUsageSummary(sub, plan)
-			for _, window := range snap.Windows {
-				if window.Limit > 0 && window.Used >= window.Limit {
+			if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
+				snap.BillingType = PlanBillingWallet
+				snap.WalletQuota = plan.WalletQuota
+				snap.WalletUsed = planWalletUsed(sub.Id)
+				if plan.WalletQuota > 0 && snap.WalletUsed >= plan.WalletQuota {
 					snap.Blocked = true
+				}
+			} else {
+				snap.BillingType = PlanBillingToken
+				snap.Windows = PlanUsageSummary(sub, plan)
+				for _, window := range snap.Windows {
+					if window.Limit > 0 && window.Used >= window.Limit {
+						snap.Blocked = true
+					}
 				}
 			}
 		}
