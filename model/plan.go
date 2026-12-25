@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -275,36 +276,42 @@ func GetActiveSubscriptionByUser(userId int) (*Subscription, *Plan, error) {
 // CheckUserAvailableForAI 判定用户当前是否具备调用模型的条件，口径与用户管理列表的「可用」一致：
 // 管理员不受限制；普通用户必须账号启用、已绑定分组，且拥有生效中的套餐。
 func CheckUserAvailableForAI(userId int) (bool, string, error) {
+	_, available, reason, err := LoadUserAccessForAI(userId)
+	return available, reason, err
+}
+
+// LoadUserAccessForAI 一次加载用户并返回准入判定结果，供鉴权中间件复用，避免重复查库。
+func LoadUserAccessForAI(userId int) (*User, bool, string, error) {
 	if userId <= 0 {
-		return false, "用户不存在", nil
+		return nil, false, "用户不存在", nil
 	}
 	user, err := GetUserById(userId, false)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return false, "用户不存在", nil
+			return nil, false, "用户不存在", nil
 		}
-		return false, "", err
+		return nil, false, "", err
 	}
 	if user.Role >= common.RoleAdminUser {
-		return true, "", nil
+		return user, true, "", nil
 	}
 	if user.Status != common.UserStatusEnabled {
-		return false, "账号已禁用", nil
+		return user, false, "账号已禁用", nil
 	}
 	if len(user.AutoGroupList()) == 0 {
-		return false, "未绑定分组", nil
+		return user, false, "未绑定分组", nil
 	}
 	sub, plan, err := GetActiveSubscriptionByUser(userId)
 	if err != nil {
-		return false, "", err
+		return user, false, "", err
 	}
 	if sub == nil || plan == nil {
-		return false, "未分配套餐", nil
+		return user, false, "未分配套餐", nil
 	}
 	if sub.EndAt > 0 && sub.EndAt <= common.GetTimestamp() {
-		return false, "套餐已到期", nil
+		return user, false, "套餐已到期", nil
 	}
-	return true, "", nil
+	return user, true, "", nil
 }
 
 // GetActiveSubscriptionByToken 兼容旧调用：按密钥所属用户查询生效订阅。
@@ -321,17 +328,59 @@ func GetActiveSubscriptionByToken(tokenId int) (*Subscription, *Plan, error) {
 
 // AssignSubscription 给用户分配套餐（绑定用户，与密钥无关）；该用户已有生效套餐时直接替换。
 func AssignSubscription(userId, planId int, days int, note string, createdBy int) (*Subscription, error) {
+	var created *Subscription
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		sub, err := assignSubscriptionTx(tx, userId, planId, days, note, createdBy)
+		if err != nil {
+			return err
+		}
+		created = sub
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return created, nil
+}
+
+// BulkAssignSubscriptions 在单个事务里批量分配套餐：任一用户失败则整体回滚，避免部分成功。
+func BulkAssignSubscriptions(userIds []int, planId int, days int, note string, createdBy int) ([]Subscription, error) {
+	if len(userIds) == 0 {
+		return nil, errors.New("请选择用户")
+	}
+	created := make([]Subscription, 0, len(userIds))
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		for _, userId := range userIds {
+			sub, err := assignSubscriptionTx(tx, userId, planId, days, note, createdBy)
+			if err != nil {
+				return fmt.Errorf("用户 #%d 分配套餐失败：%w", userId, err)
+			}
+			created = append(created, *sub)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return created, nil
+}
+
+func assignSubscriptionTx(tx *gorm.DB, userId, planId int, days int, note string, createdBy int) (*Subscription, error) {
 	if userId <= 0 || planId <= 0 {
 		return nil, errors.New("user_id 和 plan_id 不能为空")
 	}
 	if days < 0 {
 		return nil, errors.New("有效天数不能为负数")
 	}
-	if _, err := GetPlanById(planId); err != nil {
+	var plan Plan
+	if err := tx.First(&plan, planId).Error; err != nil {
 		return nil, err
 	}
+	if plan.Status != PlanStatusEnabled {
+		return nil, errors.New("套餐已停用")
+	}
 	var user User
-	if err := DB.Select("id").First(&user, userId).Error; err != nil {
+	if err := tx.Select("id").First(&user, userId).Error; err != nil {
 		return nil, errors.New("用户不存在")
 	}
 	now := common.GetTimestamp()
@@ -349,16 +398,20 @@ func AssignSubscription(userId, planId int, days int, note string, createdBy int
 		CreatedBy: createdBy,
 		CreatedAt: now,
 	}
-	if err := DB.Create(sub).Error; err != nil {
+	if err := tx.Create(sub).Error; err != nil {
 		return nil, err
 	}
-	DB.Model(&Subscription{}).
+	if err := tx.Model(&Subscription{}).
 		Where("user_id = ? and status = ? and id <> ?", userId, SubscriptionActive, sub.Id).
-		Update("status", SubscriptionInactive)
+		Update("status", SubscriptionInactive).Error; err != nil {
+		return nil, err
+	}
 	// 重新分配套餐时恢复该用户此前因撤销套餐被停用的套餐模式密钥。
-	DB.Model(&Token{}).
+	if err := tx.Model(&Token{}).
 		Where("user_id = ? AND billing_mode = ? AND status = ?", userId, BillingModePlan, common.TokenStatusDisabled).
-		Update("status", common.TokenStatusEnabled)
+		Update("status", common.TokenStatusEnabled).Error; err != nil {
+		return nil, err
+	}
 	return sub, nil
 }
 

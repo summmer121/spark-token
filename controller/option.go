@@ -92,7 +92,11 @@ func GetOptions(c *gin.Context) {
 			strings.HasSuffix(k, "Key") ||
 			strings.HasSuffix(k, "secret") ||
 			strings.HasSuffix(k, "api_key") ||
-			strings.HasSuffix(k, "private_key")
+			strings.HasSuffix(k, "private_key") ||
+			strings.HasSuffix(k, "Password") ||
+			strings.HasSuffix(k, "password") ||
+			strings.HasSuffix(k, "Passwd") ||
+			strings.HasSuffix(k, "passwd")
 		if isSensitiveKey {
 			continue
 		}
@@ -153,6 +157,12 @@ func UpdateOption(c *gin.Context) {
 		option.Value = common.Interface2String(option.Value.(int))
 	default:
 		option.Value = fmt.Sprintf("%v", option.Value)
+	}
+	// 密码类配置读取时被隐藏，编辑保存留空表示不修改，避免页面把已有密码清空。
+	lowerKey := strings.ToLower(option.Key)
+	if (strings.HasSuffix(lowerKey, "password") || strings.HasSuffix(lowerKey, "passwd")) && strings.TrimSpace(common.Interface2String(option.Value)) == "" {
+		c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
+		return
 	}
 	switch option.Key {
 	case "GitHubOAuthEnabled":

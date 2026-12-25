@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/setting/identity_setting"
 	"gorm.io/gorm"
 )
 
@@ -528,6 +529,18 @@ func MigrateTokensToUsers(ownerId int, password string, dryRun bool, tokenIds []
 		return []string{group}
 	}
 
+	// 迁移后新用户也要能继续用套餐：优先克隆原用户当前生效订阅；没有则使用系统默认套餐。
+	ownerSub, ownerPlan, ownerSubErr := GetActiveSubscriptionByUser(ownerId)
+	if ownerSubErr != nil {
+		ownerSub, ownerPlan = nil, nil
+	}
+	defaultPlanId := identity_setting.GetIdentitySetting().DefaultPlanId
+	if defaultPlanId > 0 {
+		if p, pErr := GetPlanById(defaultPlanId); pErr != nil || p.Status != PlanStatusEnabled {
+			defaultPlanId = 0
+		}
+	}
+
 	var rows []KeyMigrationRow
 	var createdUsers []*User
 	keysToInvalidate := make([]string, 0, len(tokens))
@@ -573,6 +586,22 @@ func MigrateTokensToUsers(ownerId int, password string, dryRun bool, tokenIds []
 				}
 				if err := tx.Model(&Token{}).Where("id = ?", token.Id).Update("user_id", user.Id).Error; err != nil {
 					return err
+				}
+				now := common.GetTimestamp()
+				planId, startAt, endAt, note := 0, now, int64(0), ""
+				if ownerSub != nil && ownerPlan != nil {
+					planId, startAt, endAt, note = ownerSub.PlanId, ownerSub.StartAt, ownerSub.EndAt, "由密钥迁移继承原套餐"
+				} else if defaultPlanId > 0 {
+					planId, startAt, endAt, note = defaultPlanId, now, 0, "密钥迁移默认套餐"
+				}
+				if planId > 0 {
+					sub := Subscription{
+						PlanId: planId, UserId: user.Id, Status: SubscriptionActive,
+						StartAt: startAt, EndAt: endAt, Note: note, CreatedBy: 0, CreatedAt: now,
+					}
+					if err := tx.Create(&sub).Error; err != nil {
+						return err
+					}
 				}
 				row.UserId = user.Id
 				rows = append(rows, row)

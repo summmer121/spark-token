@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/gin-gonic/gin"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
 	"github.com/summmer121/spark-token/model"
 	"github.com/summmer121/spark-token/relaykit/types"
-	"github.com/gin-gonic/gin"
 
 	relaycommon "github.com/summmer121/spark-token/relay/common"
 )
@@ -39,17 +41,32 @@ func trimGroupName(group string) string {
 	return group
 }
 
+// EffectiveUserModelGroupsFromRequest 优先复用鉴权中间件写入上下文的绑定分组，避免每请求重复查库。
+func EffectiveUserModelGroupsFromRequest(c *gin.Context, userId int) []string {
+	if c != nil {
+		if value, ok := common.GetContextKey(c, constant.ContextKeyUserAutoGroups); ok {
+			if groups, ok := value.([]string); ok && len(groups) > 0 {
+				return groups
+			}
+		}
+	}
+	return EffectiveUserModelGroups(userId)
+}
+
 // UserCanAccessModel 判断用户分组是否允许使用该模型：
-// 用户分组在「分组管理」中有模型定义时按定义校验（两组分组取并集）；
-// 分组没有任何定义时回退旧逻辑（放行，由渠道能力表决定）。
+// 用户分组在「分组管理」中有模型定义时按定义校验（多分组取并集）；未建档分组回退该组 abilities。
 func UserCanAccessModel(userId int, modelName string) bool {
+	return userCanAccessModelWithGroups(EffectiveUserModelGroups(userId), userId, modelName)
+}
+
+func userCanAccessModelWithGroups(groups []string, userId int, modelName string) bool {
 	if userId <= 0 || modelName == "" {
 		return true
 	}
 	if model.IsAdmin(userId) {
 		return true
 	}
-	allowed, defined := model.GetModelsByGroupNames(EffectiveUserModelGroups(userId))
+	allowed, defined := model.GetModelsByGroupNames(groups)
 	if !defined {
 		return true
 	}
@@ -72,7 +89,7 @@ func EnforceGroupModelAccess(c *gin.Context, info *relaycommon.RelayInfo) *types
 	if modelName == "" {
 		return nil
 	}
-	if UserCanAccessModel(userId, modelName) {
+	if userCanAccessModelWithGroups(EffectiveUserModelGroupsFromRequest(c, userId), userId, modelName) {
 		return nil
 	}
 	return types.NewErrorWithStatusCode(

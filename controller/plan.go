@@ -176,16 +176,12 @@ func AssignPlan(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "所选用户中没有可分配套餐的普通用户"})
 		return
 	}
-	created := make([]model.Subscription, 0, len(eligible))
-	for _, userId := range eligible {
-		sub, err := model.AssignSubscription(userId, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
-		if err != nil {
-			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
-			return
-		}
-		created = append(created, *sub)
+	created, err := model.BulkAssignSubscriptions(eligible, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": created})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": created, "skipped_admins": len(targets) - len(eligible)})
 }
 
 // AssignTokenBilling 设置密钥计费模式（plan / token_pack / wallet）。
@@ -245,14 +241,10 @@ func AssignTokenBilling(c *gin.Context) {
 			return
 		}
 		userIds := resolveAssignUserIds(nil, tokenIds)
-		created := make([]model.Subscription, 0, len(userIds))
-		for _, userId := range userIds {
-			sub, err := model.AssignSubscription(userId, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
-			if err != nil {
-				c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
-				return
-			}
-			created = append(created, *sub)
+		created, err := model.BulkAssignSubscriptions(userIds, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+			return
 		}
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": created})
 	}

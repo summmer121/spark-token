@@ -7,29 +7,68 @@ import (
 	"github.com/summmer121/spark-token/setting/ratio_setting"
 )
 
+// IsChannelEnabledForGroupModel 判断渠道是否可用于「用户分组 × 模型」。
+// 分组模型归属以分组管理（ModelGroup）为准；渠道可实际位于其他渠道分组（例如统一 default），
+// 只要渠道在 abilities 中为该模型启用即可。修复渠道与分组管理解耦后亲和检查永远失效的问题。
 func IsChannelEnabledForGroupModel(group string, modelName string, channelID int) bool {
 	if group == "" || modelName == "" || channelID <= 0 {
 		return false
 	}
-	if !common.MemoryCacheEnabled {
-		return isChannelEnabledForGroupModelDB(group, modelName, channelID)
-	}
-
-	channelSyncLock.RLock()
-	defer channelSyncLock.RUnlock()
-
-	if group2model2channels == nil {
+	allowed, _ := GetModelsByGroupNames([]string{group})
+	if len(allowed) == 0 {
 		return false
 	}
+	resolved := ResolveModelAlias(modelName)
+	modelAllowed := false
+	for _, m := range allowed {
+		if m == modelName || m == resolved {
+			modelAllowed = true
+			break
+		}
+	}
+	if !modelAllowed {
+		return false
+	}
+	return channelProvidesModel(channelID, modelName)
+}
 
-	if isChannelIDInList(group2model2channels[group][modelName], channelID) {
-		return true
-	}
+func channelProvidesModel(channelID int, modelName string) bool {
 	normalized := ratio_setting.RoutingMatchModelName(modelName)
-	if normalized != "" && normalized != modelName {
-		return isChannelIDInList(group2model2channels[group][normalized], channelID)
+	alias := ResolveModelAlias(modelName)
+	names := make([]string, 0, 4)
+	addName := func(n string) {
+		if n == "" {
+			return
+		}
+		for _, e := range names {
+			if e == n {
+				return
+			}
+		}
+		names = append(names, n)
 	}
-	return false
+	addName(modelName)
+	addName(normalized)
+	addName(alias)
+	if common.MemoryCacheEnabled {
+		channelSyncLock.RLock()
+		defer channelSyncLock.RUnlock()
+		if group2model2channels != nil {
+			for _, n := range names {
+				for _, m := range group2model2channels {
+					if isChannelIDInList(m[n], channelID) {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
+	var count int64
+	err := DB.Model(&Ability{}).
+		Where("channel_id = ? AND enabled = ? AND model IN ?", channelID, true, names).
+		Count(&count).Error
+	return err == nil && count > 0
 }
 
 func IsChannelEnabledForAnyGroupModel(groups []string, modelName string, channelID int) bool {

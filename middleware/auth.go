@@ -640,21 +640,20 @@ func TokenAuth() func(c *gin.Context) {
 			return
 		}
 
-		if boundGroups := model.GetUserAutoGroups(token.UserId); len(boundGroups) > 0 {
-			common.SetContextKey(c, constant.ContextKeyUserAutoGroups, boundGroups)
-		}
-
-		// 用户维度的调用准入：账号禁用、未绑定分组、无生效套餐（或套餐到期）一律拒绝，
-		// 不再沿用「key 即用户、只看密钥」的旧逻辑。
-		if available, reason, checkErr := model.CheckUserAvailableForAI(token.UserId); checkErr != nil {
-			common.SysLog(common.LogText("TokenAuth CheckUserAvailableForAI database error: %s", checkErr.Error()))
+		accessUser, available, reason, checkErr := model.LoadUserAccessForAI(token.UserId)
+		if checkErr != nil {
+			common.SysLog(common.LogText("TokenAuth LoadUserAccessForAI database error: %s", checkErr.Error()))
 			abortWithOpenAiMessage(c, http.StatusInternalServerError,
 				common.TranslateMessage(c, i18n.MsgDatabaseError))
 			return
-		} else if !available {
+		}
+		if !available || accessUser == nil {
 			common.SysLog(common.LogText("token rejected: token=%d user=%d reason=%s", token.Id, token.UserId, reason))
 			abortWithOpenAiMessage(c, http.StatusForbidden, "无可用套餐", types.ErrorCode("no_available_plan"))
 			return
+		}
+		if boundGroups := accessUser.AutoGroupList(); len(boundGroups) > 0 {
+			common.SetContextKey(c, constant.ContextKeyUserAutoGroups, boundGroups)
 		}
 
 		allowIps := token.GetIpLimits()
@@ -673,17 +672,12 @@ func TokenAuth() func(c *gin.Context) {
 			logger.LogDebug(c, "Client IP %s passed the token IP restrictions check", clientIp)
 		}
 
-		// 用户机制：基础分组取密钥所属用户的账号分组，取不到时才回退 default。
+		// 用户机制：基础分组取密钥所属用户的账号分组，取不到时才回退 default（复用上面已加载的用户）。
 		baseGroup := "default"
-		if accountGroup, groupErr := model.GetUserGroup(token.UserId, false); groupErr == nil {
-			if trimmed := strings.TrimSpace(accountGroup); trimmed != "" && trimmed != "auto" {
-				baseGroup = trimmed
-			}
+		if trimmed := strings.TrimSpace(accessUser.Group); trimmed != "" && trimmed != "auto" {
+			baseGroup = trimmed
 		}
-		userStatus := common.UserStatusEnabled
-		if u, cacheErr := model.GetUserCache(token.UserId); cacheErr == nil && u != nil {
-			userStatus = u.Status
-		}
+		userStatus := accessUser.Status
 		common.SetContextKey(c, constant.ContextKeyUserGroup, baseGroup)
 		common.SetContextKey(c, constant.ContextKeyUserStatus, userStatus)
 
