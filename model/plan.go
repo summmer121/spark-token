@@ -271,6 +271,41 @@ func GetActiveSubscriptionByUser(userId int) (*Subscription, *Plan, error) {
 	return &sub, &plan, nil
 }
 
+// CheckUserAvailableForAI 判定用户当前是否具备调用模型的条件，口径与用户管理列表的「可用」一致：
+// 管理员不受限制；普通用户必须账号启用、已绑定分组，且拥有生效中的套餐。
+func CheckUserAvailableForAI(userId int) (bool, string, error) {
+	if userId <= 0 {
+		return false, "用户不存在", nil
+	}
+	user, err := GetUserById(userId, false)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, "用户不存在", nil
+		}
+		return false, "", err
+	}
+	if user.Role >= common.RoleAdminUser {
+		return true, "", nil
+	}
+	if user.Status != common.UserStatusEnabled {
+		return false, "账号已禁用", nil
+	}
+	if len(user.AutoGroupList()) == 0 {
+		return false, "未绑定分组", nil
+	}
+	sub, plan, err := GetActiveSubscriptionByUser(userId)
+	if err != nil {
+		return false, "", err
+	}
+	if sub == nil || plan == nil {
+		return false, "未分配套餐", nil
+	}
+	if sub.EndAt > 0 && sub.EndAt <= common.GetTimestamp() {
+		return false, "套餐已到期", nil
+	}
+	return true, "", nil
+}
+
 // GetActiveSubscriptionByToken 兼容旧调用：按密钥所属用户查询生效订阅。
 func GetActiveSubscriptionByToken(tokenId int) (*Subscription, *Plan, error) {
 	if tokenId <= 0 {

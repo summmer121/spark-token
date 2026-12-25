@@ -607,6 +607,19 @@ func TokenAuth() func(c *gin.Context) {
 			return
 		}
 
+		// 用户维度的调用准入：账号禁用、未绑定分组、无生效套餐（或套餐到期）一律拒绝，
+		// 不再沿用「key 即用户、只看密钥」的旧逻辑。
+		if available, reason, checkErr := model.CheckUserAvailableForAI(token.UserId); checkErr != nil {
+			common.SysLog(common.LogText("TokenAuth CheckUserAvailableForAI database error: %s", checkErr.Error()))
+			abortWithOpenAiMessage(c, http.StatusInternalServerError,
+				common.TranslateMessage(c, i18n.MsgDatabaseError))
+			return
+		} else if !available {
+			common.SysLog(common.LogText("token rejected: token=%d user=%d reason=%s", token.Id, token.UserId, reason))
+			abortWithOpenAiMessage(c, http.StatusForbidden, "无可用套餐", types.ErrorCode("no_available_plan"))
+			return
+		}
+
 		allowIps := token.GetIpLimits()
 		if len(allowIps) > 0 {
 			clientIp := c.ClientIP()
