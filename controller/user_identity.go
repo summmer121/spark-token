@@ -3,6 +3,7 @@ package controller
 import (
 	"crypto/tls"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -224,6 +225,26 @@ func findOrCreateExternalUser(username, displayName, email, phone, dept, source 
 	var user model.User
 	err := model.DB.Where("username = ?", username).First(&user).Error
 	if err == nil {
+		if user.Source == source {
+			updates := map[string]interface{}{}
+			if v := strings.TrimSpace(displayName); v != "" && user.DisplayName != v {
+				updates["display_name"] = v
+			}
+			if v := strings.TrimSpace(email); v != "" && user.Email != v {
+				updates["email"] = v
+			}
+			if v := strings.TrimSpace(phone); v != "" && user.Phone != v {
+				updates["phone"] = v
+			}
+			if v := strings.TrimSpace(dept); v != "" && user.Department != v {
+				updates["department"] = v
+			}
+			if len(updates) > 0 {
+				if err := model.DB.Model(&user).Updates(updates).Error; err != nil {
+					common.SysError(common.LogText("failed to sync external user attributes: %s", err.Error()))
+				}
+			}
+		}
 		return &user, nil
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -318,6 +339,54 @@ type casValidateResponse struct {
 	} `json:"serviceResponse"`
 }
 
+type casXMLAttributes struct {
+	UID              string `xml:"uid"`
+	CN               string `xml:"cn"`
+	DisplayName      string `xml:"displayName"`
+	Mail             string `xml:"mail"`
+	Mobile           string `xml:"mobile"`
+	TelephoneNumber  string `xml:"telephoneNumber"`
+	DepartmentNumber string `xml:"departmentNumber"`
+	OU               string `xml:"ou"`
+	Title            string `xml:"title"`
+}
+
+type casXMLSuccess struct {
+	User       string            `xml:"user"`
+	Attributes casXMLAttributes `xml:"attributes"`
+}
+
+type casXMLResponse struct {
+	Success *casXMLSuccess `xml:"authenticationSuccess"`
+}
+
+// parseCASXMLResponse 解析 CAS 2.0/3.0 XML 响应中的用户名与用户属性（姓名/邮箱/手机/部门）。
+func parseCASXMLResponse(body []byte) (username, displayName, email, phone, dept string, ok bool) {
+	var resp casXMLResponse
+	if err := xml.Unmarshal(body, &resp); err != nil || resp.Success == nil {
+		return "", "", "", "", "", false
+	}
+	username = strings.TrimSpace(resp.Success.User)
+	if username == "" {
+		return "", "", "", "", "", false
+	}
+	a := resp.Success.Attributes
+	displayName = firstNonEmpty(a.DisplayName, a.CN)
+	email = strings.TrimSpace(a.Mail)
+	phone = firstNonEmpty(a.Mobile, a.TelephoneNumber)
+	dept = firstNonEmpty(a.DepartmentNumber, a.OU)
+	return username, displayName, email, phone, dept, true
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
 // LoginCASCallback CAS 回调：校验 ticket，成功后将 refresh cookie 写入并跳回前端。
 func LoginCASCallback(c *gin.Context) {
 	cfg := identity_setting.GetIdentitySetting()
@@ -362,7 +431,14 @@ func LoginCASCallback(c *gin.Context) {
 		parsed = true
 	}
 	if !parsed {
-		if m := casUserRegexp.FindSubmatch(body); len(m) == 2 {
+		if u, dn, em, ph, dp, ok := parseCASXMLResponse(body); ok {
+			username = u
+			displayName = dn
+			email = em
+			phone = ph
+			dept = dp
+			parsed = true
+		} else if m := casUserRegexp.FindSubmatch(body); len(m) == 2 {
 			username = strings.TrimSpace(string(m[1]))
 			parsed = true
 		}

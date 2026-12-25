@@ -1091,6 +1091,8 @@ export function UsersPage() {
       case 'source':
         return u.source === 'ldap' ? (
           <Badge variant='default'>LDAP</Badge>
+        ) : u.source === 'cas' ? (
+          <Badge variant='secondary'>CAS</Badge>
         ) : (
           <Badge variant='outline'>自建</Badge>
         )
@@ -1253,6 +1255,7 @@ export function UsersPage() {
             options={[
               { label: '全部来源', value: '' },
               { label: '自建', value: 'local' },
+              { label: 'CAS', value: 'cas' },
               ...(ldapDisabled ? [] : [{ label: 'LDAP', value: 'ldap' }]),
             ]}
           />
