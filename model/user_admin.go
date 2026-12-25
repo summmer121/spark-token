@@ -133,7 +133,7 @@ func NewDefaultToken(user *User, name string) (*Token, error) {
 // ---- 管理端用户 CRUD ----
 
 // ListUsersForAdmin 管理端用户列表：按关键字/状态/分组/角色/登录权限筛选。
-func ListUsersForAdmin(keyword string, status *int, group string, role *int, loginDisabled *bool, startIdx, num int) ([]*User, int64, error) {
+func ListUsersForAdmin(keyword string, status *int, group string, role *int, loginDisabled *bool, available *int, startIdx, num int) ([]*User, int64, error) {
 	query := DB.Model(&User{}).Omit("password", "access_token")
 	keyword = strings.TrimSpace(keyword)
 	if keyword != "" {
@@ -150,25 +150,27 @@ func ListUsersForAdmin(keyword string, status *int, group string, role *int, log
 		query = query.Where("status = ?", *status)
 	}
 	if g := strings.TrimSpace(group); g != "" {
-		// 精确匹配逗号分隔列表中的分组，避免 vip 命中 svip 这类子串误匹配。
-		if g == "default" {
-			// 未绑定任何分组的用户默认归属 default 分组
-			query = query.Where(
-				"(auto_groups = '' OR auto_groups IS NULL OR auto_groups = ? OR auto_groups LIKE ? OR auto_groups LIKE ? OR auto_groups LIKE ?)",
-				g, g+",%", "%,"+g, "%,"+g+",%",
-			)
-		} else {
-			query = query.Where(
-				"auto_groups = ? OR auto_groups LIKE ? OR auto_groups LIKE ? OR auto_groups LIKE ?",
-				g, g+",%", "%,"+g, "%,"+g+",%",
-			)
-		}
+		// 精确匹配逗号分隔列表中的分组，避免 vip 命中 svip 这类子串误匹配；未绑定分组不再算 default。
+		query = query.Where(
+			"auto_groups = ? OR auto_groups LIKE ? OR auto_groups LIKE ? OR auto_groups LIKE ?",
+			g, g+",%", "%,"+g, "%,"+g+",%",
+		)
 	}
 	if role != nil {
 		query = query.Where("role = ?", *role)
 	}
 	if loginDisabled != nil {
 		query = query.Where("login_disabled = ?", *loginDisabled)
+	}
+	if available != nil {
+		now := common.GetTimestamp()
+		cond := "(users.role >= ? OR (users.status = ? AND users.auto_groups IS NOT NULL AND users.auto_groups != '' AND EXISTS (SELECT 1 FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.user_id = users.id AND s.status = ? AND (s.end_at = 0 OR s.end_at > ?) AND p.status = ?)))"
+		args := []any{common.RoleAdminUser, common.UserStatusEnabled, SubscriptionActive, now, PlanStatusEnabled}
+		if *available == 1 {
+			query = query.Where(cond, args...)
+		} else {
+			query = query.Where("NOT "+cond, args...)
+		}
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {

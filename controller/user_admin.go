@@ -33,8 +33,10 @@ type adminUserDTO struct {
 	TokenCount    int64    `json:"token_count"`
 	KeyId         int      `json:"key_id"`
 	KeyMasked     string   `json:"key_masked"`
-	PlanTitle     string   `json:"plan_title"`
-	PlanExpiresAt int64    `json:"plan_expires_at"`
+	PlanTitle         string   `json:"plan_title"`
+	PlanExpiresAt     int64    `json:"plan_expires_at"`
+	Available         bool     `json:"available"`
+	UnavailableReason string   `json:"unavailable_reason"`
 }
 
 func toAdminUserDTO(user *model.User, tokenCount int64) adminUserDTO {
@@ -89,7 +91,13 @@ func AdminListUsers(c *gin.Context) {
 		v := false
 		loginDisabled = &v
 	}
-	users, total, err := model.ListUsersForAdmin(keyword, status, group, role, loginDisabled, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	var available *int
+	if raw := c.Query("available"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil {
+			available = &v
+		}
+	}
+	users, total, err := model.ListUsersForAdmin(keyword, status, group, role, loginDisabled, available, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -119,9 +127,29 @@ func AdminListUsers(c *gin.Context) {
 			dto.KeyId = tk.id
 			dto.KeyMasked = tk.masked
 		}
-		if pi, ok := planInfo[u.Id]; ok {
+		pi, hasPi := planInfo[u.Id]
+		if hasPi {
 			dto.PlanTitle = pi.title
 			dto.PlanExpiresAt = pi.expiresAt
+		}
+		now := common.GetTimestamp()
+		if dto.Role >= common.RoleAdminUser {
+			dto.Available = true
+		} else {
+			reasons := make([]string, 0, 4)
+			if dto.Status != common.UserStatusEnabled {
+				reasons = append(reasons, "账号已禁用")
+			}
+			if len(dto.AutoGroups) == 0 {
+				reasons = append(reasons, "未绑定分组")
+			}
+			if !hasPi || !pi.hasPlan {
+				reasons = append(reasons, "未分配套餐")
+			} else if pi.expiresAt > 0 && pi.expiresAt <= now {
+				reasons = append(reasons, "套餐已到期")
+			}
+			dto.Available = len(reasons) == 0
+			dto.UnavailableReason = strings.Join(reasons, "、")
 		}
 		items = append(items, dto)
 	}
@@ -563,6 +591,7 @@ type adminUserTokenBrief struct {
 type adminUserPlanBrief struct {
 	title     string
 	expiresAt int64
+	hasPlan   bool
 }
 
 // buildUserAdminTokenInfo 汇总每个用户在列表里需要的密钥（第一把）与套餐信息：
@@ -592,8 +621,12 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 		var subs []model.Subscription
 		if err := model.DB.Where("user_id IN ? AND status = ?", userIds, model.SubscriptionActive).Order("id asc").Find(&subs).Error; err == nil {
 			for _, sub := range subs {
-				if sub.EndAt != 0 && sub.EndAt <= now {
-					continue
+				expired := sub.EndAt != 0 && sub.EndAt <= now
+				if existing, ok := subsByUser[sub.UserId]; ok {
+					existingExpired := existing.EndAt != 0 && existing.EndAt <= now
+					if !existingExpired && expired {
+						continue // 保留仍生效的那份，展示已到期的最近一份
+					}
 				}
 				subsByUser[sub.UserId] = sub
 			}
@@ -613,9 +646,11 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 		if expiresAt == 0 {
 			expiresAt = -1
 		}
+		hasPlan := false
 		if sub, ok := subsByUser[userId]; ok {
 			if planTitle, exists := planTitleByID[sub.PlanId]; exists {
 				title = planTitle
+				hasPlan = true
 				expiresAt = sub.EndAt
 				if expiresAt == 0 {
 					expiresAt = -1
@@ -632,7 +667,7 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 				title = "未分配"
 			}
 		}
-		planMap[userId] = adminUserPlanBrief{title: title, expiresAt: expiresAt}
+		planMap[userId] = adminUserPlanBrief{title: title, expiresAt: expiresAt, hasPlan: hasPlan}
 	}
 	return tokenMap, planMap
 }

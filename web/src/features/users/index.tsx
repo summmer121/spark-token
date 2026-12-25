@@ -245,7 +245,7 @@ export function UsersPage() {
         page,
         pageSize,
         keyword: keyword.trim() || undefined,
-        status: statusFilter === '' ? undefined : Number(statusFilter),
+        available: statusFilter === '' ? undefined : Number(statusFilter),
         group: groupFilter || undefined,
         role: roleFilter === '' ? undefined : Number(roleFilter),
         login_disabled:
@@ -685,15 +685,22 @@ export function UsersPage() {
                 </Badge>
               ))
             ) : (
-              <span className='text-muted-foreground text-xs'>default</span>
+              <span
+                className='text-destructive text-xs'
+                title='未绑定分组，用户不可用'
+              >
+                未绑定
+              </span>
             )}
           </span>
         )
       case 'status':
         return (
-          <Badge variant={u.status === 1 ? 'secondary' : 'outline'}>
-            {u.status === 1 ? '启用' : '禁用'}
-          </Badge>
+          <span title={u.unavailable_reason || undefined}>
+            <Badge variant={u.available ? 'secondary' : 'destructive'}>
+              {u.available ? '可用' : '不可用'}
+            </Badge>
+          </span>
         )
       case 'role':
         return (
@@ -866,8 +873,8 @@ export function UsersPage() {
               className={compactControlClass() + ' w-[104px]'}
             >
               <option value=''>全部状态</option>
-              <option value='1'>启用</option>
-              <option value='2'>禁用</option>
+              <option value='1'>可用</option>
+              <option value='0'>不可用</option>
             </select>
             <select
               value={groupFilter}
@@ -1109,7 +1116,7 @@ export function UsersPage() {
         open={bulkGroupOpen}
         onOpenChange={setBulkGroupOpen}
         title='批量分配分组'
-        description={`为所选 ${selectedIds.size} 位用户设置可用分组（会同步其密钥分组）；用户可用模型 = 所绑定分组在「分组管理」中的模型并集`}
+        description={`为所选 ${selectedIds.size} 位用户设置可用分组（会同步其密钥分组）；用户可用模型 = 所绑定分组在「分组管理」中的模型并集；不选任何分组 = 不绑定分组（用户状态不可用）`}
         footer={
           <Button onClick={() => void runBulkGroups()} disabled={bulkBusy}>
             {bulkBusy ? '保存中…' : '确认分配'}

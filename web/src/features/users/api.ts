@@ -22,6 +22,8 @@ export type AdminUser = {
   key_masked: string
   plan_title: string
   plan_expires_at: number
+  available: boolean
+  unavailable_reason: string
 }
 
 export type AdminUserListParams = {
@@ -29,6 +31,7 @@ export type AdminUserListParams = {
   pageSize?: number
   keyword?: string
   status?: number
+  available?: number
   group?: string
   role?: number
   login_disabled?: boolean
@@ -40,6 +43,7 @@ export async function fetchAdminUsers(params: AdminUserListParams = {}) {
   q.set('page_size', String(params.pageSize ?? 20))
   if (params.keyword) q.set('keyword', params.keyword)
   if (params.status !== undefined) q.set('status', String(params.status))
+  if (params.available !== undefined) q.set('available', String(params.available))
   if (params.group) q.set('group', params.group)
   if (params.role !== undefined) q.set('role', String(params.role))
   if (params.login_disabled !== undefined) {
