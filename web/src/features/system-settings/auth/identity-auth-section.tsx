@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Check, ChevronsUpDown } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -6,9 +7,11 @@ import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { fetchPlans } from '@/features/plans/api'
+import { cn } from '@/lib/utils'
 import { fetchGroups } from '@/features/users/api'
 
 import { SettingsForm } from '../components/settings-form-layout'
@@ -140,6 +143,7 @@ export function IdentityAuthSection({ defaultValues }: Props) {
   const updateOption = useUpdateOption()
   const [values, setValues] = useState<IdentityAuthValues>(defaultValues)
   const [disableConfirmOpen, setDisableConfirmOpen] = useState(false)
+  const [groupsOpen, setGroupsOpen] = useState(false)
   const groupsQuery = useQuery({ queryKey: ['system-groups'], queryFn: fetchGroups })
   const plansQuery = useQuery({ queryKey: ['system-plans'], queryFn: fetchPlans })
 
@@ -244,52 +248,107 @@ export function IdentityAuthSection({ defaultValues }: Props) {
           <div className='grid gap-3 sm:grid-cols-2'>
             <div className='grid gap-1.5'>
               <Label htmlFor='identity_setting.default_groups'>默认绑定分组</Label>
-              <Select
-                items={[
-                  { value: '__none__', label: '无默认分组' },
-                  ...(() => {
-                    const list = (groupsQuery.data ?? []).map((g) => ({
-                      value: g,
-                      label: g,
-                    }))
-                    const cur = String(values['identity_setting.default_groups'] ?? '')
-                    if (cur && !list.some((g) => g.value === cur)) {
-                      list.unshift({ value: cur, label: cur })
-                    }
-                    return list
-                  })(),
-                ]}
-                value={values['identity_setting.default_groups'] || '__none__'}
-                onValueChange={(v) => {
-                  if (!v) return
-                  setValue(
-                    'identity_setting.default_groups',
-                    v === '__none__' ? '' : v
-                  )
-                }}
-              >
-                <SelectTrigger id='identity_setting.default_groups' className='w-full'>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
-                  <SelectItem value='__none__'>无默认分组</SelectItem>
-                  {(groupsQuery.data ?? []).map((g) => (
-                    <SelectItem key={g} value={g}>
-                      {g}
-                    </SelectItem>
-                  ))}
-                  {values['identity_setting.default_groups'] &&
-                    !(groupsQuery.data ?? []).includes(
-                      values['identity_setting.default_groups']
-                    ) && (
-                      <SelectItem value={values['identity_setting.default_groups']}>
-                        {values['identity_setting.default_groups']}
-                      </SelectItem>
-                    )}
-                </SelectContent>
-              </Select>
+              {(() => {
+                const selected = String(
+                  values['identity_setting.default_groups'] ?? ''
+                )
+                  .split(',')
+                  .map((g) => g.trim())
+                  .filter(Boolean)
+                const options = [...new Set([...(groupsQuery.data ?? []), ...selected])]
+                const toggle = (g: string) => {
+                  const next = selected.includes(g)
+                    ? selected.filter((item) => item !== g)
+                    : [...selected, g]
+                  setValue('identity_setting.default_groups', next.join(','))
+                }
+                return (
+                  <Popover open={groupsOpen} onOpenChange={setGroupsOpen}>
+                    <PopoverTrigger
+                      render={
+                        <Button
+                          id='identity_setting.default_groups'
+                          type='button'
+                          variant='outline'
+                          role='combobox'
+                          aria-expanded={groupsOpen}
+                          className='h-auto min-h-8 w-full justify-between gap-2 px-2.5 py-1.5 text-start font-normal'
+                        />
+                      }
+                    >
+                      <span className='flex min-w-0 flex-1 flex-wrap items-center gap-1.5'>
+                        {selected.length > 0 ? (
+                          selected.map((g) => (
+                            <span
+                              key={g}
+                              className='border-border/70 bg-background inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium'
+                            >
+                              {g}
+                            </span>
+                          ))
+                        ) : (
+                          <span className='text-muted-foreground'>无默认分组</span>
+                        )}
+                      </span>
+                      <ChevronsUpDown
+                        aria-hidden='true'
+                        className='size-4 shrink-0 opacity-50'
+                      />
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align='start'
+                      className='w-[var(--anchor-width)] gap-0 p-1'
+                    >
+                      <button
+                        type='button'
+                        onClick={() =>
+                          setValue('identity_setting.default_groups', '')
+                        }
+                        className='hover:bg-muted flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm'
+                      >
+                        <span
+                          aria-hidden='true'
+                          className={cn(
+                            'flex size-4 shrink-0 items-center justify-center rounded border',
+                            selected.length === 0
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-input bg-background'
+                          )}
+                        >
+                          {selected.length === 0 && <Check className='size-3' />}
+                        </span>
+                        <span>无默认分组</span>
+                      </button>
+                      {options.map((g) => {
+                        const checked = selected.includes(g)
+                        return (
+                          <button
+                            key={g}
+                            type='button'
+                            onClick={() => toggle(g)}
+                            className='hover:bg-muted flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm'
+                          >
+                            <span
+                              aria-hidden='true'
+                              className={cn(
+                                'flex size-4 shrink-0 items-center justify-center rounded border',
+                                checked
+                                  ? 'border-primary bg-primary text-primary-foreground'
+                                  : 'border-input bg-background'
+                              )}
+                            >
+                              {checked && <Check className='size-3' />}
+                            </span>
+                            <span>{g}</span>
+                          </button>
+                        )
+                      })}
+                    </PopoverContent>
+                  </Popover>
+                )
+              })()}
               <span className='text-muted-foreground text-xs'>
-                自动创建的新用户默认绑定的分组，可选无默认分组
+                自动创建的新用户默认绑定的分组，可多选；不选即无默认分组
               </span>
             </div>
             <div className='grid gap-1.5'>
