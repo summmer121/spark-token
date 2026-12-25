@@ -133,9 +133,28 @@ func NewDefaultToken(user *User, name string) (*Token, error) {
 // ---- 管理端用户 CRUD ----
 
 // ListUsersForAdmin 管理端用户列表：按关键字/状态/分组/角色/登录权限筛选。
-func buildAdminUsersQuery(keyword string, status *int, group string, role *int, loginDisabled *bool, available *int, source string) *gorm.DB {
+// AdminUserFilter 管理端用户列表筛选条件（能筛尽筛）。
+type AdminUserFilter struct {
+	Keyword       string
+	Username      string
+	DisplayName   string
+	Email         string
+	Phone         string
+	Department    string
+	Group         string
+	Source        string
+	PlanFilter    string // "" 全部；"none" 未分配；数字为 plan_id
+	Status        *int   // 账号状态 1 启用 / 2 禁用
+	Role          *int
+	LoginDisabled *bool
+	Available     *int // 1 可用 / 0 不可用
+	CreatedFrom   int64
+	CreatedTo     int64
+}
+
+func buildAdminUsersQuery(f AdminUserFilter) *gorm.DB {
 	query := DB.Model(&User{})
-	keyword = strings.TrimSpace(keyword)
+	keyword := strings.TrimSpace(f.Keyword)
 	if keyword != "" {
 		like := "%" + keyword + "%"
 		condition := "username LIKE ? OR display_name LIKE ? OR email LIKE ? OR phone LIKE ? OR department LIKE ?"
@@ -146,34 +165,58 @@ func buildAdminUsersQuery(keyword string, status *int, group string, role *int, 
 		}
 		query = query.Where("("+condition+")", args...)
 	}
-	if status != nil {
-		query = query.Where("status = ?", *status)
+	likeField := func(field, value string) {
+		if v := strings.TrimSpace(value); v != "" {
+			query = query.Where(field+" LIKE ?", "%"+v+"%")
+		}
 	}
-	if g := strings.TrimSpace(group); g != "" {
+	likeField("username", f.Username)
+	likeField("display_name", f.DisplayName)
+	likeField("email", f.Email)
+	likeField("phone", f.Phone)
+	likeField("department", f.Department)
+	if f.Status != nil {
+		query = query.Where("status = ?", *f.Status)
+	}
+	if g := strings.TrimSpace(f.Group); g != "" {
 		// 精确匹配逗号分隔列表中的分组，避免 vip 命中 svip 这类子串误匹配；未绑定分组不再算 default。
 		query = query.Where(
 			"auto_groups = ? OR auto_groups LIKE ? OR auto_groups LIKE ? OR auto_groups LIKE ?",
 			g, g+",%", "%,"+g, "%,"+g+",%",
 		)
 	}
-	if role != nil {
-		query = query.Where("role = ?", *role)
+	if f.Role != nil {
+		query = query.Where("role = ?", *f.Role)
 	}
-	if loginDisabled != nil {
-		query = query.Where("login_disabled = ?", *loginDisabled)
+	if f.LoginDisabled != nil {
+		query = query.Where("login_disabled = ?", *f.LoginDisabled)
 	}
-	if src := strings.TrimSpace(source); src != "" {
+	if src := strings.TrimSpace(f.Source); src != "" {
 		if src == "local" {
 			query = query.Where("(source = ? OR source = '' OR source IS NULL)", "local")
 		} else {
 			query = query.Where("source = ?", src)
 		}
 	}
-	if available != nil {
-		now := common.GetTimestamp()
-		cond := "(users.role >= ? OR (users.status = ? AND users.auto_groups IS NOT NULL AND users.auto_groups != '' AND EXISTS (SELECT 1 FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.user_id = users.id AND s.status = ? AND (s.end_at = 0 OR s.end_at > ?) AND p.status = ?)))"
+	now := common.GetTimestamp()
+	activeSubCond := "SELECT 1 FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.user_id = users.id AND s.status = ? AND (s.end_at = 0 OR s.end_at > ?) AND p.status = ?"
+	if plan := strings.TrimSpace(f.PlanFilter); plan != "" {
+		if plan == "none" {
+			query = query.Where("NOT EXISTS ("+activeSubCond+")", SubscriptionActive, now, PlanStatusEnabled)
+		} else if pid, err := parseIntSafe(plan); err == nil && pid > 0 {
+			query = query.Where("EXISTS ("+activeSubCond+" AND s.plan_id = ?)", SubscriptionActive, now, PlanStatusEnabled, pid)
+		}
+	}
+	if f.CreatedFrom > 0 {
+		query = query.Where("created_at >= ?", f.CreatedFrom)
+	}
+	if f.CreatedTo > 0 {
+		query = query.Where("created_at <= ?", f.CreatedTo)
+	}
+	if f.Available != nil {
+		cond := "(users.role >= ? OR (users.status = ? AND users.auto_groups IS NOT NULL AND users.auto_groups != '' AND EXISTS (" + activeSubCond + ")))"
 		args := []any{common.RoleAdminUser, common.UserStatusEnabled, SubscriptionActive, now, PlanStatusEnabled}
-		if *available == 1 {
+		if *f.Available == 1 {
 			query = query.Where(cond, args...)
 		} else {
 			query = query.Where("NOT "+cond, args...)
@@ -182,8 +225,9 @@ func buildAdminUsersQuery(keyword string, status *int, group string, role *int, 
 	return query
 }
 
-func ListUsersForAdmin(keyword string, status *int, group string, role *int, loginDisabled *bool, available *int, source string, startIdx, num int) ([]*User, int64, error) {
-	query := buildAdminUsersQuery(keyword, status, group, role, loginDisabled, available, source).Omit("password", "access_token")
+// ListUsersForAdmin 管理端用户列表：按关键字/字段/状态/分组/角色/登录权限/来源/套餐/创建时间筛选。
+func ListUsersForAdmin(f AdminUserFilter, startIdx, num int) ([]*User, int64, error) {
+	query := buildAdminUsersQuery(f).Omit("password", "access_token")
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -196,9 +240,9 @@ func ListUsersForAdmin(keyword string, status *int, group string, role *int, log
 }
 
 // ListUserIdsForAdmin 返回符合筛选条件的全部用户 ID（用于跨页全选后批量操作）。
-func ListUserIdsForAdmin(keyword string, status *int, group string, role *int, loginDisabled *bool, available *int, source string) ([]int, error) {
+func ListUserIdsForAdmin(f AdminUserFilter) ([]int, error) {
 	var ids []int
-	if err := buildAdminUsersQuery(keyword, status, group, role, loginDisabled, available, source).Order("id asc").Pluck("id", &ids).Error; err != nil {
+	if err := buildAdminUsersQuery(f).Order("id asc").Pluck("id", &ids).Error; err != nil {
 		return nil, err
 	}
 	return ids, nil

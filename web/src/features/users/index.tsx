@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ChevronDown,
   Columns3,
   Copy,
   Loader2,
@@ -175,6 +176,16 @@ export function UsersPage() {
   const [roleFilter, setRoleFilter] = useState<string>('')
   const [loginFilter, setLoginFilter] = useState<string>('')
   const [sourceFilter, setSourceFilter] = useState<string>('')
+  const [usernameFilter, setUsernameFilter] = useState('')
+  const [displayNameFilter, setDisplayNameFilter] = useState('')
+  const [deptFilter, setDeptFilter] = useState('')
+  const [emailFilter, setEmailFilter] = useState('')
+  const [phoneFilter, setPhoneFilter] = useState('')
+  const [accountStatusFilter, setAccountStatusFilter] = useState<string>('')
+  const [planFilter, setPlanFilter] = useState<string>('')
+  const [createdFrom, setCreatedFrom] = useState('')
+  const [createdTo, setCreatedTo] = useState('')
+  const [filtersOpen, setFiltersOpen] = useState(true)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [jumpPage, setJumpPage] = useState('')
@@ -245,29 +256,91 @@ export function UsersPage() {
   const { data: planList = [] } = useQuery({
     queryKey: ['admin-plans'],
     queryFn: fetchAdminPlans,
-    enabled: bulkPlanOpen || editing?.id != null,
+    enabled: bulkPlanOpen || editing?.id != null || filtersOpen,
     staleTime: 60_000,
   })
 
   const filterParams = useMemo(
     () => ({
       keyword: keyword.trim() || undefined,
+      username: usernameFilter.trim() || undefined,
+      display_name: displayNameFilter.trim() || undefined,
+      department: deptFilter.trim() || undefined,
+      email: emailFilter.trim() || undefined,
+      phone: phoneFilter.trim() || undefined,
       available: statusFilter === '' ? undefined : Number(statusFilter),
       source: sourceFilter || undefined,
       group: groupFilter || undefined,
       role: roleFilter === '' ? undefined : Number(roleFilter),
+      status:
+        accountStatusFilter === ''
+          ? undefined
+          : Number(accountStatusFilter),
       login_disabled:
         loginFilter === '' ? undefined : loginFilter === '1',
+      plan: planFilter || undefined,
+      created_from: createdFrom
+        ? Math.floor(new Date(`${createdFrom}T00:00:00`).getTime() / 1000)
+        : undefined,
+      created_to: createdTo
+        ? Math.floor(new Date(`${createdTo}T23:59:59`).getTime() / 1000)
+        : undefined,
     }),
     [
       keyword,
+      usernameFilter,
+      displayNameFilter,
+      deptFilter,
+      emailFilter,
+      phoneFilter,
       statusFilter,
       sourceFilter,
       groupFilter,
       roleFilter,
+      accountStatusFilter,
       loginFilter,
+      planFilter,
+      createdFrom,
+      createdTo,
     ]
   )
+
+  const activeFilterCount = [
+    keyword.trim(),
+    usernameFilter.trim(),
+    displayNameFilter.trim(),
+    deptFilter.trim(),
+    emailFilter.trim(),
+    phoneFilter.trim(),
+    statusFilter,
+    sourceFilter,
+    groupFilter,
+    roleFilter,
+    accountStatusFilter,
+    loginFilter,
+    planFilter,
+    createdFrom,
+    createdTo,
+  ].filter(Boolean).length
+
+  const resetFilters = () => {
+    setKeyword('')
+    setUsernameFilter('')
+    setDisplayNameFilter('')
+    setDeptFilter('')
+    setEmailFilter('')
+    setPhoneFilter('')
+    setStatusFilter('')
+    setSourceFilter('')
+    setGroupFilter('')
+    setRoleFilter('')
+    setAccountStatusFilter('')
+    setLoginFilter('')
+    setPlanFilter('')
+    setCreatedFrom('')
+    setCreatedTo('')
+    setPage(1)
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: [
@@ -275,11 +348,20 @@ export function UsersPage() {
       page,
       pageSize,
       keyword,
+      usernameFilter,
+      displayNameFilter,
+      deptFilter,
+      emailFilter,
+      phoneFilter,
       statusFilter,
       sourceFilter,
       groupFilter,
       roleFilter,
+      accountStatusFilter,
       loginFilter,
+      planFilter,
+      createdFrom,
+      createdTo,
     ],
     queryFn: () =>
       fetchAdminUsers({
@@ -295,7 +377,23 @@ export function UsersPage() {
   // 筛选条件变化时清空已选（避免把旧筛选的用户带到新条件下）；翻页保留已选，支持跨页批量
   useEffect(() => {
     setSelectedIds(new Set())
-  }, [keyword, statusFilter, sourceFilter, groupFilter, roleFilter, loginFilter])
+  }, [
+    keyword,
+    usernameFilter,
+    displayNameFilter,
+    deptFilter,
+    emailFilter,
+    phoneFilter,
+    statusFilter,
+    sourceFilter,
+    groupFilter,
+    roleFilter,
+    accountStatusFilter,
+    loginFilter,
+    planFilter,
+    createdFrom,
+    createdTo,
+  ])
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages)
@@ -997,7 +1095,7 @@ export function UsersPage() {
       <SectionPageLayout>
         <SectionPageLayout.Title>用户管理</SectionPageLayout.Title>
         <SectionPageLayout.Content>
-          <div className='mb-3 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1'>
+          <div className='mb-3 flex flex-wrap items-center gap-2'>
             <input
               value={keyword}
               onChange={(e) => {
@@ -1007,76 +1105,34 @@ export function UsersPage() {
               placeholder='搜索 用户名 / 姓名 / 邮箱 / 手机 / 部门'
               className={compactControlClass() + ' w-52'}
             />
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setPage(1)
-                setStatusFilter(e.target.value)
-              }}
-              className={compactControlClass() + ' w-[104px]'}
+            <Button
+              size='sm'
+              variant='outline'
+              className='shrink-0 gap-1'
+              onClick={() => setFiltersOpen((v) => !v)}
             >
-              <option value=''>全部状态</option>
-              <option value='1'>可用</option>
-              <option value='0'>不可用</option>
-            </select>
-            <select
-              value={groupFilter}
-              onChange={(e) => {
-                setPage(1)
-                setGroupFilter(e.target.value)
-              }}
-              className={compactControlClass() + ' w-[112px]'}
-            >
-              <option value=''>全部分组</option>
-              {(groupList.length > 0
-                ? groupList
-                : ['default', 'vip', 'svip']
-              ).map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
-            <select
-              value={roleFilter}
-              onChange={(e) => {
-                setPage(1)
-                setRoleFilter(e.target.value)
-              }}
-              className={compactControlClass() + ' w-[112px]'}
-            >
-              <option value=''>全部角色</option>
-              <option value='1'>普通用户</option>
-              <option value='10'>管理员</option>
-              <option value='100'>超级管理员</option>
-            </select>
-            <select
-              value={loginFilter}
-              onChange={(e) => {
-                setPage(1)
-                setLoginFilter(e.target.value)
-              }}
-              className={compactControlClass() + ' w-[112px]'}
-            >
-              <option value=''>全部登录权限</option>
-              <option value='0'>允许登录</option>
-              <option value='1'>禁止登录</option>
-            </select>
-            <select
-              value={sourceFilter}
-              onChange={(e) => {
-                setPage(1)
-                setSourceFilter(e.target.value)
-              }}
-              className={compactControlClass() + ' w-[104px]'}
-            >
-              <option value=''>全部来源</option>
-              <option value='local'>自建</option>
-              <option value='ldap'>LDAP</option>
-            </select>
-            <span className='text-muted-foreground shrink-0 text-xs whitespace-nowrap'>
-              共 {total} 人
-            </span>
+              筛选
+              {activeFilterCount > 0 && (
+                <Badge className='size-5 justify-center p-0 text-[10px]'>
+                  {activeFilterCount}
+                </Badge>
+              )}
+              <ChevronDown
+                className={`size-3.5 transition-transform ${
+                  filtersOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </Button>
+            {activeFilterCount > 0 && (
+              <Button
+                size='sm'
+                variant='ghost'
+                className='shrink-0'
+                onClick={resetFilters}
+              >
+                清除筛选
+              </Button>
+            )}
             <Button
               size='sm'
               variant='outline'
@@ -1087,6 +1143,9 @@ export function UsersPage() {
             >
               {selectingAll ? '全选中…' : '全选筛选结果'}
             </Button>
+            <span className='text-muted-foreground shrink-0 text-xs whitespace-nowrap'>
+              共 {total} 人
+            </span>
             <Button
               size='sm'
               variant='outline'
@@ -1130,6 +1189,179 @@ export function UsersPage() {
               </Button>
             </div>
           </div>
+
+          {filtersOpen && (
+            <div className='mb-3 grid grid-cols-2 gap-2 rounded-lg border p-3 md:grid-cols-3 xl:grid-cols-4'>
+              {[
+                ['用户名', usernameFilter, setUsernameFilter, '输入用户名关键字'],
+                ['姓名', displayNameFilter, setDisplayNameFilter, '输入姓名关键字'],
+                ['部门', deptFilter, setDeptFilter, '输入部门关键字'],
+                ['邮箱', emailFilter, setEmailFilter, '输入邮箱关键字'],
+                ['手机', phoneFilter, setPhoneFilter, '输入手机关键字'],
+              ].map(([label, value, setter, placeholder]) => (
+                <label key={label as string} className='grid gap-1 text-xs'>
+                  <span className='text-muted-foreground'>{label as string}</span>
+                  <input
+                    value={value as string}
+                    onChange={(e) => {
+                      setPage(1)
+                      ;(setter as (v: string) => void)(e.target.value)
+                    }}
+                    placeholder={placeholder as string}
+                    className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                  />
+                </label>
+              ))}
+              <label className='grid gap-1 text-xs'>
+                <span className='text-muted-foreground'>角色</span>
+                <select
+                  value={roleFilter}
+                  onChange={(e) => {
+                    setPage(1)
+                    setRoleFilter(e.target.value)
+                  }}
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                >
+                  <option value=''>全部角色</option>
+                  <option value='1'>普通用户</option>
+                  <option value='10'>管理员</option>
+                  <option value='100'>超级管理员</option>
+                </select>
+              </label>
+              <label className='grid gap-1 text-xs'>
+                <span className='text-muted-foreground'>账号状态</span>
+                <select
+                  value={accountStatusFilter}
+                  onChange={(e) => {
+                    setPage(1)
+                    setAccountStatusFilter(e.target.value)
+                  }}
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                >
+                  <option value=''>全部</option>
+                  <option value='1'>启用</option>
+                  <option value='2'>禁用</option>
+                </select>
+              </label>
+              <label className='grid gap-1 text-xs'>
+                <span className='text-muted-foreground'>可用状态</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setPage(1)
+                    setStatusFilter(e.target.value)
+                  }}
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                >
+                  <option value=''>全部</option>
+                  <option value='1'>可用</option>
+                  <option value='0'>不可用</option>
+                </select>
+              </label>
+              <label className='grid gap-1 text-xs'>
+                <span className='text-muted-foreground'>分组</span>
+                <select
+                  value={groupFilter}
+                  onChange={(e) => {
+                    setPage(1)
+                    setGroupFilter(e.target.value)
+                  }}
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                >
+                  <option value=''>全部分组</option>
+                  {(groupList.length > 0
+                    ? groupList
+                    : ['default', 'vip', 'svip']
+                  ).map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className='grid gap-1 text-xs'>
+                <span className='text-muted-foreground'>来源</span>
+                <select
+                  value={sourceFilter}
+                  onChange={(e) => {
+                    setPage(1)
+                    setSourceFilter(e.target.value)
+                  }}
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                >
+                  <option value=''>全部来源</option>
+                  <option value='local'>自建</option>
+                  <option value='ldap'>LDAP</option>
+                </select>
+              </label>
+              <label className='grid gap-1 text-xs'>
+                <span className='text-muted-foreground'>登录权限</span>
+                <select
+                  value={loginFilter}
+                  onChange={(e) => {
+                    setPage(1)
+                    setLoginFilter(e.target.value)
+                  }}
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                >
+                  <option value=''>全部</option>
+                  <option value='0'>允许登录</option>
+                  <option value='1'>禁止登录</option>
+                </select>
+              </label>
+              <label className='grid gap-1 text-xs'>
+                <span className='text-muted-foreground'>套餐</span>
+                <select
+                  value={planFilter}
+                  onChange={(e) => {
+                    setPage(1)
+                    setPlanFilter(e.target.value)
+                  }}
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                >
+                  <option value=''>全部套餐</option>
+                  <option value='none'>未分配套餐</option>
+                  {planList.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.title || `套餐 #${p.id}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className='grid gap-1 text-xs'>
+                <span className='text-muted-foreground'>创建时间从</span>
+                <input
+                  type='date'
+                  value={createdFrom}
+                  onChange={(e) => {
+                    setPage(1)
+                    setCreatedFrom(e.target.value)
+                  }}
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                />
+              </label>
+              <label className='grid gap-1 text-xs'>
+                <span className='text-muted-foreground'>创建时间至</span>
+                <input
+                  type='date'
+                  value={createdTo}
+                  onChange={(e) => {
+                    setPage(1)
+                    setCreatedTo(e.target.value)
+                  }}
+                  className='border-border bg-background h-8 rounded-md border px-2 text-sm'
+                />
+              </label>
+              <div className='flex items-end justify-end gap-2'>
+                <Button size='sm' variant='ghost' onClick={resetFilters}>
+                  重置筛选
+                </Button>
+                <Button size='sm' variant='outline' onClick={() => setFiltersOpen(false)}>
+                  收起
+                </Button>
+              </div>
+            </div>
+          )}
 
           {showColumnMenu && (
             <div className='mb-3 flex flex-wrap gap-2 rounded-lg border p-2'>

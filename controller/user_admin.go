@@ -66,40 +66,55 @@ func toAdminUserDTOWithUsage(user *model.User, tokenCount, todayTokens int64) ad
 	}
 }
 
-// AdminListUsers 管理端：用户列表（分页 + 关键字 + 状态 + 分组）。
-func AdminListUsers(c *gin.Context) {
-	pageInfo := common.GetPageQuery(c)
-	keyword := c.Query("keyword")
-	group := c.Query("group")
-	var status *int
+func parseAdminUserFilter(c *gin.Context) model.AdminUserFilter {
+	f := model.AdminUserFilter{
+		Keyword:     c.Query("keyword"),
+		Username:    c.Query("username"),
+		DisplayName: c.Query("display_name"),
+		Email:       c.Query("email"),
+		Phone:       c.Query("phone"),
+		Department:  c.Query("department"),
+		Group:       c.Query("group"),
+		Source:      c.Query("source"),
+		PlanFilter:  c.Query("plan"),
+	}
 	if raw := c.Query("status"); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil {
-			status = &v
+			f.Status = &v
 		}
 	}
-	var role *int
 	if raw := c.Query("role"); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil {
-			role = &v
+			f.Role = &v
 		}
 	}
-	var loginDisabled *bool
 	switch c.Query("login_disabled") {
 	case "1":
 		v := true
-		loginDisabled = &v
+		f.LoginDisabled = &v
 	case "0":
 		v := false
-		loginDisabled = &v
+		f.LoginDisabled = &v
 	}
-	var available *int
 	if raw := c.Query("available"); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil {
-			available = &v
+			f.Available = &v
 		}
 	}
-	source := c.Query("source")
-	users, total, err := model.ListUsersForAdmin(keyword, status, group, role, loginDisabled, available, source, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	if v, err := strconv.ParseInt(c.Query("created_from"), 10, 64); err == nil && v > 0 {
+		f.CreatedFrom = v
+	}
+	if v, err := strconv.ParseInt(c.Query("created_to"), 10, 64); err == nil && v > 0 {
+		f.CreatedTo = v
+	}
+	return f
+}
+
+// AdminListUsers 管理端：用户列表（分页 + 能筛尽筛筛选）。
+func AdminListUsers(c *gin.Context) {
+	pageInfo := common.GetPageQuery(c)
+	filter := parseAdminUserFilter(c)
+	users, total, err := model.ListUsersForAdmin(filter, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -170,36 +185,7 @@ func AdminListUsers(c *gin.Context) {
 
 // AdminListUserIds 返回当前筛选条件下的全部用户 ID（用户管理跨页全选/批量操作）。
 func AdminListUserIds(c *gin.Context) {
-	keyword := c.Query("keyword")
-	group := c.Query("group")
-	var status *int
-	if raw := c.Query("status"); raw != "" {
-		if v, err := strconv.Atoi(raw); err == nil {
-			status = &v
-		}
-	}
-	var role *int
-	if raw := c.Query("role"); raw != "" {
-		if v, err := strconv.Atoi(raw); err == nil {
-			role = &v
-		}
-	}
-	var loginDisabled *bool
-	switch c.Query("login_disabled") {
-	case "1":
-		v := true
-		loginDisabled = &v
-	case "0":
-		v := false
-		loginDisabled = &v
-	}
-	var available *int
-	if raw := c.Query("available"); raw != "" {
-		if v, err := strconv.Atoi(raw); err == nil {
-			available = &v
-		}
-	}
-	ids, err := model.ListUserIdsForAdmin(keyword, status, group, role, loginDisabled, available, c.Query("source"))
+	ids, err := model.ListUserIdsForAdmin(parseAdminUserFilter(c))
 	if err != nil {
 		common.ApiError(c, err)
 		return

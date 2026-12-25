@@ -31,19 +31,32 @@ export type AdminUserListParams = {
   page?: number
   pageSize?: number
   keyword?: string
+  username?: string
+  display_name?: string
+  email?: string
+  phone?: string
+  department?: string
   status?: number
   available?: number
   source?: string
   group?: string
   role?: number
   login_disabled?: boolean
+  plan?: string
+  created_from?: number
+  created_to?: number
 }
 
-export async function fetchAdminUsers(params: AdminUserListParams = {}) {
-  const q = new URLSearchParams()
-  q.set('p', String(params.page ?? 1))
-  q.set('page_size', String(params.pageSize ?? 20))
+function appendAdminUserFilterParams(
+  q: URLSearchParams,
+  params: AdminUserListParams
+) {
   if (params.keyword) q.set('keyword', params.keyword)
+  if (params.username) q.set('username', params.username)
+  if (params.display_name) q.set('display_name', params.display_name)
+  if (params.email) q.set('email', params.email)
+  if (params.phone) q.set('phone', params.phone)
+  if (params.department) q.set('department', params.department)
   if (params.status !== undefined) q.set('status', String(params.status))
   if (params.available !== undefined) q.set('available', String(params.available))
   if (params.source) q.set('source', params.source)
@@ -52,6 +65,20 @@ export async function fetchAdminUsers(params: AdminUserListParams = {}) {
   if (params.login_disabled !== undefined) {
     q.set('login_disabled', params.login_disabled ? '1' : '0')
   }
+  if (params.plan) q.set('plan', params.plan)
+  if (params.created_from !== undefined) {
+    q.set('created_from', String(params.created_from))
+  }
+  if (params.created_to !== undefined) {
+    q.set('created_to', String(params.created_to))
+  }
+}
+
+export async function fetchAdminUsers(params: AdminUserListParams = {}) {
+  const q = new URLSearchParams()
+  q.set('p', String(params.page ?? 1))
+  q.set('page_size', String(params.pageSize ?? 20))
+  appendAdminUserFilterParams(q, params)
   const res = await api.get(`/api/user/admin/list?${q.toString()}`)
   const body = res.data
   if (!body?.success) throw new Error(body?.message || '加载失败')
@@ -304,15 +331,7 @@ export async function syncAdminLdapUsers() {
 /** 获取当前筛选条件下的全部用户 ID（跨页全选）。 */
 export async function fetchAdminUserIds(params: AdminUserListParams = {}) {
   const q = new URLSearchParams()
-  if (params.keyword) q.set('keyword', params.keyword)
-  if (params.status !== undefined) q.set('status', String(params.status))
-  if (params.available !== undefined) q.set('available', String(params.available))
-  if (params.source) q.set('source', params.source)
-  if (params.group) q.set('group', params.group)
-  if (params.role !== undefined) q.set('role', String(params.role))
-  if (params.login_disabled !== undefined) {
-    q.set('login_disabled', params.login_disabled ? '1' : '0')
-  }
+  appendAdminUserFilterParams(q, params)
   const res = await api.get(`/api/user/admin/list-ids?${q.toString()}`)
   const body = res.data
   if (!body?.success) throw new Error(body?.message || '获取用户列表失败')
