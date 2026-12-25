@@ -115,11 +115,62 @@ func groupInList(list []string, name string) bool {
 func GetUserGroups(c *gin.Context) {
 	usableGroups := make(map[string]map[string]any)
 	userGroup := ""
+	userId := c.GetInt("id")
 	// /api/user/groups is public, so anonymous requests have no user id and use the public groups
-	if userId := c.GetInt("id"); userId > 0 {
+	if userId > 0 {
 		userGroup, _ = model.GetUserGroup(userId, false)
 	}
 	userUsableGroups := service.GetUserUsableGroups(userGroup)
+
+	// 管理员可见全部已配置分组（含分组管理里新增但未写入 UserUsableGroups 的 svip 等）。
+	if userId > 0 && c.GetInt("role") >= common.RoleAdminUser {
+		ratioMap := ratio_setting.GetGroupRatioCopy()
+		for name := range ratioMap {
+			desc := setting.GetUsableGroupDescription(name)
+			if d, ok := userUsableGroups[name]; ok && d != "" {
+				desc = d
+			}
+			usableGroups[name] = map[string]any{
+				"ratio": service.GetUserGroupRatio(userGroup, name),
+				"desc":  desc,
+			}
+		}
+		if _, ok := userUsableGroups["auto"]; ok {
+			usableGroups["auto"] = map[string]any{
+				"ratio": "auto",
+				"desc":  setting.GetUsableGroupDescription("auto"),
+			}
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": usableGroups})
+		return
+	}
+
+	// 普通用户如果已被管理员显式绑定分组，可用分组以 auto_groups 为准，
+	// 不再受旧 UserUsableGroups（默认/vip 等层级）限制；否则分组管理里新增的 svip 等分组会在这里消失。
+	if userId > 0 && c.GetInt("role") < common.RoleAdminUser {
+		if bound := model.GetUserAutoGroups(userId); len(bound) > 0 {
+			ratioMap := ratio_setting.GetGroupRatioCopy()
+			for _, name := range bound {
+				name = strings.TrimSpace(name)
+				if name == "" || name == "auto" {
+					continue
+				}
+				if _, ok := ratioMap[name]; !ok && len(model.GroupModelNames(name)) == 0 {
+					continue
+				}
+				desc := setting.GetUsableGroupDescription(name)
+				if d, ok := userUsableGroups[name]; ok && d != "" {
+					desc = d
+				}
+				usableGroups[name] = map[string]any{
+					"ratio": service.GetUserGroupRatio(userGroup, name),
+					"desc":  desc,
+				}
+			}
+			c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": usableGroups})
+			return
+		}
+	}
 	for groupName, _ := range ratio_setting.GetGroupRatioCopy() {
 		// UserUsableGroups contains the groups that the user can use
 		if desc, ok := userUsableGroups[groupName]; ok {

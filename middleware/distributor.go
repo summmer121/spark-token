@@ -95,12 +95,12 @@ func Distribute() func(c *gin.Context) {
 						}
 					}
 					if requestedGroup != "" {
-						if !service.GroupInUserUsableGroups(usingGroup, requestedGroup) && requestedGroup != usingGroup {
+						if !service.UserMayUseGroup(c, requestedGroup) && requestedGroup != usingGroup {
 							abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorGroupAccessDenied))
 							return
 						}
 						if modelRequest.Model != "" && !groupHasEnabledModel(requestedGroup, modelRequest.Model) {
-							for _, candidate := range sortedUsableGroups(usingGroup) {
+							for _, candidate := range sortedUsableGroupsForRequest(c, usingGroup) {
 								if candidate == "auto" || candidate == requestedGroup {
 									continue
 								}
@@ -112,7 +112,7 @@ func Distribute() func(c *gin.Context) {
 						}
 						common.SetContextKey(c, constant.ContextKeyUsingGroup, requestedGroup)
 					} else if modelRequest.Model != "" {
-						for _, candidate := range sortedUsableGroups(usingGroup) {
+						for _, candidate := range sortedUsableGroupsForRequest(c, usingGroup) {
 							if candidate == "auto" {
 								continue
 							}
@@ -170,6 +170,48 @@ func sortedUsableGroups(userGroup string) []string {
 		}
 	}
 	return groups
+}
+
+
+// sortedUsableGroupsForRequest 在会话测试中优先使用用户显式绑定的分组（auto_groups），
+// 没有绑定分组时回退旧的 UserUsableGroups 逻辑。
+func sortedUsableGroupsForRequest(c *gin.Context, userGroup string) []string {
+	if c != nil && c.GetInt("role") >= common.RoleAdminUser {
+		ratioMap := ratio_setting.GetGroupRatioCopy()
+		groups := make([]string, 0, len(ratioMap))
+		for g := range ratioMap {
+			groups = append(groups, g)
+		}
+		sort.Strings(groups)
+		for i, group := range groups {
+			if group == "default" {
+				groups[0], groups[i] = groups[i], groups[0]
+				break
+			}
+		}
+		return groups
+	}
+	if c != nil && c.GetInt("role") < common.RoleAdminUser {
+		if userId := c.GetInt("id"); userId > 0 {
+			if bound := model.GetUserAutoGroups(userId); len(bound) > 0 {
+				groups := make([]string, 0, len(bound))
+				for _, g := range bound {
+					if g = strings.TrimSpace(g); g != "" && g != "auto" {
+						groups = append(groups, g)
+					}
+				}
+				sort.Strings(groups)
+				for i, group := range groups {
+					if group == "default" {
+						groups[0], groups[i] = groups[i], groups[0]
+						break
+					}
+				}
+				return groups
+			}
+		}
+	}
+	return sortedUsableGroups(userGroup)
 }
 
 func groupHasEnabledModel(group, modelName string) bool {

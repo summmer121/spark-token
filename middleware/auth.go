@@ -548,12 +548,20 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 	}
 }
 
-func tokenGroupAllowed(group string) bool {
+func tokenGroupAllowed(userId int, group string) bool {
 	if group == "" {
 		return false
 	}
 	if _, ok := service.GetUserUsableGroups("default")[group]; ok {
 		return true
+	}
+	// 允许管理员在用户管理里分配给用户的分组（auto_groups），即使该分组不在旧 UserUsableGroups 列表里。
+	if ratio_setting.ContainsGroupRatio(group) {
+		for _, bound := range model.GetUserAutoGroups(userId) {
+			if strings.TrimSpace(bound) == group {
+				return true
+			}
+		}
 	}
 	return false
 }
@@ -628,6 +636,10 @@ func TokenAuth() func(c *gin.Context) {
 			return
 		}
 
+		if boundGroups := model.GetUserAutoGroups(token.UserId); len(boundGroups) > 0 {
+			common.SetContextKey(c, constant.ContextKeyUserAutoGroups, boundGroups)
+		}
+
 		// 用户维度的调用准入：账号禁用、未绑定分组、无生效套餐（或套餐到期）一律拒绝，
 		// 不再沿用「key 即用户、只看密钥」的旧逻辑。
 		if available, reason, checkErr := model.CheckUserAvailableForAI(token.UserId); checkErr != nil {
@@ -673,7 +685,7 @@ func TokenAuth() func(c *gin.Context) {
 				}
 				if len(tokenAutoGroups) > 0 {
 					for _, selectableGroup := range tokenAutoGroups {
-						if !tokenGroupAllowed(selectableGroup) {
+						if !tokenGroupAllowed(token.UserId, selectableGroup) {
 							abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthTokenGroupForbidden, map[string]any{"Group": selectableGroup}))
 							return
 						}
@@ -684,7 +696,7 @@ func TokenAuth() func(c *gin.Context) {
 				}
 				userGroup = tokenGroup
 			} else {
-				if !tokenGroupAllowed(tokenGroup) {
+				if !tokenGroupAllowed(token.UserId, tokenGroup) {
 					abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthTokenGroupForbidden, map[string]any{"Group": tokenGroup}))
 					return
 				}

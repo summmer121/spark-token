@@ -104,7 +104,62 @@ func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
 	if !ok {
 		return []string{}
 	}
+	// 用户维度绑定的分组（管理员在用户管理里分配）优先：密钥的 auto_groups 快照来自用户绑定，
+	// 不再被旧的前端可选分组 UserUsableGroups 配置二次裁掉。
+	if boundValue, ok := common.GetContextKey(c, constant.ContextKeyUserAutoGroups); ok {
+		if bound, ok := boundValue.([]string); ok && len(bound) > 0 {
+			boundSet := make(map[string]struct{}, len(bound))
+			for _, g := range bound {
+				boundSet[strings.TrimSpace(g)] = struct{}{}
+			}
+			filtered := make([]string, 0, len(groups))
+			seen := make(map[string]struct{}, len(groups))
+			for _, g := range groups {
+				g = strings.TrimSpace(g)
+				if g == "" {
+					continue
+				}
+				if _, ok := boundSet[g]; !ok {
+					continue
+				}
+				if !ratio_setting.ContainsGroupRatio(g) {
+					continue
+				}
+				if _, ok := seen[g]; ok {
+					continue
+				}
+				seen[g] = struct{}{}
+				filtered = append(filtered, g)
+			}
+			return filtered
+		}
+	}
 	return FilterUserTokenAutoGroups(userGroup, groups)
+}
+
+// UserMayUseGroup 判断用户是否被允许使用指定分组（用于会话测试等会话态入口）：
+// 管理员放行；普通用户优先按用户管理里绑定的 auto_groups 判断，未绑定时回退旧的 UserUsableGroups。
+func UserMayUseGroup(c *gin.Context, group string) bool {
+	group = strings.TrimSpace(group)
+	if group == "" || group == "auto" {
+		return true
+	}
+	if c.GetInt("role") >= common.RoleAdminUser {
+		return true
+	}
+	userId := c.GetInt("id")
+	if userId > 0 {
+		if bound := model.GetUserAutoGroups(userId); len(bound) > 0 {
+			for _, g := range bound {
+				if strings.TrimSpace(g) == group {
+					return ratio_setting.ContainsGroupRatio(group) || len(model.GroupModelNames(group)) > 0
+				}
+			}
+			return false
+		}
+	}
+	userGroup, _ := model.GetUserGroup(userId, false)
+	return GroupInUserUsableGroups(strings.TrimSpace(userGroup), group) && ratio_setting.ContainsGroupRatio(group)
 }
 
 // GetGroupsEnabledModels 按 groups 顺序获取各分组启用的模型并去重
