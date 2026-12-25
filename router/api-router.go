@@ -269,6 +269,14 @@ func SetApiRouter(router *gin.Engine) {
 		modelGroup.POST("/save", controller.SaveModelGroup)
 		modelGroup.DELETE("/:id", controller.DeleteModelGroup)
 		modelGroup.POST("/sync", controller.SyncModelGroupsFromChannels)
+
+		// 性能压测：渠道直连 + 自动寻优（仅管理员）
+		benchmarkRoute := apiRouter.Group("/benchmark", middleware.AdminAuth())
+		benchmarkRoute.GET("/", controller.ListBenchmarks)
+		benchmarkRoute.GET("/:id", controller.GetBenchmark)
+		benchmarkRoute.POST("/", controller.CreateBenchmark)
+		benchmarkRoute.POST("/:id/cancel", controller.CancelBenchmark)
+		benchmarkRoute.DELETE("/:id", controller.DeleteBenchmark)
 		planRoute.GET("/quota-overview", middleware.AdminAuth(), controller.GetPlanQuotaOverview)
 		planRoute.GET("/billing-overview", middleware.AdminAuth(), controller.GetBillingOverview)
 		planRoute.GET("/subscriptions/detail", middleware.AdminAuth(), controller.GetSubscriptionDetails)

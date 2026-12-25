@@ -383,6 +383,8 @@ func migrateDB() error {
 		&ModelGroup{},
 		&ModelPricingPreset{},
 		&UserPackRequest{},
+		&Benchmark{},
+		&BenchmarkPoint{},
 	)
 	if err != nil {
 		return err

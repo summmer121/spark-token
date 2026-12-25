@@ -8028,6 +8028,7 @@
     "Supports selecting multiple groups. This API key can access channels in all selected groups.": "支持选择多个分组，该密钥可访问所选分组下的全部渠道。",
     "Internal test": "平台测试",
     "My Keys": "我的密钥",
-    "Model Management": "模型管理"
+    "Model Management": "模型管理",
+    "Benchmarks": "性能测试"
   }
 }

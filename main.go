@@ -351,6 +351,10 @@ func InitResources() error {
 	// starts here rather than next to InitDB.
 	service.StartRequestDetailRetention()
 
+	if err := model.FailInterruptedBenchmarks(); err != nil {
+		common.SysError(common.LogText("failed to mark interrupted benchmarks: %s", err.Error()))
+	}
+
 	// Initialize Redis
 	err = common.InitRedisClient()
 	if err != nil {

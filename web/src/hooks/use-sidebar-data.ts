@@ -21,6 +21,7 @@ import {
   ClipboardList,
   FileText,
   FlaskConical,
+  Gauge,
   Key,
   LayoutDashboard,
   Package,
@@ -122,6 +123,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Model Management'),
             url: '/models/metadata',
             icon: Box,
+          },
+          {
+            title: t('Benchmarks'),
+            url: '/benchmarks',
+            icon: Gauge,
+            requiredRole: ROLE.ADMIN,
           },
           {
             title: t('Users'),

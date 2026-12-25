@@ -23,6 +23,7 @@ import { Route as errors503RouteImport } from './routes/(errors)/503'
 import { Route as AuthenticatedSubscriptionsRouteImport } from './routes/_authenticated/subscriptions'
 import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_authenticated/system-settings/route'
 import { Route as SetupIndexRouteImport } from './routes/setup/index'
+import { Route as AuthenticatedBenchmarksIndexRouteImport } from './routes/_authenticated/benchmarks/index'
 import { Route as AuthenticatedChannelsIndexRouteImport } from './routes/_authenticated/channels/index'
 import { Route as AuthenticatedDashboardIndexRouteImport } from './routes/_authenticated/dashboard/index'
 import { Route as AuthenticatedDashboardSectionRouteImport } from './routes/_authenticated/dashboard/$section'
@@ -132,6 +133,12 @@ const SetupIndexRoute = SetupIndexRouteImport.update({
   path: '/setup/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedBenchmarksIndexRoute =
+  AuthenticatedBenchmarksIndexRouteImport.update({
+    id: '/benchmarks/',
+    path: '/benchmarks/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedChannelsIndexRoute =
   AuthenticatedChannelsIndexRouteImport.update({
     id: '/channels/',
@@ -378,6 +385,7 @@ export interface FileRoutesByFullPath {
   '/plans/report': typeof AuthenticatedPlansReportRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
+  '/benchmarks/': typeof AuthenticatedBenchmarksIndexRoute
   '/channels/': typeof AuthenticatedChannelsIndexRoute
   '/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/key-metrics/': typeof AuthenticatedKeyMetricsIndexRoute
@@ -429,6 +437,7 @@ export interface FileRoutesByTo {
   '/plans/report': typeof AuthenticatedPlansReportRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
+  '/benchmarks': typeof AuthenticatedBenchmarksIndexRoute
   '/channels': typeof AuthenticatedChannelsIndexRoute
   '/dashboard': typeof AuthenticatedDashboardIndexRoute
   '/key-metrics': typeof AuthenticatedKeyMetricsIndexRoute
@@ -484,6 +493,7 @@ export interface FileRoutesById {
   '/_authenticated/plans/report': typeof AuthenticatedPlansReportRoute
   '/_authenticated/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/_authenticated/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
+  '/_authenticated/benchmarks/': typeof AuthenticatedBenchmarksIndexRoute
   '/_authenticated/channels/': typeof AuthenticatedChannelsIndexRoute
   '/_authenticated/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/_authenticated/key-metrics/': typeof AuthenticatedKeyMetricsIndexRoute
@@ -538,6 +548,7 @@ export interface FileRouteTypes {
     | '/plans/report'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
+    | '/benchmarks/'
     | '/channels/'
     | '/dashboard/'
     | '/key-metrics/'
@@ -589,6 +600,7 @@ export interface FileRouteTypes {
     | '/plans/report'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
+    | '/benchmarks'
     | '/channels'
     | '/dashboard'
     | '/key-metrics'
@@ -643,6 +655,7 @@ export interface FileRouteTypes {
     | '/_authenticated/plans/report'
     | '/_authenticated/usage-logs/$section'
     | '/_authenticated/usage-logs/audit'
+    | '/_authenticated/benchmarks/'
     | '/_authenticated/channels/'
     | '/_authenticated/dashboard/'
     | '/_authenticated/key-metrics/'
@@ -789,6 +802,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/setup/'
       preLoaderRoute: typeof SetupIndexRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/benchmarks/': {
+      id: '/_authenticated/benchmarks/'
+      path: '/benchmarks'
+      fullPath: '/benchmarks/'
+      preLoaderRoute: typeof AuthenticatedBenchmarksIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/channels/': {
       id: '/_authenticated/channels/'
@@ -1144,6 +1164,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedPlansReportRoute: typeof AuthenticatedPlansReportRoute
   AuthenticatedUsageLogsSectionRoute: typeof AuthenticatedUsageLogsSectionRoute
   AuthenticatedUsageLogsAuditRoute: typeof AuthenticatedUsageLogsAuditRoute
+  AuthenticatedBenchmarksIndexRoute: typeof AuthenticatedBenchmarksIndexRoute
   AuthenticatedChannelsIndexRoute: typeof AuthenticatedChannelsIndexRoute
   AuthenticatedDashboardIndexRoute: typeof AuthenticatedDashboardIndexRoute
   AuthenticatedKeyMetricsIndexRoute: typeof AuthenticatedKeyMetricsIndexRoute
@@ -1172,6 +1193,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedPlansReportRoute: AuthenticatedPlansReportRoute,
   AuthenticatedUsageLogsSectionRoute: AuthenticatedUsageLogsSectionRoute,
   AuthenticatedUsageLogsAuditRoute: AuthenticatedUsageLogsAuditRoute,
+  AuthenticatedBenchmarksIndexRoute: AuthenticatedBenchmarksIndexRoute,
   AuthenticatedChannelsIndexRoute: AuthenticatedChannelsIndexRoute,
   AuthenticatedDashboardIndexRoute: AuthenticatedDashboardIndexRoute,
   AuthenticatedKeyMetricsIndexRoute: AuthenticatedKeyMetricsIndexRoute,
