@@ -45,6 +45,7 @@ export type AdminUserListParams = {
   plan?: string
   created_from?: number
   created_to?: number
+  include_ldap?: boolean
 }
 
 function appendAdminUserFilterParams(
@@ -72,6 +73,7 @@ function appendAdminUserFilterParams(
   if (params.created_to !== undefined) {
     q.set('created_to', String(params.created_to))
   }
+  if (params.include_ldap) q.set('include_ldap', '1')
 }
 
 export async function fetchAdminUsers(params: AdminUserListParams = {}) {
@@ -82,7 +84,11 @@ export async function fetchAdminUsers(params: AdminUserListParams = {}) {
   const res = await api.get(`/api/user/admin/list?${q.toString()}`)
   const body = res.data
   if (!body?.success) throw new Error(body?.message || '加载失败')
-  return body.data as { items: AdminUser[]; total: number }
+  return body.data as {
+    items: AdminUser[]
+    total: number
+    ldap_enabled?: boolean
+  }
 }
 
 export type AdminUserPayload = {

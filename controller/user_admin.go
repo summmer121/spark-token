@@ -8,6 +8,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/identity_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
 )
@@ -107,6 +108,10 @@ func parseAdminUserFilter(c *gin.Context) model.AdminUserFilter {
 	if v, err := strconv.ParseInt(c.Query("created_to"), 10, 64); err == nil && v > 0 {
 		f.CreatedTo = v
 	}
+	includeLDAP := c.Query("include_ldap") == "1" || c.Query("include_ldap") == "true"
+	if !identity_setting.GetIdentitySetting().LDAPEnabled && !includeLDAP && strings.TrimSpace(f.Source) == "" {
+		f.ExcludeLDAP = true
+	}
 	return f
 }
 
@@ -175,10 +180,11 @@ func AdminListUsers(c *gin.Context) {
 		"success": true,
 		"message": "",
 		"data": gin.H{
-			"items":     items,
-			"total":     total,
-			"page":      pageInfo.Page,
-			"page_size": pageInfo.GetPageSize(),
+			"items":        items,
+			"total":        total,
+			"page":         pageInfo.Page,
+			"page_size":    pageInfo.GetPageSize(),
+			"ldap_enabled": identity_setting.GetIdentitySetting().LDAPEnabled,
 		},
 	})
 }
