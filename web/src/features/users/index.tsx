@@ -37,6 +37,7 @@ const EMPTY_FORM: AdminUserPayload = {
   phone: '',
   department: '',
   auto_groups: [],
+  role: 1,
   status: 1,
 }
 
@@ -97,6 +98,7 @@ export function UsersPage() {
       phone: u.phone,
       department: u.department,
       auto_groups: [...(u.auto_groups ?? [])],
+      role: u.role ?? 1,
       status: u.status,
       password: '',
       remark: '',
@@ -189,7 +191,7 @@ export function UsersPage() {
   if (isLoading) {
     tableBody = (
       <TableRow>
-        <TableCell colSpan={10} className='text-muted-foreground py-6 text-center text-sm'>
+        <TableCell colSpan={11} className='text-muted-foreground py-6 text-center text-sm'>
           加载中…
         </TableCell>
       </TableRow>
@@ -197,7 +199,7 @@ export function UsersPage() {
   } else if (users.length === 0) {
     tableBody = (
       <TableRow>
-        <TableCell colSpan={10} className='text-muted-foreground py-6 text-center text-sm'>
+        <TableCell colSpan={11} className='text-muted-foreground py-6 text-center text-sm'>
           暂无用户
         </TableCell>
       </TableRow>
@@ -226,6 +228,11 @@ export function UsersPage() {
                       <TableCell>
                         <Badge variant={u.status === 1 ? 'secondary' : 'outline'}>
                           {u.status === 1 ? '启用' : '禁用'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={u.role >= 10 ? 'secondary' : 'outline'}>
+                          {u.role >= 100 ? '超级管理员' : u.role >= 10 ? '管理员' : '普通用户'}
                         </Badge>
                       </TableCell>
                       <TableCell className='text-right tabular-nums'>{u.token_count}</TableCell>
@@ -320,6 +327,7 @@ export function UsersPage() {
                   <TableHead>部门</TableHead>
                   <TableHead>分组</TableHead>
                   <TableHead>状态</TableHead>
+                  <TableHead>角色</TableHead>
                   <TableHead className='text-right'>密钥</TableHead>
                   <TableHead className='text-right'>今日 tokens</TableHead>
                   <TableHead className='text-right'>操作</TableHead>
@@ -444,6 +452,17 @@ export function UsersPage() {
                 })}
               </div>
             </div>
+            <label className='grid gap-1.5'>
+              <span className='text-sm font-medium'>角色（是否管理员）</span>
+              <select
+                value={editing.role ?? 1}
+                onChange={(e) => setEditing({ ...editing, role: Number(e.target.value) })}
+                className={fieldClass()}
+              >
+                <option value={1}>普通用户（仅前台账单与用量）</option>
+                <option value={10}>管理员（可进后台管理）</option>
+              </select>
+            </label>
             <label className='grid gap-1.5'>
               <span className='text-sm font-medium'>状态</span>
               <select

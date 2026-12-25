@@ -185,7 +185,7 @@ func UpdateUserForAdmin(user *User, password string) error {
 	if err := DB.Select("id", "password", "status", "role", "auto_groups").First(&current, user.Id).Error; err != nil {
 		return err
 	}
-	sensitive := current.Status != user.Status
+	sensitive := current.Status != user.Status || (user.Role != current.Role && user.Role > 0)
 	newGroups := JoinGroupNames(SplitGroupNames(user.AutoGroups))
 	groupsChanged := newGroups != current.AutoGroups
 	updates := map[string]any{
@@ -196,6 +196,10 @@ func UpdateUserForAdmin(user *User, password string) error {
 		"auto_groups":  newGroups,
 		"status":       user.Status,
 		"remark":       user.Remark,
+	}
+	roleChanged := user.Role != current.Role && user.Role > 0
+	if roleChanged {
+		updates["role"] = user.Role
 	}
 	if password != "" {
 		hashed, err := common.HashAccountPassword(password)

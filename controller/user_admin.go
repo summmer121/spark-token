@@ -149,6 +149,10 @@ func AdminCreateUser(c *gin.Context) {
 	if user.Role == 0 {
 		user.Role = common.RoleCommonUser
 	}
+	if user.Role != common.RoleCommonUser && user.Role != common.RoleAdminUser {
+		common.ApiErrorT(c, "不支持的角色")
+		return
+	}
 	token, err := model.CreateUserForAdmin(user, password)
 	if err != nil {
 		common.ApiError(c, err)
@@ -172,6 +176,7 @@ type adminUpdateUserPayload struct {
 	Phone       string   `json:"phone"`
 	Department  string   `json:"department"`
 	AutoGroups  *[]string `json:"auto_groups"`
+	Role        *int      `json:"role"`
 	Status      int       `json:"status"`
 	Remark      string   `json:"remark"`
 	Password    string   `json:"password"`
@@ -204,6 +209,22 @@ func AdminUpdateUser(c *gin.Context) {
 	user.Status = payload.Status
 	if payload.AutoGroups != nil {
 		user.AutoGroups = model.JoinGroupNames(*payload.AutoGroups)
+	}
+	if payload.Role != nil && *payload.Role != user.Role {
+		role := *payload.Role
+		if role != common.RoleCommonUser && role != common.RoleAdminUser {
+			common.ApiErrorT(c, "不支持的角色")
+			return
+		}
+		if user.Role >= common.RoleRootUser {
+			common.ApiErrorT(c, "不能修改超级管理员角色")
+			return
+		}
+		if user.Id == c.GetInt("id") {
+			common.ApiErrorT(c, "不能修改自己的角色")
+			return
+		}
+		user.Role = role
 	}
 	if payload.Password != "" && len(payload.Password) < 8 {
 		common.ApiErrorT(c, "密码至少 8 位")
@@ -269,6 +290,17 @@ var excelColumnAliases = map[string][]string{
 	"phone":       {"手机", "手机号", "电话", "phone", "mobile"},
 	"department":  {"部门", "department", "dept"},
 	"groups":      {"分组", "可用分组", "groups", "group", "auto_groups"},
+	"role":        {"角色", "是否管理员", "role", "is_admin"},
+}
+
+// parseRoleCell 把 Excel 里的角色列解析成角色值（默认普通用户）。
+func parseRoleCell(raw string) int {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	switch v {
+	case "管理员", "admin", "administrator", "是", "yes", "true", "1", "10":
+		return common.RoleAdminUser
+	}
+	return common.RoleCommonUser
 }
 
 func matchExcelColumn(header string) string {
@@ -370,7 +402,7 @@ func AdminImportUsers(c *gin.Context) {
 			Phone:       cell(row, "phone"),
 			Department:  cell(row, "department"),
 			AutoGroups:  model.JoinGroupNames(model.SplitGroupNames(cell(row, "groups"))),
-			Role:        common.RoleCommonUser,
+			Role:        parseRoleCell(cell(row, "role")),
 			Source:      "import",
 		}
 		token, createErr := model.CreateUserForAdmin(user, password)
