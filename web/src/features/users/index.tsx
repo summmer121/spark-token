@@ -113,6 +113,7 @@ const COLUMN_DEFS: ColumnDef[] = [
   { id: 'actions', label: '操作', align: 'right', hideable: false, minWidth: 150 },
 ]
 
+const CHECKBOX_COL_WIDTH = 40
 const COLUMN_PREFS_KEY = 'admin-users:columns:v1'
 const WIDTH_PREFS_KEY = 'admin-users:widths:v1'
 
@@ -289,52 +290,80 @@ export function UsersPage() {
     if (!fixedLayout) return undefined
     return visibleColumns.reduce(
       (sum, col) => sum + (colWidths[col.id] ?? col.minWidth),
-      0
+      CHECKBOX_COL_WIDTH
     )
   }, [fixedLayout, visibleColumns, colWidths])
+
+  const stopResizeRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    return () => {
+      stopResizeRef.current?.()
+    }
+  }, [])
 
   const startResize = useCallback(
     (event: React.MouseEvent<HTMLSpanElement>, id: ColumnId) => {
       event.preventDefault()
       event.stopPropagation()
-      const th = event.currentTarget.parentElement
+      stopResizeRef.current?.()
       const table = tableWrapRef.current?.querySelector('table') ?? null
-      if (!th || !table) return
-      const ths = Array.from(table.querySelectorAll('thead th'))
+      if (!table) return
+      // 按 data-col-id 精确测量每一列当前宽度（跳过勾选列与隐藏列）
       const widths: Record<string, number> = {}
-      visibleColumns.forEach((col, index) => {
-        const el = ths[index] as HTMLElement | undefined
-        if (el) widths[col.id] = Math.round(el.getBoundingClientRect().width)
+      visibleColumns.forEach((col) => {
+        const th = table.querySelector(
+          `thead th[data-col-id="${col.id}"]`
+        ) as HTMLElement | null
+        if (th) {
+          const measured = Math.round(th.getBoundingClientRect().width)
+          widths[col.id] = Math.max(col.minWidth, measured)
+        } else {
+          widths[col.id] = colWidths[col.id] ?? col.minWidth
+        }
       })
-      const startWidth =
-        widths[id] || visibleColumns.find((c) => c.id === id)?.minWidth || 80
+      const startWidth = widths[id] ?? 80
       resizeStateRef.current = {
         id,
         startX: event.clientX,
         startWidth,
         widths,
       }
-      setColWidths(widths)
+      setColWidths({ ...widths })
+      const prevCursor = document.body.style.cursor
+      const prevSelect = document.body.style.userSelect
+      document.body.style.cursor = 'col-resize'
+      document.body.style.userSelect = 'none'
+
       const onMove = (moveEvent: MouseEvent) => {
         const state = resizeStateRef.current
         if (!state) return
         const nextWidth = Math.max(
           60,
-          state.startWidth + (moveEvent.clientX - state.startX)
+          Math.round(state.startWidth + (moveEvent.clientX - state.startX))
         )
-        const next = { ...state.widths, [state.id]: Math.round(nextWidth) }
+        if (state.widths[state.id] === nextWidth) return
+        const next = { ...state.widths, [state.id]: nextWidth }
         state.widths = next
         setColWidths(next)
       }
       const onUp = () => {
+        stopResizeRef.current?.()
+      }
+      stopResizeRef.current = () => {
         resizeStateRef.current = null
+        stopResizeRef.current = null
+        document.body.style.cursor = prevCursor
+        document.body.style.userSelect = prevSelect
         window.removeEventListener('mousemove', onMove)
         window.removeEventListener('mouseup', onUp)
+        window.removeEventListener('blur', onUp)
       }
       window.addEventListener('mousemove', onMove)
       window.addEventListener('mouseup', onUp)
+      window.addEventListener('blur', onUp)
     },
-    [visibleColumns]
+    [visibleColumns, colWidths]
   )
 
   const resetColumnWidths = () => {
@@ -724,7 +753,7 @@ export function UsersPage() {
   } else {
     tableBody = users.map((u) => (
       <TableRow key={u.id}>
-        <TableCell className='w-8 pr-0'>
+        <TableCell className='pr-0' style={{ width: CHECKBOX_COL_WIDTH }}>
           <input
             type='checkbox'
             aria-label={`选择 ${u.username}`}
@@ -883,7 +912,7 @@ export function UsersPage() {
             >
               {fixedLayout && (
                 <colgroup>
-                  <col style={{ width: 36 }} />
+                  <col style={{ width: CHECKBOX_COL_WIDTH }} />
                   {visibleColumns.map((col) => (
                     <col
                       key={col.id}
@@ -894,7 +923,10 @@ export function UsersPage() {
               )}
               <TableHeader>
                 <TableRow>
-                  <TableHead className='w-8 pr-0'>
+                  <TableHead
+                    className='pr-0'
+                    style={{ width: CHECKBOX_COL_WIDTH }}
+                  >
                     <input
                       type='checkbox'
                       aria-label='全选'
@@ -905,6 +937,7 @@ export function UsersPage() {
                   {visibleColumns.map((col) => (
                     <TableHead
                       key={col.id}
+                      data-col-id={col.id}
                       className={
                         (col.align === 'right' ? 'text-right ' : '') +
                         'relative select-none whitespace-nowrap'
