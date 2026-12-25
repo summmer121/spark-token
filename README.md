@@ -6,7 +6,7 @@
 
 `Go + Gin + React` · 单二进制 · SQLite · 单管理员
 
-> **spark-token 定制版** · 生产部署分支 `main` · 当前线上版本 `5541105-lite321`
+> **spark-token 定制版** · 生产部署分支 `main` · 当前线上版本 `7c82b3a-lite323`
 > 仓库地址：https://github.com/summmer121/spark-token
 
 </div>
