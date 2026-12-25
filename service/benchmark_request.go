@@ -34,6 +34,7 @@ type benchmarkStreamChunk struct {
 		Delta struct {
 			Content          string `json:"content"`
 			ReasoningContent string `json:"reasoning_content"`
+			Reasoning        string `json:"reasoning"`
 		} `json:"delta"`
 		Message struct {
 			Content string `json:"content"`
@@ -44,7 +45,7 @@ type benchmarkStreamChunk struct {
 
 func (c *benchmarkStreamChunk) hasToken() bool {
 	for _, choice := range c.Choices {
-		if choice.Delta.Content != "" || choice.Delta.ReasoningContent != "" || choice.Message.Content != "" {
+		if choice.Delta.Content != "" || choice.Delta.ReasoningContent != "" || choice.Delta.Reasoning != "" || choice.Message.Content != "" {
 			return true
 		}
 	}
