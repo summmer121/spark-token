@@ -34,6 +34,9 @@ import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { type ApiKey } from '../types'
 import { ApiKeysMultiDeleteDialog } from './api-keys-multi-delete-dialog'
 import { PlanBindDialog } from './plan-bind-dialog'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
+
 import { useApiKeys } from './api-keys-provider'
 
 type DataTableBulkActionsProps<TData> = {
@@ -45,6 +48,8 @@ export function DataTableBulkActions<TData>({
 }: DataTableBulkActionsProps<TData>) {
   const { t } = useTranslation()
   const { resolveRealKeysBatch } = useApiKeys()
+  const role = useAuthStore((state) => state.auth.user?.role)
+  const isAdmin = Boolean(role && role >= ROLE.ADMIN)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [showPlanDialog, setShowPlanDialog] = useState(false)
   const [isCopying, setIsCopying] = useState(false)
@@ -109,6 +114,7 @@ export function DataTableBulkActions<TData>({
           </TooltipContent>
         </Tooltip>
 
+        {isAdmin && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -128,6 +134,9 @@ export function DataTableBulkActions<TData>({
           </TooltipContent>
         </Tooltip>
 
+        )}
+
+        {isAdmin && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -147,20 +156,25 @@ export function DataTableBulkActions<TData>({
             <p>{t('Delete selected API keys')}</p>
           </TooltipContent>
         </Tooltip>
+        )}
       </BulkActionsToolbar>
 
-      <ApiKeysMultiDeleteDialog
-        open={showDeleteConfirm}
-        onOpenChange={setShowDeleteConfirm}
-        table={table}
-      />
+      {isAdmin && (
+        <ApiKeysMultiDeleteDialog
+          open={showDeleteConfirm}
+          onOpenChange={setShowDeleteConfirm}
+          table={table}
+        />
+      )}
 
-      <PlanBindDialog
-        open={showPlanDialog}
-        onOpenChange={setShowPlanDialog}
-        tokenIds={selectedRows.map((row) => (row.original as ApiKey).id)}
-        tokenLabel={t('Batch assign')}
-      />
+      {isAdmin && (
+        <PlanBindDialog
+          open={showPlanDialog}
+          onOpenChange={setShowPlanDialog}
+          tokenIds={selectedRows.map((row) => (row.original as ApiKey).id)}
+          tokenLabel={t('Batch assign')}
+        />
+      )}
     </>
   )
 }

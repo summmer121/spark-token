@@ -544,6 +544,8 @@ export function useCommonLogsColumns(
       )
     }
 
+    // 普通用户不展示「用户名」列：密钥即账号，日志已限定在本人名下。
+    if (isAdmin) {
     columns.push({
       accessorKey: 'token_name',
       // A key is the account in this gateway: the column shows the key name
@@ -568,6 +570,7 @@ export function useCommonLogsColumns(
       size: 96,
       minSize: 70,
     })
+    }
     columns.push(
       {
         accessorKey: 'model_name',

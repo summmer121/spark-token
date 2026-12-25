@@ -349,6 +349,7 @@ func GetUserModels(c *gin.Context) {
 		return
 	}
 	usableGroups := service.GetUserUsableGroups(user.Group)
+	boundGroups := boundGroupsForRequest(c)
 	group := strings.TrimSpace(c.Query("group"))
 	groupsParam := strings.TrimSpace(c.Query("groups"))
 	if groupsParam == "" {
@@ -362,6 +363,9 @@ func GetUserModels(c *gin.Context) {
 			return
 		}
 		if _, ok := usableGroups[g]; !ok {
+			return
+		}
+		if boundGroups != nil && !groupInList(boundGroups, g) {
 			return
 		}
 		if _, ok := seen[g]; ok {

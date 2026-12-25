@@ -38,6 +38,16 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
+	// 普通用户只暴露其绑定分组可见的模型定价，避免全量模型 id 泄露。
+	if bound := boundGroupsForRequest(c); bound != nil {
+		filtered := make(map[string]string, len(usableGroup))
+		for name, desc := range usableGroup {
+			if groupInList(bound, name) {
+				filtered[name] = desc
+			}
+		}
+		usableGroup = filtered
+	}
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {

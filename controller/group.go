@@ -82,6 +82,36 @@ func CreateGroup(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": groupNames})
 }
 
+// boundGroupsForRequest 返回普通用户被授权的分组（绑定分组，未绑定则退回用户自身分组）；
+// 管理员返回 nil 表示不限制。用于避免普通用户在模型列表/定价/模型测试里看到全量模型。
+func boundGroupsForRequest(c *gin.Context) []string {
+	if c.GetInt("role") >= common.RoleAdminUser {
+		return nil
+	}
+	userId := c.GetInt("id")
+	if userId <= 0 {
+		return nil
+	}
+	if groups := model.GetUserAutoGroups(userId); len(groups) > 0 {
+		return groups
+	}
+	if group, err := model.GetUserGroup(userId, false); err == nil {
+		if g := strings.TrimSpace(group); g != "" {
+			return []string{g}
+		}
+	}
+	return []string{"default"}
+}
+
+func groupInList(list []string, name string) bool {
+	for _, g := range list {
+		if g == name {
+			return true
+		}
+	}
+	return false
+}
+
 func GetUserGroups(c *gin.Context) {
 	usableGroups := make(map[string]map[string]any)
 	userGroup := ""
@@ -103,6 +133,16 @@ func GetUserGroups(c *gin.Context) {
 		usableGroups["auto"] = map[string]any{
 			"ratio": "auto",
 			"desc":  setting.GetUsableGroupDescription("auto"),
+		}
+	}
+	if bound := boundGroupsForRequest(c); bound != nil {
+		for name := range usableGroups {
+			if name == "auto" {
+				continue
+			}
+			if !groupInList(bound, name) {
+				delete(usableGroups, name)
+			}
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{

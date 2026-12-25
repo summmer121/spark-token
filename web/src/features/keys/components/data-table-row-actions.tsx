@@ -123,6 +123,7 @@ export function DataTableRowActions<TData>({
 
   return (
     <div className='-ml-1.5 flex items-center gap-1'>
+      {isAdmin && (
       <Tooltip>
         <TooltipTrigger
           render={
@@ -145,6 +146,9 @@ export function DataTableRowActions<TData>({
         <TooltipContent>{toggleLabel}</TooltipContent>
       </Tooltip>
 
+      )}
+
+      {isAdmin && (
       <Tooltip>
         <TooltipTrigger
           render={
@@ -163,6 +167,8 @@ export function DataTableRowActions<TData>({
         </TooltipTrigger>
         <TooltipContent>{t('Edit')}</TooltipContent>
       </Tooltip>
+
+      )}
 
       <DataTableRowActionMenu
         ariaLabel={t('Open menu')}
@@ -225,19 +231,23 @@ export function DataTableRowActions<TData>({
             </DropdownMenuItem>
           </>
         )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onClick={() => {
-            setCurrentRow(apiKey)
-            setOpen('delete')
-          }}
-          className='text-destructive focus:text-destructive'
-        >
-          {t('Delete')}
-          <DropdownMenuShortcut>
-            <Trash2 size={16} />
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
+        {isAdmin && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => {
+                setCurrentRow(apiKey)
+                setOpen('delete')
+              }}
+              className='text-destructive focus:text-destructive'
+            >
+              {t('Delete')}
+              <DropdownMenuShortcut>
+                <Trash2 size={16} />
+              </DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </>
+        )}
       </DataTableRowActionMenu>
 
       <PlanBindDialog

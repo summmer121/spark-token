@@ -38,6 +38,9 @@ import { I18nextProvider } from 'react-i18next'
 import { Toaster, toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
+
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import {
@@ -70,6 +73,7 @@ await i18n.init({
 const clients: QueryClient[] = []
 
 beforeEach(() => {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: ROLE.ADMIN })
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   localStorage.clear()
   useSystemConfigStore
