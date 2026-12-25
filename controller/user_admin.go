@@ -579,25 +579,23 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 		return tokenMap, planMap
 	}
 	firstToken := make(map[int]model.Token, len(userIds))
-	tokenIds := make([]int, 0, len(tokens))
 	for i := range tokens {
 		tk := tokens[i]
-		tokenIds = append(tokenIds, tk.Id)
 		if _, ok := firstToken[tk.UserId]; !ok {
 			firstToken[tk.UserId] = tk
 			tokenMap[tk.UserId] = adminUserTokenBrief{id: tk.Id, masked: tk.GetMaskedKey()}
 		}
 	}
 	now := common.GetTimestamp()
-	subsByToken := make(map[int]model.Subscription, len(tokenIds))
-	if len(tokenIds) > 0 {
+	subsByUser := make(map[int]model.Subscription, len(userIds))
+	{
 		var subs []model.Subscription
-		if err := model.DB.Where("token_id IN ? AND status = ?", tokenIds, model.SubscriptionActive).Order("id asc").Find(&subs).Error; err == nil {
+		if err := model.DB.Where("user_id IN ? AND status = ?", userIds, model.SubscriptionActive).Order("id asc").Find(&subs).Error; err == nil {
 			for _, sub := range subs {
 				if sub.EndAt != 0 && sub.EndAt <= now {
 					continue
 				}
-				subsByToken[sub.TokenId] = sub
+				subsByUser[sub.UserId] = sub
 			}
 		}
 	}
@@ -615,7 +613,7 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 		if expiresAt == 0 {
 			expiresAt = -1
 		}
-		if sub, ok := subsByToken[tk.Id]; ok {
+		if sub, ok := subsByUser[userId]; ok {
 			if planTitle, exists := planTitleByID[sub.PlanId]; exists {
 				title = planTitle
 				expiresAt = sub.EndAt

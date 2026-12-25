@@ -243,15 +243,15 @@ export async function fetchAdminPlans(): Promise<AdminPlan[]> {
   return (body.data ?? []) as AdminPlan[]
 }
 
-/** 给一组密钥分配套餐（days=0 表示永不过期）。 */
+/** 给一组用户分配套餐（绑定用户，与密钥无关；days=0 表示永不过期）。 */
 export async function assignAdminPlan(params: {
-  tokenIds: number[]
+  userIds: number[]
   planId: number
   days: number
   note?: string
 }) {
   const res = await api.post('/api/plan/assign', {
-    token_ids: params.tokenIds,
+    user_ids: params.userIds,
     plan_id: params.planId,
     days: params.days,
     note: params.note ?? '',

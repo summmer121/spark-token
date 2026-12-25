@@ -382,6 +382,7 @@ func migrateDB() error {
 		&ModelRouteLog{},
 		&ModelGroup{},
 		&ModelPricingPreset{},
+		&Notification{},
 		&UserPackRequest{},
 		&Benchmark{},
 		&BenchmarkPoint{},
@@ -397,6 +398,9 @@ func migrateDB() error {
 	}
 	if err := EnsureLegacyAccessTokenRetireAt(common.GetTimestamp()); err != nil {
 		return fmt.Errorf("initialize legacy access token deadline: %w", err)
+	}
+	if err := migrateSubscriptionUsers(); err != nil {
+		return fmt.Errorf("migrate subscription users: %w", err)
 	}
 	if _, err := SeedModelGroupsFromChannels(); err != nil {
 		common.SysLog(common.LogText("seed model groups failed: %s", err.Error()))
@@ -715,4 +719,9 @@ func migratePlaygroundTaskOwners() error {
 		}
 	}
 	return nil
+}
+
+// migrateSubscriptionUsers 把历史按密钥绑定的订阅回填到用户维度（token → token.user_id）。
+func migrateSubscriptionUsers() error {
+	return DB.Exec("UPDATE subscriptions SET user_id = COALESCE((SELECT user_id FROM tokens WHERE tokens.id = subscriptions.token_id), 0) WHERE user_id = 0 AND token_id > 0").Error
 }

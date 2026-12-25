@@ -12,7 +12,7 @@ import (
 )
 
 // 套餐：按时间窗口限制 Token 用量。
-// 平台里「密钥即用户」，所以订阅一律绑在 token_id 上，没有用户级绑定。
+// 套餐/订阅绑定用户（user_id），与具体密钥无关；token_id 仅保留历史字段。
 const (
 	PlanStatusEnabled  = 1
 	PlanStatusDisabled = 0
@@ -54,6 +54,7 @@ type Plan struct {
 type Subscription struct {
 	Id        int    `json:"id" gorm:"primaryKey"`
 	PlanId    int    `json:"plan_id" gorm:"index"`
+	UserId    int    `json:"user_id" gorm:"index"`
 	TokenId   int    `json:"token_id" gorm:"index"`
 	Status    int    `json:"status" gorm:"default:1;index"`
 	StartAt   int64  `json:"start_at" gorm:"bigint;default:0"`
@@ -199,7 +200,7 @@ func UpdatePlan(plan *Plan) error {
 func DeletePlan(id int) error {
 	var count int64
 	if err := DB.Table("subscriptions AS s").
-		Joins("JOIN tokens AS t ON t.id = s.token_id AND t.deleted_at IS NULL").
+		Joins("JOIN users AS us ON us.id = s.user_id").
 		Where("s.plan_id = ? AND s.status = ?", id, SubscriptionActive).
 		Count(&count).Error; err != nil {
 		return err
@@ -207,11 +208,11 @@ func DeletePlan(id int) error {
 	if count > 0 {
 		return errors.New("该套餐还有生效中的订阅，请先停用这些订阅")
 	}
-	// 已删除密钥留下的孤儿订阅不参与保护，直接清理掉，避免它们占着套餐。
+	// 用户已删除留下的孤儿订阅不参与保护，直接清理掉，避免它们占着套餐。
 	orphanIds := make([]int, 0)
 	if err := DB.Table("subscriptions AS s").
-		Joins("LEFT JOIN tokens AS t ON t.id = s.token_id").
-		Where("s.plan_id = ? AND (t.id IS NULL OR t.deleted_at IS NOT NULL)", id).
+		Joins("LEFT JOIN users AS us ON us.id = s.user_id").
+		Where("s.plan_id = ? AND us.id IS NULL", id).
 		Pluck("s.id", &orphanIds).Error; err != nil {
 		return err
 	}
@@ -224,14 +225,14 @@ func DeletePlan(id int) error {
 
 // ---------------------------------------------------------------- 订阅
 
-// GetActiveSubscriptionByToken 返回密钥当前生效的订阅及其套餐。
-func GetActiveSubscriptionByToken(tokenId int) (*Subscription, *Plan, error) {
-	if tokenId <= 0 {
+// GetActiveSubscriptionByUser 返回用户当前生效的订阅及其套餐。
+func GetActiveSubscriptionByUser(userId int) (*Subscription, *Plan, error) {
+	if userId <= 0 {
 		return nil, nil, nil
 	}
 	now := common.GetTimestamp()
 	var sub Subscription
-	err := DB.Where("token_id = ? and status = ? and (end_at = 0 or end_at > ?)", tokenId, SubscriptionActive, now).
+	err := DB.Where("user_id = ? and status = ? and (end_at = 0 or end_at > ?)", userId, SubscriptionActive, now).
 		Order("id desc").First(&sub).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, nil
@@ -249,10 +250,22 @@ func GetActiveSubscriptionByToken(tokenId int) (*Subscription, *Plan, error) {
 	return &sub, &plan, nil
 }
 
-// AssignSubscription 给密钥分配套餐；该密钥已有生效套餐时直接替换。
-func AssignSubscription(tokenId, planId int, days int, note string, createdBy int) (*Subscription, error) {
-	if tokenId <= 0 || planId <= 0 {
-		return nil, errors.New("token_id 和 plan_id 不能为空")
+// GetActiveSubscriptionByToken 兼容旧调用：按密钥所属用户查询生效订阅。
+func GetActiveSubscriptionByToken(tokenId int) (*Subscription, *Plan, error) {
+	if tokenId <= 0 {
+		return nil, nil, nil
+	}
+	token, err := GetTokenById(tokenId)
+	if err != nil || token == nil {
+		return nil, nil, nil
+	}
+	return GetActiveSubscriptionByUser(token.UserId)
+}
+
+// AssignSubscription 给用户分配套餐（绑定用户，与密钥无关）；该用户已有生效套餐时直接替换。
+func AssignSubscription(userId, planId int, days int, note string, createdBy int) (*Subscription, error) {
+	if userId <= 0 || planId <= 0 {
+		return nil, errors.New("user_id 和 plan_id 不能为空")
 	}
 	if days < 0 {
 		return nil, errors.New("有效天数不能为负数")
@@ -260,15 +273,18 @@ func AssignSubscription(tokenId, planId int, days int, note string, createdBy in
 	if _, err := GetPlanById(planId); err != nil {
 		return nil, err
 	}
+	var user User
+	if err := DB.Select("id").First(&user, userId).Error; err != nil {
+		return nil, errors.New("用户不存在")
+	}
 	now := common.GetTimestamp()
-	// days == 0 表示不限时（永不过期）
 	endAt := int64(0)
 	if days > 0 {
 		endAt = now + int64(days)*86400
 	}
 	sub := &Subscription{
 		PlanId:    planId,
-		TokenId:   tokenId,
+		UserId:    userId,
 		Status:    SubscriptionActive,
 		StartAt:   now,
 		EndAt:     endAt,
@@ -279,28 +295,9 @@ func AssignSubscription(tokenId, planId int, days int, note string, createdBy in
 	if err := DB.Create(sub).Error; err != nil {
 		return nil, err
 	}
-	// 同一密钥只保留最新一份生效订阅
 	DB.Model(&Subscription{}).
-		Where("token_id = ? and status = ? and id <> ?", tokenId, SubscriptionActive, sub.Id).
+		Where("user_id = ? and status = ? and id <> ?", userId, SubscriptionActive, sub.Id).
 		Update("status", SubscriptionInactive)
-	// 套餐有效期同时写回密钥到期时间，令牌列表「到期」列和鉴权都以它为准；
-	// days == 0 表示不限时，密钥到期时间恢复为 -1（永不过期）。
-	expiredTime := int64(-1)
-	if endAt > 0 {
-		expiredTime = endAt
-	}
-	var token Token
-	if err := DB.Select("id", "key").Where("id = ?", tokenId).First(&token).Error; err == nil && token.Key != "" {
-		if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
-			common.SysLog(common.LogText("failed to invalidate token cache for subscription expiry: %s", cacheErr.Error()))
-		}
-	}
-	if err := DB.Model(&Token{}).Where("id = ?", tokenId).Updates(map[string]any{
-		"expired_time": expiredTime,
-		"billing_mode": BillingModePlan,
-	}).Error; err != nil {
-		return nil, err
-	}
 	return sub, nil
 }
 
@@ -312,17 +309,24 @@ func RevokeSubscription(id int) error {
 	if err := DB.Model(&Subscription{}).Where("id = ?", id).Update("status", SubscriptionInactive).Error; err != nil {
 		return err
 	}
-	// 撤销套餐后同步停用对应密钥，避免回退为「未分配套餐不限量」。
-	var token Token
-	if err := DB.Select("id", "key", "billing_mode").First(&token, sub.TokenId).Error; err == nil {
-		if NormalizeBillingMode(token.BillingMode) == BillingModePlan {
-			if err := DB.Model(&Token{}).Where("id = ?", token.Id).Update("status", common.TokenStatusDisabled).Error; err != nil {
-				return err
-			}
-			if token.Key != "" {
-				if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
-					common.SysLog(common.LogText("failed to invalidate token cache after revoke: %s", cacheErr.Error()))
-				}
+	// 与旧行为保持一致：撤销套餐后停用该用户的套餐模式密钥，避免回退为「未分配套餐不限量」。
+	if sub.UserId <= 0 {
+		return nil
+	}
+	var tokens []Token
+	if err := DB.Select("id", "key", "billing_mode").Where("user_id = ?", sub.UserId).Find(&tokens).Error; err != nil {
+		return nil
+	}
+	for _, token := range tokens {
+		if NormalizeBillingMode(token.BillingMode) != BillingModePlan {
+			continue
+		}
+		if err := DB.Model(&Token{}).Where("id = ?", token.Id).Update("status", common.TokenStatusDisabled).Error; err != nil {
+			return err
+		}
+		if token.Key != "" {
+			if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
+				common.SysLog(common.LogText("failed to invalidate token cache after revoke: %s", cacheErr.Error()))
 			}
 		}
 	}
@@ -493,8 +497,8 @@ func (e *PlanQuotaError) Error() string {
 
 // PlanReportRow 套餐用量报表的一行：某个 key 在某套餐下的区间用量。
 type PlanReportRow struct {
-	TokenId   int    `json:"token_id"`
-	TokenName string `json:"token_name"`
+	UserId    int    `json:"user_id"`
+	UserName  string `json:"user_name"`
 	PlanId    int    `json:"plan_id"`
 	PlanTitle string `json:"plan_title"`
 	Tokens    int64  `json:"tokens"`
@@ -507,19 +511,19 @@ type PlanReportRow struct {
 func GetPlanUsageReport(start, end int64, planId int, keyword string) ([]PlanReportRow, error) {
 	query := DB.Table("plan_usages AS u").
 		Joins("JOIN subscriptions AS s ON s.id = u.subscription_id").
-		Joins("JOIN tokens AS t ON t.id = s.token_id AND t.deleted_at IS NULL").
+		Joins("JOIN users AS us ON us.id = s.user_id").
 		Joins("JOIN plans AS p ON p.id = s.plan_id").
 		Where("u.bucket_ts >= ? AND u.bucket_ts < ?", start, end).
-		Select("s.token_id AS token_id, t.name AS token_name, s.plan_id AS plan_id, " +
+		Select("s.user_id AS user_id, COALESCE(NULLIF(us.display_name,''), us.username) AS user_name, s.plan_id AS plan_id, " +
 			"p.title AS plan_title, SUM(u.tokens) AS tokens, SUM(u.requests) AS requests, " +
 			"SUM(u.blocked_count) AS blocked, MAX(u.bucket_ts) AS last_at").
-		Group("s.token_id, t.name, s.plan_id, p.title").
+		Group("s.user_id, user_name, s.plan_id, p.title").
 		Order("tokens DESC")
 	if planId > 0 {
 		query = query.Where("s.plan_id = ?", planId)
 	}
 	if keyword != "" {
-		query = query.Where("t.name LIKE ?", "%"+keyword+"%")
+		query = query.Where("us.username LIKE ? OR us.display_name LIKE ?", "%"+keyword+"%", "%"+keyword+"%")
 	}
 	rows := make([]PlanReportRow, 0, 32)
 	if err := query.Scan(&rows).Error; err != nil {
@@ -539,7 +543,6 @@ type PlanUsageDaily struct {
 func GetPlanUsageDaily(start, end int64, planId int) ([]PlanUsageDaily, error) {
 	query := DB.Table("plan_usages AS u").
 		Joins("JOIN subscriptions AS s ON s.id = u.subscription_id").
-		Joins("JOIN tokens AS t ON t.id = s.token_id AND t.deleted_at IS NULL").
 		Where("u.bucket_ts >= ? AND u.bucket_ts < ?", start, end).
 		Select("strftime('%Y-%m-%d', u.bucket_ts, 'unixepoch', 'localtime') AS day, " +
 			"SUM(u.tokens) AS tokens, SUM(u.requests) AS requests, SUM(u.blocked_count) AS blocked").
@@ -558,8 +561,8 @@ func GetPlanUsageDaily(start, end int64, planId int) ([]PlanUsageDaily, error) {
 // ActiveSubscriptionRow 当前生效订阅 + 各窗口用量，用于管理端额度总览表。
 type ActiveSubscriptionRow struct {
 	SubscriptionId int                `json:"subscription_id"`
-	TokenId        int                `json:"token_id"`
-	TokenName      string             `json:"token_name"`
+	UserId         int                `json:"user_id"`
+	UserName       string             `json:"user_name"`
 	PlanId         int                `json:"plan_id"`
 	PlanTitle      string             `json:"plan_title"`
 	StartAt        int64              `json:"start_at"`
@@ -578,13 +581,12 @@ func ListActiveSubscriptionsWithUsage() ([]ActiveSubscriptionRow, error) {
 	}
 	rows := make([]ActiveSubscriptionRow, 0, len(subs))
 	for _, sub := range subs {
-		var token Token
+		var user User
 		name := ""
-		if err := DB.Select("id, name").First(&token, sub.TokenId).Error; err != nil {
-			// 密钥已删除（软删）的订阅不再出现在订阅明细中
+		if err := DB.Select("id, username, display_name").First(&user, sub.UserId).Error; err != nil {
 			continue
 		}
-		name = token.Name
+		name = userDisplayLabel(&user)
 		plan, err := GetPlanById(sub.PlanId)
 		if err != nil || plan == nil {
 			continue
@@ -601,8 +603,8 @@ func ListActiveSubscriptionsWithUsage() ([]ActiveSubscriptionRow, error) {
 		}
 		rows = append(rows, ActiveSubscriptionRow{
 			SubscriptionId: sub.Id,
-			TokenId:        sub.TokenId,
-			TokenName:      name,
+			UserId:         sub.UserId,
+			UserName:       name,
 			PlanId:         plan.Id,
 			PlanTitle:      plan.Title,
 			StartAt:        sub.StartAt,
@@ -614,11 +616,11 @@ func ListActiveSubscriptionsWithUsage() ([]ActiveSubscriptionRow, error) {
 	return rows, nil
 }
 
-// SubscriptionDetailRow 管理端订阅明细：订阅 + 密钥名 + 套餐名 + 四窗口用量。
+// SubscriptionDetailRow 管理端订阅明细：订阅 + 用户名 + 套餐名 + 四窗口用量。
 type SubscriptionDetailRow struct {
 	Id        int                `json:"id"`
-	TokenId   int                `json:"token_id"`
-	TokenName string             `json:"token_name"`
+	UserId    int                `json:"user_id"`
+	UserName  string             `json:"user_name"`
 	PlanId    int                `json:"plan_id"`
 	PlanTitle string             `json:"plan_title"`
 	Status    int                `json:"status"`
@@ -648,12 +650,12 @@ func ListSubscriptionDetails(status *int) ([]SubscriptionDetailRow, error) {
 	now := common.GetTimestamp()
 	rows := make([]SubscriptionDetailRow, 0, len(subs))
 	for _, sub := range subs {
-		var token Token
+		var user User
 		name := ""
-		if err := DB.Select("id, name").First(&token, sub.TokenId).Error; err != nil {
+		if err := DB.Select("id, username, display_name").First(&user, sub.UserId).Error; err != nil {
 			continue
 		}
-		name = token.Name
+		name = userDisplayLabel(&user)
 		plan, err := GetPlanById(sub.PlanId)
 		if err != nil || plan == nil {
 			continue
@@ -669,9 +671,9 @@ func ListSubscriptionDetails(status *int) ([]SubscriptionDetailRow, error) {
 			}
 		}
 		rows = append(rows, SubscriptionDetailRow{
-			Id:        sub.Id,
-			TokenId:   sub.TokenId,
-			TokenName: name,
+			Id:       sub.Id,
+			UserId:   sub.UserId,
+			UserName: name,
 			PlanId:    plan.Id,
 			PlanTitle: plan.Title,
 			Status:    sub.Status,
@@ -685,11 +687,11 @@ func ListSubscriptionDetails(status *int) ([]SubscriptionDetailRow, error) {
 	return rows, nil
 }
 
-// PlanUsageDailyKey 按天 × 密钥的趋势（用于堆叠图）。
+// PlanUsageDailyKey 按天 × 用户的趋势（用于堆叠图）。
 type PlanUsageDailyKey struct {
-	Day       string `json:"day"`
-	TokenId   int    `json:"token_id"`
-	TokenName string `json:"token_name"`
+	Day      string `json:"day"`
+	UserId   int    `json:"user_id"`
+	UserName string `json:"user_name"`
 	Tokens    int64  `json:"tokens"`
 	Requests  int64  `json:"requests"`
 }
@@ -697,11 +699,11 @@ type PlanUsageDailyKey struct {
 func GetPlanUsageDailyByKey(start, end int64, planId int) ([]PlanUsageDailyKey, error) {
 	query := DB.Table("plan_usages AS u").
 		Joins("JOIN subscriptions AS s ON s.id = u.subscription_id").
-		Joins("JOIN tokens AS t ON t.id = s.token_id AND t.deleted_at IS NULL").
+		Joins("JOIN users AS us ON us.id = s.user_id").
 		Where("u.bucket_ts >= ? AND u.bucket_ts < ?", start, end).
-		Select("strftime('%Y-%m-%d', u.bucket_ts, 'unixepoch', 'localtime') AS day, s.token_id AS token_id, " +
-			"t.name AS token_name, SUM(u.tokens) AS tokens, SUM(u.requests) AS requests").
-		Group("day, s.token_id, t.name").
+		Select("strftime('%Y-%m-%d', u.bucket_ts, 'unixepoch', 'localtime') AS day, s.user_id AS user_id, " +
+			"COALESCE(NULLIF(us.display_name,''), us.username) AS user_name, SUM(u.tokens) AS tokens, SUM(u.requests) AS requests").
+		Group("day, s.user_id, user_name").
 		Order("day")
 	if planId > 0 {
 		query = query.Where("s.plan_id = ?", planId)
@@ -779,4 +781,15 @@ func ListPlanBlockLogs(limit int) ([]PlanBlockLog, error) {
 	rows := make([]PlanBlockLog, 0, limit)
 	err := DB.Order("id desc").Limit(limit).Find(&rows).Error
 	return rows, err
+}
+
+// userDisplayLabel 用于订阅/报表展示：优先显示姓名，否则用户名。
+func userDisplayLabel(user *User) string {
+	if user == nil {
+		return ""
+	}
+	if name := strings.TrimSpace(user.DisplayName); name != "" {
+		return name
+	}
+	return user.Username
 }

@@ -16,12 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, useMemo } from 'react'
 
 import { useStatus } from '@/hooks/use-status'
 import { getNotice } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import {
+  fetchPlatformNotifications,
+  markPlatformNotificationRead,
+  type PlatformNotification,
+} from '@/features/notifications/api'
 import { useNotificationStore } from '@/stores/notification-store'
 
 function hashString(input: string): string {
@@ -64,6 +69,7 @@ function getAnnouncementKey(item: Record<string, unknown>): string {
  * Provides unread counts and read status management
  */
 export function useNotifications() {
+  const queryClient = useQueryClient()
   const [popoverOpen, setPopoverOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<'notice' | 'announcements'>(
     'notice'
@@ -79,6 +85,18 @@ export function useNotifications() {
     queryFn: async () => requireServerSuccess(await getNotice()),
     staleTime: 1000 * 60 * 5, // 5 minutes
   })
+
+  // 站内平台通知（叠加包申请/审批结果等，按用户投递）
+  const { data: platformNotifData, refetch: refetchPlatformNotifications } =
+    useQuery({
+      queryKey: ['platform-notifications'],
+      queryFn: fetchPlatformNotifications,
+      refetchInterval: 30_000,
+      staleTime: 10_000,
+    })
+  const platformNotifications: PlatformNotification[] =
+    platformNotifData?.items ?? []
+  const unreadPlatformCount = platformNotifData?.unread ?? 0
 
   // Fetch Announcements from status
   const { status, loading: statusLoading } = useStatus()
@@ -119,9 +137,16 @@ export function useNotifications() {
     return {
       notice: noticeUnread,
       announcements: announcementsUnread,
-      total: noticeUnread + announcementsUnread,
+      platform: unreadPlatformCount,
+      total: noticeUnread + announcementsUnread + unreadPlatformCount,
     }
-  }, [noticeContent, lastReadNotice, announcements, isAnnouncementRead])
+  }, [
+    noticeContent,
+    lastReadNotice,
+    announcements,
+    isAnnouncementRead,
+    unreadPlatformCount,
+  ])
 
   const markAnnouncementsAsRead = () => {
     if (announcements.length > 0) {
@@ -166,10 +191,33 @@ export function useNotifications() {
     }
   }
 
+  const markPlatformRead = async (id: number) => {
+    await markPlatformNotificationRead(id)
+    await Promise.all([
+      refetchPlatformNotifications(),
+      queryClient.invalidateQueries({ queryKey: ['platform-notifications'] }),
+    ])
+  }
+
+  const markAllPlatformRead = async () => {
+    await markPlatformNotificationRead()
+    await Promise.all([
+      refetchPlatformNotifications(),
+      queryClient.invalidateQueries({ queryKey: ['platform-notifications'] }),
+    ])
+  }
+
+  const refreshAnnouncements = async () => {
+    await queryClient.invalidateQueries()
+    await queryClient.refetchQueries()
+  }
+
   return {
     // Data
     notice: noticeContent,
     announcements,
+    platformNotifications,
+    unreadPlatformCount,
     loading: noticeLoading || statusLoading,
 
     // Unread counts
@@ -187,5 +235,8 @@ export function useNotifications() {
     openPopover: handleOpenPopover,
     closePopover: () => setPopoverOpen(false),
     refetchNotice,
+    markPlatformRead,
+    markAllPlatformRead,
+    refreshAnnouncements,
   }
 }

@@ -141,6 +141,10 @@ export function AppHeader({
               onTabChange={notifications.setActiveTab}
               notice={notifications.notice}
               announcements={notifications.announcements}
+              platformNotifications={notifications.platformNotifications}
+              onMarkPlatformRead={notifications.markPlatformRead}
+              onMarkAllPlatformRead={notifications.markAllPlatformRead}
+              onAnnouncementsChanged={notifications.refreshAnnouncements}
               loading={notifications.loading}
             />
           )}

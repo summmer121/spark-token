@@ -6,8 +6,8 @@ type Window = { kind: string; used: number; limit: number }
 
 export type QuotaRow = {
   subscription_id: number
-  token_id: number
-  token_name: string
+  user_id: number
+  user_name: string
   plan_title: string
   end_at: number
   blocked: boolean
@@ -43,7 +43,7 @@ function ratioColor(ratio: number): string {
   return 'bg-muted'
 }
 
-/** 各窗口占用率热力图：行=密钥，列=四个窗口 */
+/** 各窗口占用率热力图：行=用户，列=四个窗口 */
 export function WindowHeatmap(props: { rows: QuotaRow[] }) {
   if (props.rows.length === 0) {
     return <EmptyHint text='暂无生效中的套餐' />
@@ -53,7 +53,7 @@ export function WindowHeatmap(props: { rows: QuotaRow[] }) {
       <table className='w-full text-xs'>
         <thead>
           <tr className='text-muted-foreground'>
-            <th className='py-1 text-left font-normal'>密钥</th>
+            <th className='py-1 text-left font-normal'>用户</th>
             {KINDS.map((kind) => (
               <th key={kind} className='py-1 text-right font-normal'>
                 {KIND_LABEL[kind]}
@@ -64,7 +64,7 @@ export function WindowHeatmap(props: { rows: QuotaRow[] }) {
         <tbody>
           {props.rows.map((row) => (
             <tr key={row.subscription_id} className='border-border/60 border-t'>
-              <td className='max-w-[140px] truncate py-1 pr-2'>{row.token_name || `#${row.token_id}`}</td>
+              <td className='max-w-[140px] truncate py-1 pr-2'>{row.user_name || `#${row.user_id}`}</td>
               {KINDS.map((kind) => {
                 const window = row.windows.find((item) => item.kind === kind)
                 if (!window || window.limit <= 0) {
@@ -100,13 +100,13 @@ export function WindowHeatmap(props: { rows: QuotaRow[] }) {
   )
 }
 
-/** 按天堆叠柱：每段代表一个密钥（用像素高度，避免百分比在 flex 内失效） */
+/** 按天堆叠柱：每段代表一个用户（用像素高度，避免百分比在 flex 内失效） */
 export function StackedDailyChart(props: {
-  data: { day: string; token_id: number; token_name: string; tokens: number }[]
+  data: { day: string; user_id: number; user_name: string; tokens: number }[]
 }) {
   const CHART_HEIGHT = 128
   const days = Array.from(new Set(props.data.map((item) => item.day))).sort()
-  const keys = Array.from(new Set(props.data.map((item) => item.token_name || `#${item.token_id}`)))
+  const keys = Array.from(new Set(props.data.map((item) => item.user_name || `#${item.user_id}`)))
   if (days.length === 0) return <EmptyHint text='所选区间内没有套餐用量' />
 
   const totals = days.map((day) =>
@@ -132,12 +132,12 @@ export function StackedDailyChart(props: {
                 title={`${day}：${formatM(total)}`}
               >
                 {items.map((item) => {
-                  const name = item.token_name || `#${item.token_id}`
+                  const name = item.user_name || `#${item.user_id}`
                   const colorIndex = keys.indexOf(name) % PALETTE.length
                   const segment = total > 0 ? Math.max(1, Math.round((item.tokens / total) * barHeight)) : 1
                   return (
                     <div
-                      key={`${day}-${item.token_id}`}
+                      key={`${day}-${item.user_id}`}
                       style={{ height: segment, background: PALETTE[colorIndex] }}
                     />
                   )
@@ -169,7 +169,7 @@ export function TopRankChart(props: { rows: QuotaRow[] }) {
   const ranked = props.rows
     .map((row) => {
       const window = row.windows.find((item) => item.kind === kind)
-      return { name: row.token_name || `#${row.token_id}`, used: window?.used ?? 0, limit: window?.limit ?? 0 }
+      return { name: row.user_name || `#${row.user_id}`, used: window?.used ?? 0, limit: window?.limit ?? 0 }
     })
     .filter((item) => item.used > 0)
     .sort((a, b) => b.used - a.used)

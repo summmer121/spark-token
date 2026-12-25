@@ -86,8 +86,38 @@ func DeletePlan(c *gin.Context) {
 }
 
 // AssignPlan 把套餐分配给某个密钥（密钥即用户）。
+// resolveAssignUserIds 统一把「用户 ID 列表」与旧的「密钥 ID 列表」解析为去重后的用户 ID 列表。
+func resolveAssignUserIds(userIds, tokenIds []int) []int {
+	seen := make(map[int]bool)
+	out := make([]int, 0, len(userIds)+len(tokenIds))
+	add := func(id int) {
+		if id <= 0 || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	for _, id := range userIds {
+		add(id)
+	}
+	if len(tokenIds) > 0 {
+		var tokens []model.Token
+		model.DB.Select("id", "user_id").Where("id IN ?", tokenIds).Find(&tokens)
+		byToken := make(map[int]int, len(tokens))
+		for _, tk := range tokens {
+			byToken[tk.Id] = tk.UserId
+		}
+		for _, tokenId := range tokenIds {
+			add(byToken[tokenId])
+		}
+	}
+	return out
+}
+
 func AssignPlan(c *gin.Context) {
 	var payload struct {
+		UserIds  []int  `json:"user_ids"`
+		UserId   int    `json:"user_id"`
 		TokenIds []int  `json:"token_ids"`
 		TokenId  int    `json:"token_id"`
 		PlanId   int    `json:"plan_id"`
@@ -98,18 +128,23 @@ func AssignPlan(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
 	}
+	userIds := payload.UserIds
+	if payload.UserId > 0 {
+		userIds = append(userIds, payload.UserId)
+	}
 	tokenIds := payload.TokenIds
 	if payload.TokenId > 0 {
 		tokenIds = append(tokenIds, payload.TokenId)
 	}
-	if len(tokenIds) == 0 || payload.PlanId <= 0 {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择密钥和套餐"})
+	targets := resolveAssignUserIds(userIds, tokenIds)
+	if len(targets) == 0 || payload.PlanId <= 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择用户和套餐"})
 		return
 	}
 
-	created := make([]model.Subscription, 0, len(tokenIds))
-	for _, tokenId := range tokenIds {
-		sub, err := model.AssignSubscription(tokenId, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
+	created := make([]model.Subscription, 0, len(targets))
+	for _, userId := range targets {
+		sub, err := model.AssignSubscription(userId, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 			return
@@ -175,9 +210,10 @@ func AssignTokenBilling(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "有效天数不能为负数"})
 			return
 		}
-		created := make([]model.Subscription, 0, len(tokenIds))
-		for _, tokenId := range tokenIds {
-			sub, err := model.AssignSubscription(tokenId, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
+		userIds := resolveAssignUserIds(nil, tokenIds)
+		created := make([]model.Subscription, 0, len(userIds))
+		for _, userId := range userIds {
+			sub, err := model.AssignSubscription(userId, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
 			if err != nil {
 				c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 				return

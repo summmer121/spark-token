@@ -578,20 +578,20 @@ export function UsersPage() {
 
   const runBulkPlan = async () => {
     const targets = users.filter(
-      (u) => selectedIds.has(u.id) && u.key_id > 0 && u.role < 10
+      (u) => selectedIds.has(u.id) && u.role < 10
     )
     if (bulkPlanId <= 0) {
       toast.error('请选择套餐')
       return
     }
     if (targets.length === 0) {
-      toast.error('所选用户没有可用密钥')
+      toast.error('所选用户中没有可分配套餐的普通用户')
       return
     }
     setBulkBusy(true)
     try {
       await assignAdminPlan({
-        tokenIds: targets.map((u) => u.key_id),
+        userIds: targets.map((u) => u.id),
         planId: bulkPlanId,
         days: Math.max(0, Number(bulkPlanDays) || 0),
         note: bulkPlanNote.trim(),
@@ -1148,7 +1148,7 @@ export function UsersPage() {
         open={bulkPlanOpen}
         onOpenChange={setBulkPlanOpen}
         title='批量分配套餐'
-        description={`为所选 ${selectedIds.size} 位用户的密钥分配套餐（同一密钥只保留最新生效套餐）`}
+        description={`为所选 ${selectedIds.size} 位用户分配套餐（套餐绑定用户，同一用户只保留最新生效套餐）`}
         footer={
           <Button onClick={() => void runBulkPlan()} disabled={bulkBusy}>
             {bulkBusy ? '分配中…' : '确认分配'}

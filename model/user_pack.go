@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -48,6 +49,16 @@ func CreateUserPackRequest(userId int, amount int64, reason string) (*UserPackRe
 	if err := DB.Create(req).Error; err != nil {
 		return nil, err
 	}
+	userName := ""
+	var user User
+	if err := DB.Select("username", "display_name").First(&user, userId).Error; err == nil {
+		userName = userDisplayLabel(&user)
+	}
+	content := fmt.Sprintf("%s 申请 %d tokens", userName, req.Amount)
+	if reason != "" {
+		content += "，理由：" + reason
+	}
+	NotifyAdmins("pack_request", "新的 Token 叠加包申请", content, "/pack-requests")
 	return req, nil
 }
 
@@ -143,6 +154,16 @@ func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*
 	})
 	if err != nil {
 		return nil, err
+	}
+	if approve {
+		CreateNotification(req.UserId, "pack_request", "叠加包申请已通过",
+			fmt.Sprintf("你申请的 %d tokens 叠加包已通过，额度已到账。", req.Amount), "/pack-requests")
+	} else {
+		msg := fmt.Sprintf("你申请的 %d tokens 叠加包未通过。", req.Amount)
+		if note := strings.TrimSpace(note); note != "" {
+			msg += "备注：" + note
+		}
+		CreateNotification(req.UserId, "pack_request", "叠加包申请被拒绝", msg, "/pack-requests")
 	}
 	return &req, nil
 }

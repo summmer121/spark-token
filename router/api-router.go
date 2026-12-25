@@ -152,6 +152,18 @@ func SetApiRouter(router *gin.Engine) {
 		}
 
 		// 用户级 token 叠加包：用户申请 / 管理员审批
+		notificationRoute := apiRouter.Group("/notification", middleware.UserAuth())
+		{
+			notificationRoute.GET("/list", controller.ListNotifications)
+			notificationRoute.POST("/read", controller.MarkNotificationRead)
+		}
+		announcementRoute := apiRouter.Group("/announcement")
+		{
+			announcementRoute.GET("/list", middleware.UserAuth(), controller.ListAnnouncements)
+			announcementRoute.POST("/save", middleware.AdminAuth(), controller.SaveAnnouncement)
+			announcementRoute.POST("/delete", middleware.AdminAuth(), controller.DeleteAnnouncement)
+		}
+
 		packRoute := apiRouter.Group("/pack-request", middleware.UserAuth())
 		{
 			packRoute.POST("/create", controller.CreateUserPackRequest)

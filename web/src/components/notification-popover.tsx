@@ -17,9 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { TFunction } from 'i18next'
-import { Bell, Megaphone } from 'lucide-react'
+import { Bell, Megaphone, Send, Trash2 } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
+import { Dialog } from '@/components/dialog'
 import { RichContent } from '@/components/rich-content'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -42,7 +45,14 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
+import {
+  deleteAnnouncement,
+  publishAnnouncement,
+  type PlatformNotification,
+} from '@/features/notifications/api'
+import { ROLE } from '@/lib/roles'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 interface AnnouncementItem {
   id?: number | string
@@ -60,6 +70,10 @@ interface NotificationPopoverProps {
   onTabChange: (tab: 'notice' | 'announcements') => void
   notice: string
   announcements: AnnouncementItem[]
+  platformNotifications?: PlatformNotification[]
+  onMarkPlatformRead?: (id: number) => void | Promise<void>
+  onMarkAllPlatformRead?: () => void | Promise<void>
+  onAnnouncementsChanged?: () => void | Promise<void>
   loading: boolean
   className?: string
 }
@@ -176,17 +190,24 @@ function EmptyState({
 }
 
 /**
- * Notice tab content
+ * Notice tab content：平台公告文字 + 我的平台通知（叠加包申请/审批结果等）
  */
 function NoticeContent({
   notice,
+  notifications,
+  onMarkRead,
+  onMarkAllRead,
   loading,
   t,
 }: {
   notice: string
+  notifications: PlatformNotification[]
+  onMarkRead?: (id: number) => void | Promise<void>
+  onMarkAllRead?: () => void | Promise<void>
   loading: boolean
   t: TFunction
 }) {
+  const [markingAll, setMarkingAll] = useState(false)
   if (loading) {
     return (
       <EmptyState
@@ -197,15 +218,89 @@ function NoticeContent({
     )
   }
 
-  if (!notice) {
+  const hasNotice = Boolean(notice)
+  const hasNotifications = notifications.length > 0
+  if (!hasNotice && !hasNotifications) {
     return (
       <EmptyState icon={<Bell />} title={t('No announcements at this time')} />
     )
   }
 
+  const hasUnread = notifications.some((item) => item.read_at === 0)
+
   return (
     <ScrollArea className='h-[min(52vh,28rem)] pr-3'>
-      <RichContent breaks content={notice} />
+      {hasNotice && (
+        <div className='pb-3'>
+          <RichContent breaks content={notice} />
+        </div>
+      )}
+      {hasNotifications && (
+        <div className='flex flex-col'>
+          {hasNotice && <Separator />}
+          <div className='flex items-center justify-between py-2'>
+            <span className='text-sm font-semibold'>{t('Platform Notifications')}</span>
+            {hasUnread && (
+              <Button
+                size='sm'
+                variant='ghost'
+                className='h-7 px-2 text-xs'
+                disabled={markingAll}
+                onClick={async () => {
+                  setMarkingAll(true)
+                  try {
+                    await onMarkAllRead?.()
+                  } finally {
+                    setMarkingAll(false)
+                  }
+                }}
+              >
+                {t('Mark all as read')}
+              </Button>
+            )}
+          </div>
+          {notifications.map((item, idx) => (
+            <div key={item.id}>
+              <button
+                type='button'
+                className='hover:bg-muted/40 flex w-full items-start gap-2 rounded-md px-1 py-2 text-left transition-colors'
+                onClick={() => {
+                  if (item.read_at === 0) void onMarkRead?.(item.id)
+                }}
+              >
+                <span
+                  className={cn(
+                    'mt-1.5 inline-block size-2 shrink-0 rounded-full',
+                    item.read_at === 0 ? 'bg-destructive' : 'bg-muted-foreground/30'
+                  )}
+                />
+                <div className='flex min-w-0 flex-1 flex-col gap-1'>
+                  <div className='flex items-center gap-2'>
+                    <span className='truncate text-sm font-medium'>
+                      {item.title}
+                    </span>
+                    {item.read_at === 0 && (
+                      <Badge
+                        variant='destructive'
+                        className='h-4 px-1.5 text-[10px]'
+                      >
+                        {t('New')}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className='text-muted-foreground text-xs break-words whitespace-pre-wrap'>
+                    {item.content}
+                  </div>
+                  <div className='text-muted-foreground text-[11px]'>
+                    {getRelativeTime(new Date(item.created_at * 1000), t)}
+                  </div>
+                </div>
+              </button>
+              {idx < notifications.length - 1 ? <Separator /> : null}
+            </div>
+          ))}
+        </div>
+      )}
     </ScrollArea>
   )
 }
@@ -216,12 +311,58 @@ function NoticeContent({
 function AnnouncementsContent({
   announcements,
   loading,
+  isAdmin,
+  onChanged,
   t,
 }: {
   announcements: AnnouncementItem[]
   loading: boolean
+  isAdmin: boolean
+  onChanged?: () => void | Promise<void>
   t: TFunction
 }) {
+  const [publishOpen, setPublishOpen] = useState(false)
+  const [content, setContent] = useState('')
+  const [extra, setExtra] = useState('')
+  const [annType, setAnnType] = useState('default')
+  const [busy, setBusy] = useState(false)
+
+  const submitPublish = async () => {
+    if (!content.trim()) {
+      toast.error(t('Please enter announcement content'))
+      return
+    }
+    setBusy(true)
+    try {
+      await publishAnnouncement({ content, extra, type: annType })
+      toast.success(t('Announcement published'))
+      setPublishOpen(false)
+      setContent('')
+      setExtra('')
+      setAnnType('default')
+      await onChanged?.()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDelete = async (id: string | number | undefined) => {
+    if (id === undefined || id === null) return
+    if (!window.confirm(t('Delete this announcement?'))) return
+    setBusy(true)
+    try {
+      await deleteAnnouncement(id)
+      toast.success(t('Announcement deleted'))
+      await onChanged?.()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (loading) {
     return (
       <EmptyState
@@ -232,14 +373,84 @@ function AnnouncementsContent({
     )
   }
 
+  const publishDialog = (
+    <Dialog
+      open={publishOpen}
+      onOpenChange={setPublishOpen}
+      title={t('Publish platform announcement')}
+      description={t('Published announcements appear on the timeline for all users')}
+      footer={
+        <Button onClick={() => void submitPublish()} disabled={busy}>
+          <Send className='mr-1 size-3.5' />
+          {busy ? t('Publishing...') : t('Publish')}
+        </Button>
+      }
+    >
+      <div className='grid gap-3'>
+        <div className='grid gap-1.5'>
+          <span className='text-sm font-medium'>{t('Announcement content')}</span>
+          <textarea
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            rows={4}
+            placeholder={t('Write the announcement content...')}
+            className='border-border bg-background w-full rounded-md border px-2 py-1.5 text-sm'
+          />
+        </div>
+        <div className='grid gap-1.5'>
+          <span className='text-sm font-medium'>{t('Extra note (optional)')}</span>
+          <input
+            value={extra}
+            onChange={(e) => setExtra(e.target.value)}
+            className='border-border bg-background h-8 w-full rounded-md border px-2 text-sm'
+          />
+        </div>
+        <div className='grid gap-1.5'>
+          <span className='text-sm font-medium'>{t('Type')}</span>
+          <select
+            value={annType}
+            onChange={(e) => setAnnType(e.target.value)}
+            className='border-border bg-background h-8 w-full rounded-md border px-2 text-sm'
+          >
+            <option value='default'>{t('Normal')}</option>
+            <option value='ongoing'>{t('Ongoing')}</option>
+            <option value='success'>{t('Success')}</option>
+            <option value='warning'>{t('Warning')}</option>
+            <option value='error'>{t('Error')}</option>
+          </select>
+        </div>
+      </div>
+    </Dialog>
+  )
+
   if (announcements.length === 0) {
     return (
-      <EmptyState icon={<Megaphone />} title={t('No system announcements')} />
+      <>
+        {isAdmin && (
+          <div className='flex justify-end pt-1 pb-2'>
+            <Button size='sm' variant='outline' onClick={() => setPublishOpen(true)}>
+              <Megaphone className='mr-1 size-3.5' />
+              {t('Publish announcement')}
+            </Button>
+          </div>
+        )}
+        <EmptyState icon={<Megaphone />} title={t('No system announcements')} />
+        {publishDialog}
+      </>
     )
   }
 
   return (
-    <ScrollArea className='h-[min(52vh,28rem)] pr-3'>
+    <>
+      {isAdmin && (
+        <div className='flex justify-end pt-1 pb-2'>
+          <Button size='sm' variant='outline' onClick={() => setPublishOpen(true)}>
+            <Megaphone className='mr-1 size-3.5' />
+            {t('Publish announcement')}
+          </Button>
+        </div>
+      )}
+      <ScrollArea className='h-[min(52vh,28rem)] pr-3'>
       <div className='flex flex-col'>
         {announcements.map((item, idx) => {
           const announcementKey = getAnnouncementRenderKey(item)
@@ -276,6 +487,18 @@ function AnnouncementsContent({
                       </div>
                     ) : null}
                   </div>
+                  {isAdmin && item.id !== undefined && item.id !== null && (
+                    <Button
+                      size='icon'
+                      variant='ghost'
+                      className='text-muted-foreground hover:text-destructive size-7 shrink-0'
+                      title={t('Delete')}
+                      disabled={busy}
+                      onClick={() => void handleDelete(item.id)}
+                    >
+                      <Trash2 className='size-3.5' />
+                    </Button>
+                  )}
                 </div>
               </div>
               {idx < announcements.length - 1 ? <Separator /> : null}
@@ -283,7 +506,9 @@ function AnnouncementsContent({
           )
         })}
       </div>
-    </ScrollArea>
+      </ScrollArea>
+      {publishDialog}
+    </>
   )
 }
 
@@ -298,10 +523,16 @@ export function NotificationPopover({
   onTabChange,
   notice,
   announcements,
+  platformNotifications = [],
+  onMarkPlatformRead,
+  onMarkAllPlatformRead,
+  onAnnouncementsChanged,
   loading,
   className,
 }: NotificationPopoverProps) {
   const { t } = useTranslation()
+  const role = useAuthStore((state) => state.auth.user?.role ?? ROLE.USER)
+  const isAdmin = role >= ROLE.ADMIN
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
@@ -353,13 +584,22 @@ export function NotificationPopover({
           </TabsList>
 
           <TabsContent value='notice' className='mt-2'>
-            <NoticeContent notice={notice} loading={loading} t={t} />
+            <NoticeContent
+              notice={notice}
+              notifications={platformNotifications}
+              onMarkRead={onMarkPlatformRead}
+              onMarkAllRead={onMarkAllPlatformRead}
+              loading={loading}
+              t={t}
+            />
           </TabsContent>
 
           <TabsContent value='announcements' className='mt-2'>
             <AnnouncementsContent
               announcements={announcements}
               loading={loading}
+              isAdmin={isAdmin}
+              onChanged={onAnnouncementsChanged}
               t={t}
             />
           </TabsContent>

@@ -23,8 +23,8 @@ import { DualAxisChart, StackedDailyChart, TopRankChart, WindowHeatmap } from '.
 import { formatM } from './format'
 
 type ReportRow = {
-  token_id: number
-  token_name: string
+  user_id: number
+  user_name: string
   plan_id: number
   plan_title: string
   tokens: number
@@ -36,8 +36,8 @@ type ReportRow = {
 type QuotaWindow = { kind: string; used: number; limit: number; start_at?: number; end_at?: number }
 type QuotaOverviewRow = {
   subscription_id: number
-  token_id: number
-  token_name: string
+  user_id: number
+  user_name: string
   plan_title: string
   end_at: number
   blocked: boolean
@@ -46,8 +46,8 @@ type QuotaOverviewRow = {
 
 type SubscriptionRow = {
   id: number
-  token_id: number
-  token_name: string
+  user_id: number
+  user_name: string
   plan_id: number
   plan_title: string
   status: number
@@ -88,7 +88,7 @@ type ReportPayload = {
   totals: { tokens: number; requests: number; keys: number; blocked?: number }
   rows: ReportRow[]
   daily: Array<{ day: string; tokens: number; requests: number }>
-  daily_by_key?: Array<{ day: string; token_id: number; token_name: string; tokens: number }>
+  daily_by_key?: Array<{ day: string; user_id: number; user_name: string; tokens: number }>
 }
 
 const RANGES = [
@@ -162,7 +162,7 @@ export function PlanUsageReportPage() {
       (row) =>
         (!planId || row.plan_id === planId) &&
         (!q ||
-          row.token_name.toLowerCase().includes(q) ||
+          (row.user_name ?? '').toLowerCase().includes(q) ||
           row.plan_title.toLowerCase().includes(q))
     )
   }, [subscriptionRows, planId, keyword])
@@ -185,8 +185,8 @@ export function PlanUsageReportPage() {
     () =>
       filteredSubscriptions.map((row) => ({
         subscription_id: row.id,
-        token_id: row.token_id,
-        token_name: row.token_name,
+        user_id: row.user_id,
+        user_name: row.user_name,
         plan_title: row.plan_title,
         end_at: row.end_at,
         blocked: row.blocked,
@@ -241,9 +241,9 @@ export function PlanUsageReportPage() {
   const maxDaily = Math.max(1, ...daily.map((item) => item.tokens))
 
   const exportCsv = () => {
-    const header = ['密钥', '套餐', '套餐用量(token)', '请求数', '最后使用']
+    const header = ['用户', '套餐', '套餐用量(token)', '请求数', '最后使用']
     const lines = rows.map((row) => [
-      row.token_name,
+      row.user_name,
       row.plan_title,
       String(row.tokens),
       String(row.requests),
@@ -366,7 +366,7 @@ export function PlanUsageReportPage() {
                   {filteredSubscriptions.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={9} className='text-muted-foreground py-5 text-center text-sm'>
-                        {quotaLoading ? t('Loading') : '暂无套餐窗口密钥'}
+                        {quotaLoading ? t('Loading') : '暂无套餐窗口用户'}
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -376,7 +376,7 @@ export function PlanUsageReportPage() {
                       const active = row.status === 1 && !expired
                       return (
                         <TableRow key={row.id} title={row.note || undefined}>
-                          <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
+                          <TableCell className='font-medium'>{row.user_name || `#${row.user_id}`}</TableCell>
                           <TableCell>{row.plan_title}</TableCell>
                           <TableCell>
                             {expired ? (
@@ -569,7 +569,7 @@ export function PlanUsageReportPage() {
           </Card>
 
           {/* 按天堆叠趋势 */}
-          <Card title='套餐用量趋势（按密钥堆叠）'>
+          <Card title='套餐用量趋势（按用户堆叠）'>
             <StackedDailyChart data={dailyByKey} />
           </Card>
 
@@ -594,7 +594,7 @@ export function PlanUsageReportPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>时间</TableHead>
-                      <TableHead>密钥</TableHead>
+                      <TableHead>用户</TableHead>
                       <TableHead>套餐</TableHead>
                       <TableHead>窗口</TableHead>
                       <TableHead className='text-right'>已用 / 上限</TableHead>
@@ -709,8 +709,8 @@ export function PlanUsageReportPage() {
                   </TableRow>
                 ) : (
                   rows.map((row) => (
-                    <TableRow key={`${row.token_id}-${row.plan_id}`}>
-                      <TableCell className='font-medium'>{row.token_name || `#${row.token_id}`}</TableCell>
+                    <TableRow key={`${row.user_id}-${row.plan_id}`}>
+                      <TableCell className='font-medium'>{row.user_name || `#${row.user_id}`}</TableCell>
                       <TableCell>{row.plan_title}</TableCell>
                       <TableCell className='text-right tabular-nums'>{row.tokens.toLocaleString()}</TableCell>
                       <TableCell className='text-right tabular-nums'>{row.requests.toLocaleString()}</TableCell>

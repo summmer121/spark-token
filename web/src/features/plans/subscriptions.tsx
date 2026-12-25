@@ -24,8 +24,8 @@ import { formatM } from './format'
 type Window = { kind: string; used: number; limit: number; start_at?: number; end_at?: number; grace?: boolean }
 type Row = {
   id: number
-  token_id: number
-  token_name: string
+  user_id: number
+  user_name: string
   plan_title: string
   status: number
   start_at: number
@@ -86,7 +86,7 @@ export function SubscriptionsContent() {
   const filtered = keyword
     ? rows.filter(
         (row) =>
-          row.token_name.toLowerCase().includes(keyword.toLowerCase()) ||
+          row.user_name.toLowerCase().includes(keyword.toLowerCase()) ||
           row.plan_title.toLowerCase().includes(keyword.toLowerCase())
       )
     : rows
@@ -180,7 +180,7 @@ export function SubscriptionsContent() {
                     return (
                       <TableRow key={row.id}>
                         <TableCell className='font-medium'>
-                          {row.token_name || `#${row.token_id}`}
+                          {row.user_name || `#${row.user_id}`}
                         </TableCell>
                         <TableCell>{row.plan_title}</TableCell>
                         <TableCell>

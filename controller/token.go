@@ -413,8 +413,8 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	// 套餐模式绑定套餐；Token包/钱包模式直接使用密钥上的计费配置。
-	if billingMode == model.BillingModePlan {
-		if _, subErr := model.AssignSubscription(cleanToken.Id, request.PlanId, request.PlanDays, "创建密钥时绑定", c.GetInt("id")); subErr != nil {
+	if billingMode == model.BillingModePlan && request.PlanId > 0 {
+		if _, subErr := model.AssignSubscription(cleanToken.UserId, request.PlanId, request.PlanDays, "创建密钥时绑定", c.GetInt("id")); subErr != nil {
 			_ = cleanToken.Delete()
 			common.ApiError(c, subErr)
 			return
