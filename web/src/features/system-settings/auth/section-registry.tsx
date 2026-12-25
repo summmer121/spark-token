@@ -67,6 +67,7 @@ const AUTH_SECTIONS = [
           'identity_setting.cas_skip_verify': settings['identity_setting.cas_skip_verify'],
           'identity_setting.auto_create_user': settings['identity_setting.auto_create_user'],
           'identity_setting.default_groups': settings['identity_setting.default_groups'],
+          'identity_setting.default_plan_id': settings['identity_setting.default_plan_id'],
         }}
       />
     ),

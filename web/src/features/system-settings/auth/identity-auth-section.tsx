@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -5,7 +6,10 @@ import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { fetchPlans } from '@/features/plans/api'
+import { fetchGroups } from '@/features/users/api'
 
 import { SettingsForm } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
@@ -34,6 +38,7 @@ export type IdentityAuthValues = {
   'identity_setting.cas_skip_verify': boolean
   'identity_setting.auto_create_user': boolean
   'identity_setting.default_groups': string
+  'identity_setting.default_plan_id': string
 }
 
 type Props = {
@@ -135,6 +140,8 @@ export function IdentityAuthSection({ defaultValues }: Props) {
   const updateOption = useUpdateOption()
   const [values, setValues] = useState<IdentityAuthValues>(defaultValues)
   const [disableConfirmOpen, setDisableConfirmOpen] = useState(false)
+  const groupsQuery = useQuery({ queryKey: ['system-groups'], queryFn: fetchGroups })
+  const plansQuery = useQuery({ queryKey: ['system-plans'], queryFn: fetchPlans })
 
   const setValue = <K extends keyof IdentityAuthValues>(
     key: K,
@@ -234,19 +241,105 @@ export function IdentityAuthSection({ defaultValues }: Props) {
         <div className='grid gap-4'>
           <h3 className='text-sm font-semibold'>通用</h3>
           {renderSwitches(COMMON_SWITCHES)}
-          <div className='grid gap-1.5 sm:grid-cols-2'>
+          <div className='grid gap-3 sm:grid-cols-2'>
             <div className='grid gap-1.5'>
               <Label htmlFor='identity_setting.default_groups'>默认绑定分组</Label>
-              <Input
-                id='identity_setting.default_groups'
-                placeholder='default'
-                value={String(values['identity_setting.default_groups'] ?? '')}
-                onChange={(e) =>
-                  setValue('identity_setting.default_groups', e.target.value)
-                }
-              />
+              <Select
+                items={[
+                  { value: '__none__', label: '无默认分组' },
+                  ...(() => {
+                    const list = (groupsQuery.data ?? []).map((g) => ({
+                      value: g,
+                      label: g,
+                    }))
+                    const cur = String(values['identity_setting.default_groups'] ?? '')
+                    if (cur && !list.some((g) => g.value === cur)) {
+                      list.unshift({ value: cur, label: cur })
+                    }
+                    return list
+                  })(),
+                ]}
+                value={values['identity_setting.default_groups'] || '__none__'}
+                onValueChange={(v) => {
+                  if (!v) return
+                  setValue(
+                    'identity_setting.default_groups',
+                    v === '__none__' ? '' : v
+                  )
+                }}
+              >
+                <SelectTrigger id='identity_setting.default_groups' className='w-full'>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>
+                  <SelectItem value='__none__'>无默认分组</SelectItem>
+                  {(groupsQuery.data ?? []).map((g) => (
+                    <SelectItem key={g} value={g}>
+                      {g}
+                    </SelectItem>
+                  ))}
+                  {values['identity_setting.default_groups'] &&
+                    !(groupsQuery.data ?? []).includes(
+                      values['identity_setting.default_groups']
+                    ) && (
+                      <SelectItem value={values['identity_setting.default_groups']}>
+                        {values['identity_setting.default_groups']}
+                      </SelectItem>
+                    )}
+                </SelectContent>
+              </Select>
               <span className='text-muted-foreground text-xs'>
-                自动创建的新用户默认绑定的分组，多个用逗号分隔
+                自动创建的新用户默认绑定的分组，可选无默认分组
+              </span>
+            </div>
+            <div className='grid gap-1.5'>
+              <Label htmlFor='identity_setting.default_plan_id'>默认套餐</Label>
+              <Select
+                items={[
+                  { value: '__none__', label: '无默认套餐' },
+                  ...(() => {
+                    const list = (plansQuery.data ?? []).map((p) => ({
+                      value: String(p.id),
+                      label: p.title || `套餐 #${p.id}`,
+                    }))
+                    const cur = String(values['identity_setting.default_plan_id'] ?? '')
+                    if (cur && !list.some((p) => p.value === cur)) {
+                      list.unshift({ value: cur, label: `套餐 #${cur}` })
+                    }
+                    return list
+                  })(),
+                ]}
+                value={values['identity_setting.default_plan_id'] || '__none__'}
+                onValueChange={(v) => {
+                  if (!v) return
+                  setValue(
+                    'identity_setting.default_plan_id',
+                    v === '__none__' ? '' : v
+                  )
+                }}
+              >
+                <SelectTrigger id='identity_setting.default_plan_id' className='w-full'>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>
+                  <SelectItem value='__none__'>无默认套餐</SelectItem>
+                  {(plansQuery.data ?? []).map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      {p.title || `套餐 #${p.id}`}
+                    </SelectItem>
+                  ))}
+                  {values['identity_setting.default_plan_id'] &&
+                    !(plansQuery.data ?? []).some(
+                      (p) => String(p.id) === values['identity_setting.default_plan_id']
+                    ) && (
+                      <SelectItem value={values['identity_setting.default_plan_id']}>
+                        {`套餐 #${values['identity_setting.default_plan_id']}`}
+                      </SelectItem>
+                    )}
+                </SelectContent>
+              </Select>
+              <span className='text-muted-foreground text-xs'>
+                自动创建的新用户默认分配的套餐，可选无默认套餐
               </span>
             </div>
           </div>

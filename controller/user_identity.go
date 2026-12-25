@@ -255,9 +255,6 @@ func findOrCreateExternalUser(username, displayName, email, phone, dept, source 
 		return nil, errors.New("用户不存在")
 	}
 	defaultGroups := strings.TrimSpace(cfg.DefaultGroups)
-	if defaultGroups == "" {
-		defaultGroups = "default"
-	}
 	user = model.User{
 		Username:    username,
 		DisplayName: displayName,
@@ -271,7 +268,23 @@ func findOrCreateExternalUser(username, displayName, email, phone, dept, source 
 	if _, err := model.CreateUserForAdmin(&user, common.GetRandomString(24)); err != nil {
 		return nil, err
 	}
+	assignDefaultPlanToNewUser(user.Id)
 	return &user, nil
+}
+
+// assignDefaultPlanToNewUser 在自动创建外部用户后，按配置分配默认套餐（永久，days=0）。
+func assignDefaultPlanToNewUser(userId int) {
+	cfg := identity_setting.GetIdentitySetting()
+	if userId <= 0 || cfg.DefaultPlanId <= 0 {
+		return
+	}
+	plan, err := model.GetPlanById(cfg.DefaultPlanId)
+	if err != nil || plan.Status != model.PlanStatusEnabled {
+		return
+	}
+	if _, err := model.AssignSubscription(userId, plan.Id, 0, "首次登录自动分配默认套餐", 0); err != nil {
+		common.SysLog(common.LogText("assign default plan failed user=%d plan=%d: %v", userId, plan.Id, err))
+	}
 }
 
 // GetLoginProviders 返回当前开启的第三方登录方式，供登录页渲染按钮。
@@ -571,9 +584,6 @@ func runLDAPSync() (LDAPSyncResult, error) {
 		return ""
 	}
 	defaultGroups := strings.TrimSpace(cfg.DefaultGroups)
-	if defaultGroups == "" {
-		defaultGroups = "default"
-	}
 	for _, entry := range sr.Entries {
 		username := attrVal(entry, "uid", "sAMAccountName", "cn")
 		if username == "" {
@@ -636,6 +646,7 @@ func runLDAPSync() (LDAPSyncResult, error) {
 			result.Skipped++
 			continue
 		}
+		assignDefaultPlanToNewUser(nu.Id)
 		result.Created++
 	}
 	saveLDAPSyncState(result)

@@ -168,6 +168,7 @@ export type AuthSettings = {
   'identity_setting.cas_skip_verify': boolean
   'identity_setting.auto_create_user': boolean
   'identity_setting.default_groups': string
+  'identity_setting.default_plan_id': string
   PasswordLoginEnabled: boolean
   PasswordRegisterEnabled: boolean
   EmailVerificationEnabled: boolean

@@ -31,6 +31,7 @@ type IdentitySetting struct {
 	// 通用
 	AutoCreateUser bool   `json:"auto_create_user"`
 	DefaultGroups  string `json:"default_groups"`
+	DefaultPlanId  int    `json:"default_plan_id"`
 
 	// LDAP 自动同步周期（分钟，0 = 关闭）
 	LDAPSyncIntervalMinutes int `json:"ldap_sync_interval_minutes"`

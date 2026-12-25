@@ -46,6 +46,7 @@ const defaultAuthSettings: AuthSettings = {
   'identity_setting.cas_skip_verify': false,
   'identity_setting.auto_create_user': false,
   'identity_setting.default_groups': 'default',
+  'identity_setting.default_plan_id': '',
   PasswordLoginEnabled: true,
   PasswordRegisterEnabled: true,
   EmailVerificationEnabled: false,
