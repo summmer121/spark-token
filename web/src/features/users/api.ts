@@ -282,3 +282,18 @@ export async function bulkRevokeAdminUserPlans(userIds: number[]) {
   if (!body?.success) throw new Error(body?.message || '批量取消套餐失败')
   return body.data as { revoked: number }
 }
+
+
+/** 从 LDAP 目录同步用户到本地用户列表。 */
+export async function syncAdminLdapUsers() {
+  const res = await api.post('/api/user/admin/ldap-sync')
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || 'LDAP 同步失败')
+  return body.data as {
+    total: number
+    created: number
+    updated: number
+    skipped: number
+    failed: string[]
+  }
+}

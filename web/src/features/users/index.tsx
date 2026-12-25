@@ -41,6 +41,7 @@ import {
   assignAdminPlan,
   bulkRevokeAdminUserPlans,
   revokeAdminUserPlan,
+  syncAdminLdapUsers,
   bulkSetAdminUserGroups,
   bulkSetAdminUserLoginAccess,
   createAdminUser,
@@ -182,6 +183,7 @@ export function UsersPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [importRows, setImportRows] = useState<ImportUserRow[] | null>(null)
   const [importing, setImporting] = useState(false)
+  const [ldapSyncing, setLdapSyncing] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
 
   // 批量选择与批量操作
@@ -730,6 +732,24 @@ export function UsersPage() {
     }
   }
 
+  const syncLdap = async () => {
+    setLdapSyncing(true)
+    try {
+      const res = await syncAdminLdapUsers()
+      toast.success(
+        `LDAP 同步完成：新增 ${res.created}，更新 ${res.updated}，跳过 ${res.skipped}`
+      )
+      if (res.failed.length > 0) {
+        toast.warning(`有 ${res.failed.length} 个用户同步失败`)
+      }
+      await refresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setLdapSyncing(false)
+    }
+  }
+
   const renderCell = (id: ColumnId, u: AdminUser): ReactNode => {
     switch (id) {
       case 'username':
@@ -1021,6 +1041,16 @@ export function UsersPage() {
               >
                 <Columns3 className='mr-1 size-4' />
                 查看
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={ldapSyncing}
+                onClick={() => void syncLdap()}
+                title='从已配置的 LDAP 目录拉取用户到本列表'
+              >
+                <RefreshCw className={`mr-1 size-4 ${ldapSyncing ? 'animate-spin' : ''}`} />
+                {ldapSyncing ? '同步中…' : '同步 LDAP 用户'}
               </Button>
               <Button
                 size='sm'

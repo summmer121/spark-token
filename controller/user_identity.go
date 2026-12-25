@@ -71,9 +71,34 @@ func LoginLDAP(c *gin.Context) {
 	setupLogin(user, c)
 }
 
-// ldapAuthenticate 执行 LDAP 绑定校验，返回用户属性 map（key 为小写 attr 名）。
-func ldapAuthenticate(cfg *identity_setting.IdentitySetting, username, password string) (map[string]string, error) {
-	host := strings.TrimSpace(cfg.LDAPHost)
+// normalizeLDAPHost 兼容后台误填 http(s):// 前缀或带路径的 host。
+func normalizeLDAPHost(raw string) (host, scheme string) {
+	h := strings.TrimSpace(raw)
+	if i := strings.Index(h, "://"); i >= 0 {
+		scheme = strings.ToLower(strings.TrimSpace(h[:i]))
+		h = strings.TrimSpace(h[i+3:])
+	}
+	if i := strings.Index(h, "/"); i >= 0 {
+		h = h[:i]
+	}
+	return strings.TrimSpace(h), scheme
+}
+
+func ldapBaseDN(cfg *identity_setting.IdentitySetting) string {
+	if base := strings.TrimSpace(cfg.LDAPBaseDN); base != "" {
+		return base
+	}
+	// 未填 base dn 时从 bind dn 推导：去掉第一个 RDN（例如 cn=admin,dc=school,dc=local -> dc=school,dc=local）
+	dn := strings.TrimSpace(cfg.LDAPBindDN)
+	if i := strings.Index(dn, ","); i >= 0 {
+		return strings.TrimSpace(dn[i+1:])
+	}
+	return ""
+}
+
+// dialLDAP 建立 LDAP 连接：规范化 host、按配置选择 ldap/ldaps；TLS 失败时自动回退明文再试一次。
+func dialLDAP(cfg *identity_setting.IdentitySetting) (*ldap.Conn, error) {
+	host, hint := normalizeLDAPHost(cfg.LDAPHost)
 	if host == "" {
 		return nil, errors.New("ldap host 未配置")
 	}
@@ -81,19 +106,45 @@ func ldapAuthenticate(cfg *identity_setting.IdentitySetting, username, password 
 	if port <= 0 {
 		port = 389
 	}
-	scheme := "ldap"
-	if cfg.LDAPUseTLS {
-		scheme = "ldaps"
+	useTLS := cfg.LDAPUseTLS
+	switch hint {
+	case "ldaps", "https":
+		useTLS = true
+	case "ldap", "http":
+		useTLS = false
 	}
-	addr := fmt.Sprintf("%s://%s:%d", scheme, host, port)
-	conn, err := ldap.DialURL(addr, ldap.DialWithTLSConfig(&tls.Config{
-		InsecureSkipVerify: cfg.LDAPSkipVerify,
-	}))
+	dial := func(tlsOn bool) (*ldap.Conn, error) {
+		scheme := "ldap"
+		if tlsOn {
+			scheme = "ldaps"
+		}
+		addr := fmt.Sprintf("%s://%s:%d", scheme, host, port)
+		conn, err := ldap.DialURL(addr, ldap.DialWithTLSConfig(&tls.Config{
+			InsecureSkipVerify: cfg.LDAPSkipVerify,
+		}))
+		if err != nil {
+			return nil, err
+		}
+		conn.SetTimeout(10 * time.Second)
+		return conn, nil
+	}
+	conn, err := dial(useTLS)
+	if err != nil && useTLS {
+		if plain, plainErr := dial(false); plainErr == nil {
+			common.SysLog(common.LogText("ldap TLS dial failed (%v), fallback to plain ldap", err))
+			return plain, nil
+		}
+	}
+	return conn, err
+}
+
+// ldapAuthenticate 执行 LDAP 绑定校验，返回用户属性 map（key 为小写 attr 名）。
+func ldapAuthenticate(cfg *identity_setting.IdentitySetting, username, password string) (map[string]string, error) {
+	conn, err := dialLDAP(cfg)
 	if err != nil {
 		return nil, err
 	}
 	defer conn.Close()
-	conn.SetTimeout(10 * time.Second)
 	if cfg.LDAPStartTLS && !cfg.LDAPUseTLS {
 		if err := conn.StartTLS(&tls.Config{InsecureSkipVerify: cfg.LDAPSkipVerify}); err != nil {
 			return nil, err
@@ -120,8 +171,12 @@ func ldapAuthenticate(cfg *identity_setting.IdentitySetting, username, password 
 			attrList = append(attrList, a)
 		}
 	}
+	baseDN := ldapBaseDN(cfg)
+	if baseDN == "" {
+		return nil, errors.New("ldap base dn 未配置")
+	}
 	searchReq := ldap.NewSearchRequest(
-		cfg.LDAPBaseDN,
+		baseDN,
 		ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 10, false,
 		filter, attrList, nil,
 	)
@@ -134,14 +189,11 @@ func ldapAuthenticate(cfg *identity_setting.IdentitySetting, username, password 
 	}
 	entry := sr.Entries[0]
 	// 用用户 DN + 密码重新 bind 验密
-	userConn, err := ldap.DialURL(addr, ldap.DialWithTLSConfig(&tls.Config{
-		InsecureSkipVerify: cfg.LDAPSkipVerify,
-	}))
+	userConn, err := dialLDAP(cfg)
 	if err != nil {
 		return nil, err
 	}
 	defer userConn.Close()
-	userConn.SetTimeout(10 * time.Second)
 	if cfg.LDAPStartTLS && !cfg.LDAPUseTLS {
 		if err := userConn.StartTLS(&tls.Config{InsecureSkipVerify: cfg.LDAPSkipVerify}); err != nil {
 			return nil, err
@@ -178,6 +230,10 @@ func findOrCreateExternalUser(username, displayName, email, phone, dept, source 
 	if !cfg.AutoCreateUser {
 		return nil, errors.New("用户不存在")
 	}
+	defaultGroups := strings.TrimSpace(cfg.DefaultGroups)
+	if defaultGroups == "" {
+		defaultGroups = "default"
+	}
 	user = model.User{
 		Username:    username,
 		DisplayName: displayName,
@@ -185,7 +241,7 @@ func findOrCreateExternalUser(username, displayName, email, phone, dept, source 
 		Phone:       phone,
 		Department:  dept,
 		Source:      source,
-		AutoGroups:  model.JoinGroupNames(model.SplitGroupNames(cfg.DefaultGroups)),
+		AutoGroups:  model.JoinGroupNames(model.SplitGroupNames(defaultGroups)),
 		Role:        common.RoleCommonUser,
 	}
 	if _, err := model.CreateUserForAdmin(&user, common.GetRandomString(24)); err != nil {
@@ -317,4 +373,159 @@ func LoginCASCallback(c *gin.Context) {
 		target = "/"
 	}
 	c.Redirect(http.StatusFound, target)
+}
+
+// SyncLDAPUsers 管理员手动把 LDAP 目录中的用户同步到本地用户表（仅新增/更新 ldap 来源用户，不覆盖本地账号）。
+func SyncLDAPUsers(c *gin.Context) {
+	cfg := identity_setting.GetIdentitySetting()
+	if !cfg.LDAPEnabled {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请先启用 LDAP"})
+		return
+	}
+	conn, err := dialLDAP(cfg)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "连接 LDAP 失败：" + err.Error()})
+		return
+	}
+	defer conn.Close()
+	if cfg.LDAPStartTLS && !cfg.LDAPUseTLS {
+		if err := conn.StartTLS(&tls.Config{InsecureSkipVerify: cfg.LDAPSkipVerify}); err != nil {
+			// 某些服务已用明文 ldaps 端口时忽略 starttls 失败
+			common.SysLog(common.LogText("ldap StartTLS failed: %v", err))
+			conn, err = dialLDAP(cfg)
+			if err != nil {
+				c.JSON(http.StatusOK, gin.H{"success": false, "message": "连接 LDAP 失败：" + err.Error()})
+				return
+			}
+			defer conn.Close()
+		}
+	}
+	if cfg.LDAPBindDN != "" {
+		if err := conn.Bind(cfg.LDAPBindDN, cfg.LDAPBindPassword); err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "LDAP 绑定失败：" + err.Error()})
+			return
+		}
+	}
+	baseDN := ldapBaseDN(cfg)
+	if baseDN == "" {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "LDAP base dn 未配置"})
+		return
+	}
+	filterTemplate := strings.TrimSpace(cfg.LDAPUserFilter)
+	if filterTemplate == "" {
+		filterTemplate = "(uid=%s)"
+	}
+	if !strings.Contains(filterTemplate, "%s") {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "ldap 用户过滤器缺少 %s 占位符"})
+		return
+	}
+	filter := strings.ReplaceAll(filterTemplate, "%s", "*")
+	attrList := []string{"uid", "sAMAccountName", "cn", "mail", "telephoneNumber", "department"}
+	for _, a := range []string{cfg.LDAPEmailAttr, cfg.LDAPNameAttr, cfg.LDAPPhoneAttr, cfg.LDAPDeptAttr} {
+		if strings.TrimSpace(a) != "" {
+			attrList = append(attrList, a)
+		}
+	}
+	sr, err := conn.Search(ldap.NewSearchRequest(
+		baseDN,
+		ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 60, false,
+		filter, attrList, nil,
+	))
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "查询 LDAP 用户失败：" + err.Error()})
+		return
+	}
+	attrVal := func(entry *ldap.Entry, names ...string) string {
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			if v := strings.TrimSpace(entry.GetAttributeValue(name)); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	defaultGroups := strings.TrimSpace(cfg.DefaultGroups)
+	if defaultGroups == "" {
+		defaultGroups = "default"
+	}
+	created, updated, skipped := 0, 0, 0
+	failed := make([]string, 0)
+	for _, entry := range sr.Entries {
+		username := attrVal(entry, "uid", "sAMAccountName", "cn")
+		if username == "" {
+			skipped++
+			continue
+		}
+		displayName := attrVal(entry, cfg.LDAPNameAttr, "cn")
+		email := attrVal(entry, cfg.LDAPEmailAttr, "mail")
+		phone := attrVal(entry, cfg.LDAPPhoneAttr, "telephoneNumber")
+		dept := attrVal(entry, cfg.LDAPDeptAttr, "department")
+		var user model.User
+		err := model.DB.Where("username = ?", username).First(&user).Error
+		if err == nil {
+			if user.Source != "ldap" {
+				skipped++
+				continue
+			}
+			updates := map[string]any{}
+			if displayName != "" && user.DisplayName != displayName {
+				updates["display_name"] = displayName
+			}
+			if email != "" && user.Email != email {
+				updates["email"] = email
+			}
+			if phone != "" && user.Phone != phone {
+				updates["phone"] = phone
+			}
+			if dept != "" && user.Department != dept {
+				updates["department"] = dept
+			}
+			if len(updates) > 0 {
+				if err := model.DB.Model(&model.User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
+					failed = append(failed, username+": "+err.Error())
+					skipped++
+					continue
+				}
+				updated++
+			} else {
+				skipped++
+			}
+			continue
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			failed = append(failed, username+": "+err.Error())
+			skipped++
+			continue
+		}
+		nu := model.User{
+			Username:    username,
+			DisplayName: displayName,
+			Email:       email,
+			Phone:       phone,
+			Department:  dept,
+			Source:      "ldap",
+			AutoGroups:  model.JoinGroupNames(model.SplitGroupNames(defaultGroups)),
+			Role:        common.RoleCommonUser,
+		}
+		if _, err := model.CreateUserForAdmin(&nu, common.GetRandomString(24)); err != nil {
+			failed = append(failed, username+": "+err.Error())
+			skipped++
+			continue
+		}
+		created++
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"total":   len(sr.Entries),
+			"created": created,
+			"updated": updated,
+			"skipped": skipped,
+			"failed":  failed,
+		},
+	})
 }
