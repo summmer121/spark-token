@@ -74,7 +74,22 @@ func AdminListUsers(c *gin.Context) {
 			status = &v
 		}
 	}
-	users, total, err := model.ListUsersForAdmin(keyword, status, group, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	var role *int
+	if raw := c.Query("role"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil {
+			role = &v
+		}
+	}
+	var loginDisabled *bool
+	switch c.Query("login_disabled") {
+	case "1":
+		v := true
+		loginDisabled = &v
+	case "0":
+		v := false
+		loginDisabled = &v
+	}
+	users, total, err := model.ListUsersForAdmin(keyword, status, group, role, loginDisabled, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 	if err != nil {
 		common.ApiError(c, err)
 		return

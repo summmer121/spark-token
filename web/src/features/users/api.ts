@@ -30,6 +30,8 @@ export type AdminUserListParams = {
   keyword?: string
   status?: number
   group?: string
+  role?: number
+  login_disabled?: boolean
 }
 
 export async function fetchAdminUsers(params: AdminUserListParams = {}) {
@@ -39,6 +41,10 @@ export async function fetchAdminUsers(params: AdminUserListParams = {}) {
   if (params.keyword) q.set('keyword', params.keyword)
   if (params.status !== undefined) q.set('status', String(params.status))
   if (params.group) q.set('group', params.group)
+  if (params.role !== undefined) q.set('role', String(params.role))
+  if (params.login_disabled !== undefined) {
+    q.set('login_disabled', params.login_disabled ? '1' : '0')
+  }
   const res = await api.get(`/api/user/admin/list?${q.toString()}`)
   const body = res.data
   if (!body?.success) throw new Error(body?.message || '加载失败')

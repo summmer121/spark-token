@@ -163,6 +163,9 @@ export function UsersPage() {
   const queryClient = useQueryClient()
   const [keyword, setKeyword] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('')
+  const [groupFilter, setGroupFilter] = useState<string>('')
+  const [roleFilter, setRoleFilter] = useState<string>('')
+  const [loginFilter, setLoginFilter] = useState<string>('')
   const [page, setPage] = useState(1)
   const [pageSize] = useState(20)
   const [editing, setEditing] = useState<AdminUserPayload | null>(null)
@@ -224,13 +227,25 @@ export function UsersPage() {
   })
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin-users', page, keyword, statusFilter],
+    queryKey: [
+      'admin-users',
+      page,
+      keyword,
+      statusFilter,
+      groupFilter,
+      roleFilter,
+      loginFilter,
+    ],
     queryFn: () =>
       fetchAdminUsers({
         page,
         pageSize,
         keyword: keyword.trim() || undefined,
         status: statusFilter === '' ? undefined : Number(statusFilter),
+        group: groupFilter || undefined,
+        role: roleFilter === '' ? undefined : Number(roleFilter),
+        login_disabled:
+          loginFilter === '' ? undefined : loginFilter === '1',
       }),
   })
   const users = useMemo(() => data?.items ?? [], [data])
@@ -783,22 +798,28 @@ export function UsersPage() {
       <SectionPageLayout>
         <SectionPageLayout.Title>用户管理</SectionPageLayout.Title>
         <SectionPageLayout.Actions>
-          <Button
-            size='sm'
-            variant='outline'
-            onClick={() => setShowColumnMenu((v) => !v)}
-          >
-            <Columns3 className='mr-1 size-4' />
-            列设置
-          </Button>
-          <Button size='sm' variant='outline' onClick={() => setImportOpen(true)}>
-            <Upload className='mr-1 size-4' />
-            Excel 导入
-          </Button>
-          <Button size='sm' onClick={openCreate}>
-            <Plus className='mr-1 size-4' />
-            新建用户
-          </Button>
+          <div className='flex flex-nowrap items-center gap-2'>
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => setShowColumnMenu((v) => !v)}
+            >
+              <Columns3 className='mr-1 size-4' />
+              查看
+            </Button>
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload className='mr-1 size-4' />
+              Excel 导入
+            </Button>
+            <Button size='sm' onClick={openCreate}>
+              <Plus className='mr-1 size-4' />
+              新建用户
+            </Button>
+          </div>
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           <div className='mb-3 flex flex-wrap items-center gap-2'>
@@ -817,23 +838,66 @@ export function UsersPage() {
                 setPage(1)
                 setStatusFilter(e.target.value)
               }}
-              className={fieldClass() + ' w-28'}
+              className={fieldClass() + ' w-24'}
             >
               <option value=''>全部状态</option>
               <option value='1'>启用</option>
               <option value='2'>禁用</option>
             </select>
+            <select
+              value={groupFilter}
+              onChange={(e) => {
+                setPage(1)
+                setGroupFilter(e.target.value)
+              }}
+              className={fieldClass() + ' w-28'}
+            >
+              <option value=''>全部分组</option>
+              {(groupList.length > 0
+                ? groupList
+                : ['default', 'vip', 'svip']
+              ).map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+            <select
+              value={roleFilter}
+              onChange={(e) => {
+                setPage(1)
+                setRoleFilter(e.target.value)
+              }}
+              className={fieldClass() + ' w-28'}
+            >
+              <option value=''>全部角色</option>
+              <option value='1'>普通用户</option>
+              <option value='10'>管理员</option>
+              <option value='100'>超级管理员</option>
+            </select>
+            <select
+              value={loginFilter}
+              onChange={(e) => {
+                setPage(1)
+                setLoginFilter(e.target.value)
+              }}
+              className={fieldClass() + ' w-28'}
+            >
+              <option value=''>全部登录权限</option>
+              <option value='0'>允许登录</option>
+              <option value='1'>禁止登录</option>
+            </select>
             <span className='text-muted-foreground text-xs'>共 {total} 人</span>
-            {fixedLayout && (
-              <Button
-                size='sm'
-                variant='ghost'
-                onClick={resetColumnWidths}
-                title='恢复自适应列宽'
-              >
-                重置列宽
-              </Button>
-            )}
+            <Button
+              size='sm'
+              variant='outline'
+              className='ml-auto'
+              disabled={!fixedLayout}
+              onClick={resetColumnWidths}
+              title='恢复自适应列宽'
+            >
+              重置列宽
+            </Button>
           </div>
 
           {showColumnMenu && (
