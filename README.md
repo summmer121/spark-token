@@ -6,7 +6,7 @@
 
 `Go + Gin + React` · 单二进制 · SQLite · 单管理员
 
-> **spark-token 定制版** · 生产部署分支 `main` · 当前线上版本 `1f6e72e-lite314`
+> **spark-token 定制版** · 生产部署分支 `main` · 当前线上版本 `0570758-lite315`
 > 仓库地址：https://github.com/summmer121/spark-token
 
 </div>
@@ -123,6 +123,7 @@ M1–M5 之后陆续完成：品牌与会话持久化、健康检查、自动备
 ## 变更记录
 
 ### 2026-12-25
+- **修复压测测点未落库**：每个并发测点完成后写入 `benchmark_points`，详情页可正常看到测点表与吞吐/TTFT/TPOT 曲线。
 - **性能测试兼容推理模型流式字段**：上游（vLLM 等）流式 `delta.reasoning` 字段也计入首 token 与输出判定，修复推理模型压测预热被判「空响应」的问题。
 - **新增性能测试（渠道直连 + 自动寻优）**：管理员侧边栏新增「性能测试」独立页（`/benchmarks`），对所选渠道的上游模型直接发流式 `/v1/chat/completions` 压测，绕过网关路由。Go 原生实现自动寻优：几何爬坡找峰值吞吐（连续两点增幅 <5% 判平台期），或配置 TTFT/TPOT 的 avg/p95 SLO 时先爬坡再二分找满足 SLO 的最大并发；预热请求不计入结果。每个测点记录并发、请求数/成功率、输出/输入吞吐、TTFT/TPOT/延迟的 avg/p95/p99，结果落 `benchmarks` / `benchmark_points` 两表。压测请求以「性能测试」记账密钥（首次使用自动在管理员名下创建）调用 `RecordConsumeLog` 写入日志/用量并累加渠道用量，日志标记 `benchmark: true`。接口 `/api/benchmark` 全部管理员权限，同一时间仅允许一个运行中任务；服务重启时把残留 running 任务标记为中断失败。前端提供测点表与吞吐/TTFT/TPOT 折线图。
 
