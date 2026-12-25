@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/convmeta"
-	sharedclaude "github.com/QuantumNous/new-api/relaykit/relayconvert/internal/shared/claude"
-	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/reasoning"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/convmeta"
+	sharedclaude "github.com/summmer121/spark-token/relaykit/relayconvert/internal/shared/claude"
+	kitutil "github.com/summmer121/spark-token/relaykit/relayconvert/kitutil"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/reasoning"
+	"github.com/summmer121/spark-token/relaykit/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

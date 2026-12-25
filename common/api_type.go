@@ -1,6 +1,6 @@
 package common
 
-import "github.com/QuantumNous/new-api/constant"
+import "github.com/summmer121/spark-token/constant"
 
 func ChannelType2APIType(channelType int) (int, bool) {
 	apiType := -1
@@ -79,8 +79,8 @@ func ChannelType2APIType(channelType int) (int, bool) {
 		apiType = constant.APITypeAdvancedCustom
 	case constant.ChannelTypeSub2API:
 		apiType = constant.APITypeSub2API
-	case constant.ChannelTypeNewAPI:
-		apiType = constant.APITypeNewAPI
+	case constant.ChannelTypeSparkToken:
+		apiType = constant.APITypeSparkToken
 	}
 	if apiType == -1 {
 		// Task plugin channels are served by the task relay and must never
@@ -101,7 +101,7 @@ func SupportsResponsesCompact(channelType, apiType int) bool {
 		constant.APITypeAdvancedCustom,
 		constant.APITypeProviderPlugin,
 		constant.APITypeSub2API,
-		constant.APITypeNewAPI:
+		constant.APITypeSparkToken:
 		return true
 	default:
 		return false

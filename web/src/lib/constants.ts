@@ -21,7 +21,7 @@ For commercial licensing, please contact support@quantumnous.com
  */
 
 // System Configuration Defaults
-export const DEFAULT_SYSTEM_NAME = 'New API'
+export const DEFAULT_SYSTEM_NAME = 'Spark Token'
 // Versioned filename so a browser that cached the previous mark picks up the
 // new one without a hard refresh.
 export const DEFAULT_LOGO = '/logo-v5.png'

@@ -15,11 +15,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/identity_setting"
-	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/service"
+	"github.com/summmer121/spark-token/setting/identity_setting"
+	"github.com/summmer121/spark-token/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/go-ldap/ldap/v3"
 	"gorm.io/gorm"
@@ -225,6 +225,10 @@ func findOrCreateExternalUser(username, displayName, email, phone, dept, source 
 	var user model.User
 	err := model.DB.Where("username = ?", username).First(&user).Error
 	if err == nil {
+		// 防止外部身份源账号与本地/其他来源同名账号串号（例如 CAS uid=admin 直接登入本地管理员）。
+		if user.Source != source && user.Source != "" {
+			return nil, fmt.Errorf("用户名 %s 已被其他来源账号占用", username)
+		}
 		if user.Source == source {
 			updates := map[string]interface{}{}
 			if v := strings.TrimSpace(displayName); v != "" && user.DisplayName != v {
@@ -314,7 +318,15 @@ func LogoutCASRedirect(c *gin.Context) {
 	}
 	service := frontendBase + "/sign-in"
 	if frontendBase == "" {
-		service = "/sign-in"
+		scheme := "http"
+		if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+			scheme = "https"
+		}
+		if host := strings.TrimSpace(c.Request.Host); host != "" {
+			service = scheme + "://" + host + "/sign-in"
+		} else {
+			service = "/sign-in"
+		}
 	}
 	target := strings.TrimRight(cfg.CASServerURL, "/") + "/logout?service=" + url.QueryEscape(service)
 	c.Redirect(http.StatusFound, target)

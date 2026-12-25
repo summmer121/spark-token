@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/QuantumNous/new-api/model"
+	"github.com/summmer121/spark-token/model"
 )
 
 // ErrLoginVerificationInvalid reports a second-factor code that did not match.

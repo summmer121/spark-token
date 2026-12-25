@@ -4,7 +4,7 @@ import (
 	"sync"
 
 	"github.com/MoeForge/moego/regexp"
-	"github.com/QuantumNous/new-api/setting/model_setting"
+	"github.com/summmer121/spark-token/setting/model_setting"
 )
 
 // Chat→Responses upgrade policy is host routing logic (it decides *whether*

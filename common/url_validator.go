@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/QuantumNous/new-api/constant"
+	"github.com/summmer121/spark-token/constant"
 )
 
 // ValidateRedirectURL validates that a redirect URL is safe to use.

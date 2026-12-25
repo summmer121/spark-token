@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 )
 
 // ExtractedText is the human-readable input and output of one relay request:

@@ -7,17 +7,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/model"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/model"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
-const RefreshCookieName = "new_api_refresh"
+const RefreshCookieName = "spark_token_refresh"
 
 // SessionHintCookieName is the script-readable companion to RefreshCookieName.
 // See writeSessionHintCookie for why it exists and what it is not.
-const SessionHintCookieName = "new_api_has_session"
+const SessionHintCookieName = "spark_token_has_session"
 
 // SessionHintCookieValue is the only value the hint ever carries.
 const SessionHintCookieValue = "1"

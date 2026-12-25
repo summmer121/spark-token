@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/model"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/model"
 )
 
 func FetchCodexChannelModels(channel *model.Channel) ([]string, error) {

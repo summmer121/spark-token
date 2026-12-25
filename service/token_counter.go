@@ -8,14 +8,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/logger"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	constant2 "github.com/QuantumNous/new-api/relay/constant"
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/tokenkit"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/logger"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
+	constant2 "github.com/summmer121/spark-token/relay/constant"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/types"
+	"github.com/summmer121/spark-token/tokenkit"
 
 	"github.com/gin-gonic/gin"
 )

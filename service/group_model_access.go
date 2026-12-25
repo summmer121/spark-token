@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/relaykit/types"
 	"github.com/gin-gonic/gin"
 
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
 )
 
 // EffectiveUserModelGroups 返回用户实际可用的分组：优先用户绑定的 auto_groups，
@@ -63,7 +63,7 @@ func UserCanAccessModel(userId int, modelName string) bool {
 }
 
 // EnforceGroupModelAccess 转发前的分组模型权限校验：不属于用户分组模型集合的请求直接拒绝。
-func EnforceGroupModelAccess(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+func EnforceGroupModelAccess(c *gin.Context, info *relaycommon.RelayInfo) *types.GatewayError {
 	if info == nil {
 		return nil
 	}

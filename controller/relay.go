@@ -10,27 +10,27 @@ import (
 	"strings"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/i18n"
-	"github.com/QuantumNous/new-api/logger"
-	"github.com/QuantumNous/new-api/middleware"
-	"github.com/QuantumNous/new-api/model"
-	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
-	"github.com/QuantumNous/new-api/relay"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	relayconstant "github.com/QuantumNous/new-api/relay/constant"
-	"github.com/QuantumNous/new-api/relay/helper"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/i18n"
+	"github.com/summmer121/spark-token/logger"
+	"github.com/summmer121/spark-token/middleware"
+	"github.com/summmer121/spark-token/model"
+	perfmetrics "github.com/summmer121/spark-token/pkg/perf_metrics"
+	"github.com/summmer121/spark-token/relay"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
+	relayconstant "github.com/summmer121/spark-token/relay/constant"
+	"github.com/summmer121/spark-token/relay/helper"
+	"github.com/summmer121/spark-token/relaykit/types"
+	"github.com/summmer121/spark-token/service"
+	"github.com/summmer121/spark-token/setting/operation_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 )
 
-func relayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
-	var err *types.NewAPIError
+func relayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.GatewayError {
+	var err *types.GatewayError
 	switch info.RelayMode {
 	case relayconstant.RelayModeImagesGenerations, relayconstant.RelayModeImagesEdits:
 		err = relay.ImageHelper(c, info)
@@ -56,8 +56,8 @@ func relayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIErro
 	return err
 }
 
-func geminiRelayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
-	var err *types.NewAPIError
+func geminiRelayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.GatewayError {
+	var err *types.GatewayError
 	if strings.Contains(c.Request.URL.Path, "embed") {
 		err = relay.GeminiEmbeddingHandler(c, info)
 	} else {
@@ -73,7 +73,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	//originalModel := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
 
 	var (
-		newAPIError *types.NewAPIError
+		gatewayError *types.GatewayError
 		ws          *websocket.Conn
 	)
 
@@ -97,16 +97,16 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	var relayInfo *relaycommon.RelayInfo
 	defer func() {
-		if newAPIError != nil {
-			service.RecordRequestPolicyTermination(c, newAPIError)
-			logger.LogError(c, common.LogText("relay error: %s", common.LocalLogPreview(newAPIError.Error())))
-			newAPIError.SetMessage(common.MessageWithRequestId(newAPIError.Error(), requestId))
+		if gatewayError != nil {
+			service.RecordRequestPolicyTermination(c, gatewayError)
+			logger.LogError(c, common.LogText("relay error: %s", common.LocalLogPreview(gatewayError.Error())))
+			gatewayError.SetMessage(common.MessageWithRequestId(gatewayError.Error(), requestId))
 			upstreamURLs := common.UpstreamAddresses(c)
 			if relayFormat != types.RelayFormatOpenAIRealtime && c.Writer.Written() &&
 				strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
-				helper.StreamErrorData(c, relayFormat, newAPIError)
+				helper.StreamErrorData(c, relayFormat, gatewayError)
 				if relayInfo != nil {
-					recordRelayRequestDetail(c, relayInfo, newAPIError)
+					recordRelayRequestDetail(c, relayInfo, gatewayError)
 				}
 				return
 			}
@@ -115,20 +115,20 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			}
 			switch relayFormat {
 			case types.RelayFormatOpenAIRealtime:
-				helper.WssError(c, ws, newAPIError.ToOpenAIError(upstreamURLs...))
+				helper.WssError(c, ws, gatewayError.ToOpenAIError(upstreamURLs...))
 			case types.RelayFormatClaude:
-				c.JSON(newAPIError.StatusCode, gin.H{
+				c.JSON(gatewayError.StatusCode, gin.H{
 					"type":  "error",
-					"error": newAPIError.ToClaudeError(upstreamURLs...),
+					"error": gatewayError.ToClaudeError(upstreamURLs...),
 				})
 			default:
-				c.JSON(newAPIError.StatusCode, gin.H{
-					"error": newAPIError.ToOpenAIError(upstreamURLs...),
+				c.JSON(gatewayError.StatusCode, gin.H{
+					"error": gatewayError.ToOpenAIError(upstreamURLs...),
 				})
 			}
 			// The error body is written now, so the detail row can capture it.
 			if relayInfo != nil {
-				recordRelayRequestDetail(c, relayInfo, newAPIError)
+				recordRelayRequestDetail(c, relayInfo, gatewayError)
 			}
 		}
 	}()
@@ -137,22 +137,22 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	if err != nil {
 		// Map "request body too large" to 413 so clients can handle it correctly
 		if common.IsRequestBodyTooLargeError(err) || errors.Is(err, common.ErrRequestBodyTooLarge) {
-			newAPIError = types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusRequestEntityTooLarge, types.ErrOptionWithSkipRetry())
+			gatewayError = types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusRequestEntityTooLarge, types.ErrOptionWithSkipRetry())
 		} else {
-			newAPIError = types.NewError(err, types.ErrorCodeInvalidRequest, types.ErrOptionWithStatusCode(http.StatusBadRequest), types.ErrOptionWithSkipRetry())
+			gatewayError = types.NewError(err, types.ErrorCodeInvalidRequest, types.ErrOptionWithStatusCode(http.StatusBadRequest), types.ErrOptionWithSkipRetry())
 		}
 		return
 	}
 
 	relayInfo, err = relaycommon.GenRelayInfo(c, relayFormat, request, ws)
 	if err != nil {
-		newAPIError = types.NewError(err, types.ErrorCodeGenRelayInfoFailed)
+		gatewayError = types.NewError(err, types.ErrorCodeGenRelayInfoFailed)
 		return
 	}
 
 	defer func() {
 		recovered := recover()
-		resultErr := newAPIError
+		resultErr := gatewayError
 		if recovered != nil {
 			resultErr = types.NewError(fmt.Errorf("relay panic: %v", recovered), types.ErrorCodeBadResponse)
 		}
@@ -178,21 +178,21 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	// 套餐窗口校验：超限直接拒绝，提示套餐余额不足
 	if planErr := service.EnforcePlanQuota(c, relayInfo); planErr != nil {
-		newAPIError = planErr
+		gatewayError = planErr
 		return
 	}
 
 	// 分组模型权限校验：模型必须属于用户所在分组的模型清单
 	if accessErr := service.EnforceGroupModelAccess(c, relayInfo); accessErr != nil {
-		newAPIError = accessErr
+		gatewayError = accessErr
 		return
 	}
 
-	if newAPIError = relay.PrepareRequestBilling(c, relayInfo); newAPIError != nil {
+	if gatewayError = relay.PrepareRequestBilling(c, relayInfo); gatewayError != nil {
 		return
 	}
 	defer func() {
-		newAPIError = relay.RefundFailedRequestBilling(c, relayInfo, newAPIError)
+		gatewayError = relay.RefundFailedRequestBilling(c, relayInfo, gatewayError)
 	}()
 
 	retryParam := &service.RetryParam{
@@ -225,12 +225,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
-			newAPIError = channelErr
+			gatewayError = channelErr
 			break
 		}
 		service.AppendUsedChannel(c, channel.Id)
 		if billingErr := service.PrepareTieredBillingForSelectedGroup(c, relayInfo); billingErr != nil {
-			newAPIError = billingErr
+			gatewayError = billingErr
 			break
 		}
 
@@ -238,9 +238,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if bodyErr != nil {
 			// Ensure consistent 413 for oversized bodies even when error occurs later (e.g., retry path)
 			if common.IsRequestBodyTooLargeError(bodyErr) || errors.Is(bodyErr, common.ErrRequestBodyTooLarge) {
-				newAPIError = types.NewErrorWithStatusCode(bodyErr, types.ErrorCodeReadRequestBodyFailed, http.StatusRequestEntityTooLarge, types.ErrOptionWithSkipRetry())
+				gatewayError = types.NewErrorWithStatusCode(bodyErr, types.ErrorCodeReadRequestBodyFailed, http.StatusRequestEntityTooLarge, types.ErrOptionWithSkipRetry())
 			} else {
-				newAPIError = types.NewErrorWithStatusCode(bodyErr, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+				gatewayError = types.NewErrorWithStatusCode(bodyErr, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 			}
 			break
 		}
@@ -248,16 +248,16 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		switch relayFormat {
 		case types.RelayFormatOpenAIRealtime:
-			newAPIError = relay.WssHelper(c, relayInfo)
+			gatewayError = relay.WssHelper(c, relayInfo)
 		case types.RelayFormatClaude:
-			newAPIError = relay.ClaudeHelper(c, relayInfo)
+			gatewayError = relay.ClaudeHelper(c, relayInfo)
 		case types.RelayFormatGemini:
-			newAPIError = geminiRelayHandler(c, relayInfo)
+			gatewayError = geminiRelayHandler(c, relayInfo)
 		default:
-			newAPIError = relayHandler(c, relayInfo)
+			gatewayError = relayHandler(c, relayInfo)
 		}
 
-		if newAPIError == nil {
+		if gatewayError == nil {
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
 			if targetId := c.GetInt("model_route_target_id"); targetId > 0 {
 				model.RecordRouteTargetSuccess(targetId, routeTargetEventMeta(c))
@@ -269,12 +269,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			return
 		}
 
-		newAPIError = service.NormalizeViolationFeeError(newAPIError)
-		relayInfo.LastError = newAPIError
+		gatewayError = service.NormalizeViolationFeeError(gatewayError)
+		relayInfo.LastError = gatewayError
 
-		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
-		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
-		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo)
+		decision := service.DecideRelayRetry(c, gatewayError, common.RetryTimes-retryParam.GetRetry())
+		service.RecordPolicyFailure(c, channel.Id, gatewayError, decision)
+		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), gatewayError, relayInfo)
 
 		if decision.Action != "retry" {
 			break
@@ -327,7 +327,7 @@ var upgrader = websocket.Upgrader{
 	},
 }
 
-func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam) (*model.Channel, *types.NewAPIError) {
+func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam) (*model.Channel, *types.GatewayError) {
 	// 模型路由优先：对外模型名命中路由时，按策略直接选后端，忽略渠道自身的优先级/权重
 	if routeChannel, handled, routeErr := pickChannelByModelRoute(c, info); handled {
 		return routeChannel, routeErr
@@ -358,9 +358,9 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 	info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
 
 	service.RequestPolicy(c).BeginAttempt(channel, selectGroup)
-	newAPIError := middleware.SetupContextForSelectedChannel(c, channel, info.OriginModelName)
-	if newAPIError != nil {
-		return nil, newAPIError
+	gatewayError := middleware.SetupContextForSelectedChannel(c, channel, info.OriginModelName)
+	if gatewayError != nil {
+		return nil, gatewayError
 	}
 	return channel, nil
 }
@@ -391,7 +391,7 @@ func routeTargetEventMeta(c *gin.Context) model.RouteTargetEventMeta {
 	}
 }
 
-func processChannelError(c *gin.Context, channelError types.ChannelError, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo) {
+func processChannelError(c *gin.Context, channelError types.ChannelError, err *types.GatewayError, relayInfo *relaycommon.RelayInfo) {
 	// 路由模型的后端失败计数：主备策略靠它决定是否降级到备用。
 	// 按当前选中的路由后端（target id）计数，同一渠道上的不同模型互不影响。
 	if relayInfo != nil {
@@ -422,7 +422,7 @@ func processChannelError(c *gin.Context, channelError types.ChannelError, err *t
 func RelayNotImplemented(c *gin.Context) {
 	err := types.OpenAIError{
 		Message: "API not implemented",
-		Type:    "new_api_error",
+		Type:    "gateway_error",
 		Param:   "",
 		Code:    "api_not_implemented",
 	}
@@ -450,7 +450,7 @@ func RelayNotFound(c *gin.Context) {
 
 // pickChannelByModelRoute 命中「模型路由」时按策略选后端；选中的渠道不可用时依次兜底。
 // handled=true 表示请求命中路由，路由无可用后端时直接返回错误，不再回落到普通渠道选择。
-func pickChannelByModelRoute(c *gin.Context, info *relaycommon.RelayInfo) (*model.Channel, bool, *types.NewAPIError) {
+func pickChannelByModelRoute(c *gin.Context, info *relaycommon.RelayInfo) (*model.Channel, bool, *types.GatewayError) {
 	if info == nil || info.OriginModelName == "" {
 		return nil, false, nil
 	}
@@ -582,7 +582,7 @@ func pickChannelByModelRoute(c *gin.Context, info *relaycommon.RelayInfo) (*mode
 	return channel, true, nil
 }
 
-func newModelRouteUnavailableError() *types.NewAPIError {
+func newModelRouteUnavailableError() *types.GatewayError {
 	return types.NewErrorWithStatusCode(
 		errors.New("模型路由没有可用的后端"),
 		types.ErrorCodeGetChannelFailed,

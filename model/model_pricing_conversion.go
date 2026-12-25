@@ -7,13 +7,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/setting/billing_setting"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
-	hostreasoning "github.com/QuantumNous/new-api/setting/reasoning"
-	"github.com/QuantumNous/new-api/types"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/setting/billing_setting"
+	"github.com/summmer121/spark-token/setting/operation_setting"
+	"github.com/summmer121/spark-token/setting/ratio_setting"
+	hostreasoning "github.com/summmer121/spark-token/setting/reasoning"
+	"github.com/summmer121/spark-token/types"
 	"github.com/shopspring/decimal"
 )
 

@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/pkg/billingexpr"
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/setting/billing_setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
-	"github.com/QuantumNous/new-api/tokenkit"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/pkg/billingexpr"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/setting/billing_setting"
+	"github.com/summmer121/spark-token/setting/ratio_setting"
+	"github.com/summmer121/spark-token/tokenkit"
 	"github.com/gin-gonic/gin"
 )
 

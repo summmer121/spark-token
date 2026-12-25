@@ -20,7 +20,7 @@ COPY tokenkit/go.mod ./tokenkit/go.mod
 RUN go mod download
 
 COPY . .
-RUN go build -trimpath -ldflags "-s -w" -o new-api
+RUN go build -trimpath -ldflags "-s -w" -o spark-token
 
 FROM debian:bookworm-slim
 
@@ -29,9 +29,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && update-ca-certificates
 
-COPY --from=builder /build/new-api /new-api
+COPY --from=builder /build/spark-token /spark-token
 COPY LICENSE NOTICE THIRD-PARTY-LICENSES.md /licenses/
 
 WORKDIR /data
 EXPOSE 3000
-ENTRYPOINT ["/new-api"]
+ENTRYPOINT ["/spark-token"]

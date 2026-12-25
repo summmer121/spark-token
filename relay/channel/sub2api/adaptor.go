@@ -1,11 +1,11 @@
 package sub2api
 
 import (
-	"github.com/QuantumNous/new-api/relay/channel/newapi"
+	"github.com/summmer121/spark-token/relay/channel/sparktoken"
 )
 
 type Adaptor struct {
-	newapi.Adaptor
+	sparktoken.Adaptor
 }
 
 func (a *Adaptor) GetModelList() []string {

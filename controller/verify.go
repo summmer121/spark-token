@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/middleware"
-	"github.com/QuantumNous/new-api/service"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/middleware"
+	"github.com/summmer121/spark-token/service"
 	"github.com/gin-gonic/gin"
 )
 

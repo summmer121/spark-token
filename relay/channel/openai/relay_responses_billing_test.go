@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	relayconstant "github.com/QuantumNous/new-api/relay/constant"
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
+	relayconstant "github.com/summmer121/spark-token/relay/constant"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/types"
+	"github.com/summmer121/spark-token/service"
+	"github.com/summmer121/spark-token/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -504,7 +504,7 @@ func TestOaiResponsesHandlersKeepCacheWriteTTLSplit(t *testing.T) {
 				Header:     http.Header{"Content-Type": []string{tt.contentType}},
 			}
 			var usage *dto.Usage
-			var apiErr *types.NewAPIError
+			var apiErr *types.GatewayError
 			switch tt.name {
 			case "json":
 				usage, apiErr = OaiResponsesHandler(c, info, resp)
@@ -689,7 +689,7 @@ func TestAzureHostedWebSearch(t *testing.T) {
 				Body:       io.NopCloser(strings.NewReader(tt.body)),
 				Header:     http.Header{"Content-Type": []string{tt.contentType}},
 			}
-			var apiErr *types.NewAPIError
+			var apiErr *types.GatewayError
 			if info.IsStream {
 				_, apiErr = OaiResponsesStreamHandler(c, info, resp)
 			} else {

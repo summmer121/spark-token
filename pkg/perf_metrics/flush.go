@@ -4,9 +4,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/setting/perf_metrics_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/setting/perf_metrics_setting"
 )
 
 func flushLoop() {

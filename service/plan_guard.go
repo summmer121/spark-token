@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/model"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/model"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
+	"github.com/summmer121/spark-token/relaykit/types"
 	"github.com/gin-gonic/gin"
 )
 
@@ -48,7 +48,7 @@ func planWindowLabel(kind string) string {
 
 // EnforcePlanQuota 在转发前检查密钥的套餐窗口；超限直接拒绝（用户指定策略）。
 // 没有绑定套餐时直接放行，走钱包余额。
-func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.NewAPIError {
+func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.GatewayError {
 	if relayInfo == nil || relayInfo.IsPlayground || relayInfo.TokenId <= 0 {
 		return nil
 	}
@@ -134,7 +134,7 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.N
 	return apiErr
 }
 
-func enforceTokenPackQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo, token *model.Token) *types.NewAPIError {
+func enforceTokenPackQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo, token *model.Token) *types.GatewayError {
 	if token.TokenPackTotal > 0 && token.TokenPackUsed < token.TokenPackTotal {
 		return nil
 	}
@@ -160,7 +160,7 @@ func enforceTokenPackQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo, tok
 	return apiErr
 }
 
-func enforceWalletBalance(c *gin.Context, relayInfo *relaycommon.RelayInfo, token *model.Token) *types.NewAPIError {
+func enforceWalletBalance(c *gin.Context, relayInfo *relaycommon.RelayInfo, token *model.Token) *types.GatewayError {
 	if token.WalletBalance > 0 {
 		return nil
 	}

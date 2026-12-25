@@ -4,7 +4,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

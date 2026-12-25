@@ -6,8 +6,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/summmer121/spark-token/service"
+	"github.com/summmer121/spark-token/service/authz"
 )
 
 type accessTokenRuleKind int

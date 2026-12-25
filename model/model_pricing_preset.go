@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 )
 
 // ModelPricingPreset 可复用的「价格模式」：一份模型计价配置（PricingValues），

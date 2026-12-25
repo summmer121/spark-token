@@ -1,4 +1,4 @@
-module github.com/QuantumNous/new-api/relaykit
+module github.com/summmer121/spark-token/relaykit
 
 go 1.25.1
 

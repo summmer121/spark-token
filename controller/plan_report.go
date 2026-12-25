@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/QuantumNous/new-api/model"
+	"github.com/summmer121/spark-token/model"
 	"github.com/gin-gonic/gin"
 )
 

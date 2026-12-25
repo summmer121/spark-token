@@ -1,6 +1,6 @@
 package identity_setting
 
-import "github.com/QuantumNous/new-api/setting/config"
+import "github.com/summmer121/spark-token/setting/config"
 
 // IdentitySetting 第三方身份源（LDAP / CAS）配置，存在 options 表 identity_setting.* 前缀下。
 type IdentitySetting struct {

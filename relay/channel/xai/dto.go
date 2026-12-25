@@ -1,6 +1,6 @@
 package xai
 
-import "github.com/QuantumNous/new-api/relaykit/dto"
+import "github.com/summmer121/spark-token/relaykit/dto"
 
 // ChatCompletionResponse represents the response from XAI chat completion API
 type ChatCompletionResponse struct {

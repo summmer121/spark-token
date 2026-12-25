@@ -8,12 +8,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/common/limiter"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/i18n"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/QuantumNous/new-api/setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/common/limiter"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/i18n"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
+	"github.com/summmer121/spark-token/setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"

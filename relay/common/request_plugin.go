@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/pkg/requestpatch"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/pkg/requestpatch"
 	"github.com/tidwall/gjson"
 )
 

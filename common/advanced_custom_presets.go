@@ -1,8 +1,8 @@
 package common
 
 import (
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/relaykit/dto"
 )
 
 // GetAdvancedCustomPreset returns fresh defaults.

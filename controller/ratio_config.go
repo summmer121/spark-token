@@ -3,9 +3,9 @@ package controller
 import (
 	"net/http"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/setting/billing_setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/setting/billing_setting"
+	"github.com/summmer121/spark-token/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 )

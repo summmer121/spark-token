@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/MoeForge/moego/base64"
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
 
 	"golang.org/x/image/webp"
 )

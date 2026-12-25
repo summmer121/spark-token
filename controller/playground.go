@@ -5,14 +5,14 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/i18n"
-	"github.com/QuantumNous/new-api/middleware"
-	"github.com/QuantumNous/new-api/model"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	relayconstant "github.com/QuantumNous/new-api/relay/constant"
-	"github.com/QuantumNous/new-api/relay/helper"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/i18n"
+	"github.com/summmer121/spark-token/middleware"
+	"github.com/summmer121/spark-token/model"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
+	relayconstant "github.com/summmer121/spark-token/relay/constant"
+	"github.com/summmer121/spark-token/relay/helper"
+	"github.com/summmer121/spark-token/relaykit/types"
 
 	"github.com/gin-gonic/gin"
 )
@@ -21,19 +21,19 @@ import (
 // for the signed-in user, so the playground consumes that user's quota instead
 // of asking for an API key in the browser.
 func playgroundRelay(c *gin.Context, format types.RelayFormat) {
-	var newAPIError *types.NewAPIError
+	var gatewayError *types.GatewayError
 
 	defer func() {
-		if newAPIError != nil {
-			c.JSON(newAPIError.StatusCode, gin.H{
-				"error": newAPIError.ToOpenAIError(common.UpstreamAddresses(c)...),
+		if gatewayError != nil {
+			c.JSON(gatewayError.StatusCode, gin.H{
+				"error": gatewayError.ToOpenAIError(common.UpstreamAddresses(c)...),
 			})
 		}
 	}()
 
 	useAccessToken := c.GetBool("use_access_token")
 	if useAccessToken {
-		newAPIError = types.NewError(errors.New(i18n.T(c, i18n.MsgRelayAccessTokenUnsupported)), types.ErrorCodeAccessDenied, types.ErrOptionWithSkipRetry())
+		gatewayError = types.NewError(errors.New(i18n.T(c, i18n.MsgRelayAccessTokenUnsupported)), types.ErrorCodeAccessDenied, types.ErrOptionWithSkipRetry())
 		return
 	}
 
@@ -41,13 +41,13 @@ func playgroundRelay(c *gin.Context, format types.RelayFormat) {
 	// and Relay parses the body again from the same reusable storage.
 	request, parseErr := helper.GetAndValidateRequest(c, format)
 	if parseErr != nil {
-		newAPIError = types.NewError(parseErr, types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
+		gatewayError = types.NewError(parseErr, types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
 		return
 	}
 
 	relayInfo, err := relaycommon.GenRelayInfo(c, format, request, nil)
 	if err != nil {
-		newAPIError = types.NewError(err, types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
+		gatewayError = types.NewError(err, types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
 		return
 	}
 
@@ -56,11 +56,11 @@ func playgroundRelay(c *gin.Context, format types.RelayFormat) {
 	// 会话测试同样按用户维度准入：账号禁用、未绑定分组或无可用套餐时拒绝，
 	// 避免用户列表中「不可用」的用户绕过 API Key 校验继续在界面里调用模型。
 	if available, reason, checkErr := model.CheckUserAvailableForAI(userId); checkErr != nil {
-		newAPIError = types.NewError(checkErr, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+		gatewayError = types.NewError(checkErr, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 		return
 	} else if !available {
 		common.SysLog(common.LogText("playground rejected: user=%d reason=%s", userId, reason))
-		newAPIError = types.NewErrorWithStatusCode(
+		gatewayError = types.NewErrorWithStatusCode(
 			errors.New("无可用套餐"),
 			types.ErrorCode("no_available_plan"),
 			http.StatusForbidden,
@@ -72,7 +72,7 @@ func playgroundRelay(c *gin.Context, format types.RelayFormat) {
 	// Write user context to ensure acceptUnsetRatio is available
 	userCache, err := model.GetUserCache(userId)
 	if err != nil {
-		newAPIError = types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+		gatewayError = types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 		return
 	}
 	userCache.WriteContext(c)

@@ -1,6 +1,6 @@
 package palm
 
-import "github.com/QuantumNous/new-api/relaykit/dto"
+import "github.com/summmer121/spark-token/relaykit/dto"
 
 type PaLMChatMessage struct {
 	Author  string `json:"author"`

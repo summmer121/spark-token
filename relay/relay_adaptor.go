@@ -1,43 +1,43 @@
 package relay
 
 import (
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/relay/channel"
-	"github.com/QuantumNous/new-api/relay/channel/advancedcustom"
-	"github.com/QuantumNous/new-api/relay/channel/ali"
-	"github.com/QuantumNous/new-api/relay/channel/aws"
-	"github.com/QuantumNous/new-api/relay/channel/baidu"
-	"github.com/QuantumNous/new-api/relay/channel/baidu_v2"
-	"github.com/QuantumNous/new-api/relay/channel/claude"
-	"github.com/QuantumNous/new-api/relay/channel/cloudflare"
-	"github.com/QuantumNous/new-api/relay/channel/codex"
-	"github.com/QuantumNous/new-api/relay/channel/cohere"
-	"github.com/QuantumNous/new-api/relay/channel/coze"
-	"github.com/QuantumNous/new-api/relay/channel/deepseek"
-	"github.com/QuantumNous/new-api/relay/channel/dify"
-	"github.com/QuantumNous/new-api/relay/channel/gemini"
-	"github.com/QuantumNous/new-api/relay/channel/jimeng"
-	"github.com/QuantumNous/new-api/relay/channel/jina"
-	"github.com/QuantumNous/new-api/relay/channel/minimax"
-	"github.com/QuantumNous/new-api/relay/channel/mistral"
-	"github.com/QuantumNous/new-api/relay/channel/mokaai"
-	"github.com/QuantumNous/new-api/relay/channel/moonshot"
-	"github.com/QuantumNous/new-api/relay/channel/newapi"
-	"github.com/QuantumNous/new-api/relay/channel/ollama"
-	"github.com/QuantumNous/new-api/relay/channel/openai"
-	"github.com/QuantumNous/new-api/relay/channel/palm"
-	"github.com/QuantumNous/new-api/relay/channel/perplexity"
-	"github.com/QuantumNous/new-api/relay/channel/replicate"
-	"github.com/QuantumNous/new-api/relay/channel/siliconflow"
-	"github.com/QuantumNous/new-api/relay/channel/sub2api"
-	"github.com/QuantumNous/new-api/relay/channel/submodel"
-	"github.com/QuantumNous/new-api/relay/channel/tencent"
-	"github.com/QuantumNous/new-api/relay/channel/vertex"
-	"github.com/QuantumNous/new-api/relay/channel/volcengine"
-	"github.com/QuantumNous/new-api/relay/channel/xai"
-	"github.com/QuantumNous/new-api/relay/channel/xunfei"
-	"github.com/QuantumNous/new-api/relay/channel/zhipu"
-	"github.com/QuantumNous/new-api/relay/channel/zhipu_4v"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/relay/channel"
+	"github.com/summmer121/spark-token/relay/channel/advancedcustom"
+	"github.com/summmer121/spark-token/relay/channel/ali"
+	"github.com/summmer121/spark-token/relay/channel/aws"
+	"github.com/summmer121/spark-token/relay/channel/baidu"
+	"github.com/summmer121/spark-token/relay/channel/baidu_v2"
+	"github.com/summmer121/spark-token/relay/channel/claude"
+	"github.com/summmer121/spark-token/relay/channel/cloudflare"
+	"github.com/summmer121/spark-token/relay/channel/codex"
+	"github.com/summmer121/spark-token/relay/channel/cohere"
+	"github.com/summmer121/spark-token/relay/channel/coze"
+	"github.com/summmer121/spark-token/relay/channel/deepseek"
+	"github.com/summmer121/spark-token/relay/channel/dify"
+	"github.com/summmer121/spark-token/relay/channel/gemini"
+	"github.com/summmer121/spark-token/relay/channel/jimeng"
+	"github.com/summmer121/spark-token/relay/channel/jina"
+	"github.com/summmer121/spark-token/relay/channel/minimax"
+	"github.com/summmer121/spark-token/relay/channel/mistral"
+	"github.com/summmer121/spark-token/relay/channel/mokaai"
+	"github.com/summmer121/spark-token/relay/channel/moonshot"
+	"github.com/summmer121/spark-token/relay/channel/sparktoken"
+	"github.com/summmer121/spark-token/relay/channel/ollama"
+	"github.com/summmer121/spark-token/relay/channel/openai"
+	"github.com/summmer121/spark-token/relay/channel/palm"
+	"github.com/summmer121/spark-token/relay/channel/perplexity"
+	"github.com/summmer121/spark-token/relay/channel/replicate"
+	"github.com/summmer121/spark-token/relay/channel/siliconflow"
+	"github.com/summmer121/spark-token/relay/channel/sub2api"
+	"github.com/summmer121/spark-token/relay/channel/submodel"
+	"github.com/summmer121/spark-token/relay/channel/tencent"
+	"github.com/summmer121/spark-token/relay/channel/vertex"
+	"github.com/summmer121/spark-token/relay/channel/volcengine"
+	"github.com/summmer121/spark-token/relay/channel/xai"
+	"github.com/summmer121/spark-token/relay/channel/xunfei"
+	"github.com/summmer121/spark-token/relay/channel/zhipu"
+	"github.com/summmer121/spark-token/relay/channel/zhipu_4v"
 )
 
 // GetAdaptor returns the adaptor that serves an API type. A nil result means
@@ -116,8 +116,8 @@ func GetAdaptor(apiType int) channel.Adaptor {
 		return &advancedcustom.Adaptor{}
 	case constant.APITypeSub2API:
 		return &sub2api.Adaptor{}
-	case constant.APITypeNewAPI:
-		return &newapi.Adaptor{}
+	case constant.APITypeSparkToken:
+		return &sparktoken.Adaptor{}
 	}
 	return nil
 }

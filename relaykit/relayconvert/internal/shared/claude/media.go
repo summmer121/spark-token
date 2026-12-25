@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	relaymedia "github.com/QuantumNous/new-api/relaykit/relayconvert/internal/media"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	relaymedia "github.com/summmer121/spark-token/relaykit/relayconvert/internal/media"
 )
 
 // imageMediaTypes are the image formats Claude accepts.

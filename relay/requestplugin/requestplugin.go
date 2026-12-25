@@ -9,45 +9,45 @@
 package requestplugin
 
 import (
-	"github.com/QuantumNous/new-api/pkg/requestpatch"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/pkg/requestpatch"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
+	"github.com/summmer121/spark-token/relaykit/types"
 
 	"github.com/gin-gonic/gin"
 )
 
 // Request runs the request stage of a channel attempt. Without plugins there
 // is never a reasoning.set effect to apply.
-func Request(c *gin.Context, info *relaycommon.RelayInfo, modifierEffort string) (*requestpatch.Effect, *types.NewAPIError) {
+func Request(c *gin.Context, info *relaycommon.RelayInfo, modifierEffort string) (*requestpatch.Effect, *types.GatewayError) {
 	return nil, nil
 }
 
 // Outbound runs the late ingress and outbound stages on an upstream body and
 // returns it untouched.
-func Outbound(c *gin.Context, info *relaycommon.RelayInfo, body []byte) ([]byte, *types.NewAPIError) {
+func Outbound(c *gin.Context, info *relaycommon.RelayInfo, body []byte) ([]byte, *types.GatewayError) {
 	return body, nil
 }
 
 // Egress runs the egress stage on the final upstream body. It changes
 // nothing and never stops the request.
-func Egress(c *gin.Context, info *relaycommon.RelayInfo, body []byte) *types.NewAPIError {
+func Egress(c *gin.Context, info *relaycommon.RelayInfo, body []byte) *types.GatewayError {
 	return nil
 }
 
 // PassThrough runs the attempt stages of a channel attempt whose upstream
 // body no plugin can change.
-func PassThrough(c *gin.Context, info *relaycommon.RelayInfo, storage any) *types.NewAPIError {
+func PassThrough(c *gin.Context, info *relaycommon.RelayInfo, storage any) *types.GatewayError {
 	return nil
 }
 
 // Report records what the plugins did. With no plugins there is nothing to
 // report.
-func Report(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInfo, ingressRecord []relaycommon.RequestPluginRecord, apiErr *types.NewAPIError) {
+func Report(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInfo, ingressRecord []relaycommon.RequestPluginRecord, apiErr *types.GatewayError) {
 }
 
 // SocketIngress runs the ingress stage of a websocket relay request. It
 // reports that the stored body is unpatched.
-func SocketIngress(c *gin.Context, format types.RelayFormat) (bool, []relaycommon.RequestPluginStep, []relaycommon.RequestPluginRecord, *types.NewAPIError) {
+func SocketIngress(c *gin.Context, format types.RelayFormat) (bool, []relaycommon.RequestPluginStep, []relaycommon.RequestPluginRecord, *types.GatewayError) {
 	return false, nil, nil, nil
 }
 
@@ -73,7 +73,7 @@ func (s *SocketResponse) Terminal(message []byte) []byte { return nil }
 func (s *SocketResponse) Finish() {}
 
 // Stopped reports a plugin stop of the session.
-func (s *SocketResponse) Stopped() *types.NewAPIError { return nil }
+func (s *SocketResponse) Stopped() *types.GatewayError { return nil }
 
 // Realtime is the plugin view of a realtime session. The trimmed build never
 // creates one.

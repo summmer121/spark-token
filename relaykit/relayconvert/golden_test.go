@@ -16,9 +16,9 @@ import (
 	"testing"
 
 	"github.com/MoeForge/moego/regexp"
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/convmeta"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/convmeta"
+	"github.com/summmer121/spark-token/relaykit/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -92,7 +92,7 @@ func checkStreamEventsGolden(t *testing.T, name string, events []any) {
 	require.Equal(t, string(want), string(got), "conversion events drifted from golden snapshot %s", path)
 }
 
-// goldenInfo mirrors the host's default converter options (new-api's
+// goldenInfo mirrors the host's default converter options (spark-token's
 // model_setting defaults at the time the snapshots were recorded) so the
 // golden files stay comparable across the extraction.
 func goldenInfo() convmeta.Meta {

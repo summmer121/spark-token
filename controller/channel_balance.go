@@ -5,10 +5,10 @@ import (
 	"math"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/service"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/relaykit/types"
+	"github.com/summmer121/spark-token/service"
 )
 
 // balanceQueryTimeout bounds the balance query of one key in an update of all

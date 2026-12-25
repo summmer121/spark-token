@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -72,7 +72,7 @@ func newAuditTestDatabase(t *testing.T, kind, dsn string) (*gorm.DB, string) {
 		return db, path
 	}
 	require.NotEmpty(t, dsn)
-	name := fmt.Sprintf("newapi_audit_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("spark-token_audit_%d", time.Now().UnixNano())
 	var original, isolated gorm.Dialector
 	var newDSN string
 	if kind == "mysql" {

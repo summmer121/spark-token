@@ -6,14 +6,14 @@ import (
 
 	"context"
 
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/convmeta"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/internal/convdiag"
-	relaymedia "github.com/QuantumNous/new-api/relaykit/relayconvert/internal/media"
-	sharedclaude "github.com/QuantumNous/new-api/relaykit/relayconvert/internal/shared/claude"
-	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/reasoning"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/convmeta"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/internal/convdiag"
+	relaymedia "github.com/summmer121/spark-token/relaykit/relayconvert/internal/media"
+	sharedclaude "github.com/summmer121/spark-token/relaykit/relayconvert/internal/shared/claude"
+	kitutil "github.com/summmer121/spark-token/relaykit/relayconvert/kitutil"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/reasoning"
+	"github.com/summmer121/spark-token/relaykit/types"
 )
 
 func OpenAIChatRequestToClaudeMessages(c context.Context, info convmeta.Meta, textRequest dto.GeneralOpenAIRequest) (*dto.ClaudeRequest, error) {

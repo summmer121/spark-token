@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/setting/request_plugin_setting"
 	"gorm.io/gorm"
 )
 

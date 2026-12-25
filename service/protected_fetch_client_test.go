@@ -9,8 +9,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/setting/system_setting"
 	"github.com/stretchr/testify/require"
 )
 

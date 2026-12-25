@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/i18n"
-	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/i18n"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -47,7 +47,7 @@ func configureEmailDelivery(t *testing.T, options map[string]string) {
 }
 
 func TestResendDeliversThroughSelectedProvider(t *testing.T) {
-	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "New API <sender@example.com>"})
+	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "Spark Token <sender@example.com>"})
 	calls := 0
 	http.DefaultTransport = emailHTTPTransport(func(request *http.Request) (*http.Response, error) {
 		calls++
@@ -64,7 +64,7 @@ func TestResendDeliversThroughSelectedProvider(t *testing.T) {
 			HTML    string   `json:"html"`
 		}
 		require.NoError(t, common.DecodeJson(request.Body, &body))
-		assert.Equal(t, `"New API" <sender@example.com>`, body.From)
+		assert.Equal(t, `"Spark Token" <sender@example.com>`, body.From)
 		assert.Equal(t, []string{"one@example.com", "two@example.com"}, body.To)
 		assert.Equal(t, "验证码", body.Subject)
 		assert.Equal(t, "<p>123456</p>", body.HTML)
@@ -209,7 +209,7 @@ func TestResendSettingsChangesKeepActiveDeliveryWorking(t *testing.T) {
 	}{
 		{"active sender the parser rejects", "resend", "ResendFrom", "notify..team@example.com", false},
 		{"active key cleared", "resend", "ResendApiKey", " ", false},
-		{"active sender renamed", "resend", "ResendFrom", `"New API" <notify@example.com>`, true},
+		{"active sender renamed", "resend", "ResendFrom", `"Spark Token" <notify@example.com>`, true},
 		{"inactive sender saved before its key", "smtp", "ResendFrom", "notify@example.com", true},
 	}
 	for _, test := range tests {

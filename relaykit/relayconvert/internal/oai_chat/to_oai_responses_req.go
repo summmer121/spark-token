@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/internal/convdiag"
-	relaymedia "github.com/QuantumNous/new-api/relaykit/relayconvert/internal/media"
-	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/reasoning"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/internal/convdiag"
+	relaymedia "github.com/summmer121/spark-token/relaykit/relayconvert/internal/media"
+	kitutil "github.com/summmer121/spark-token/relaykit/relayconvert/kitutil"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/reasoning"
 	"github.com/samber/lo"
 )
 

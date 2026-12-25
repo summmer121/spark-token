@@ -20,7 +20,7 @@ import { describe, expect, test } from 'vitest'
 
 import type { TaskPluginOption } from '../../api'
 import {
-  CHANNEL_TYPE_NEW_API,
+  CHANNEL_TYPE_SPARK_TOKEN,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
   CHANNEL_TYPE_OPTIONS,
@@ -36,47 +36,47 @@ import {
 import {
   getChannelPluginExtensions,
   readTaskExtendPluginKeys,
-  supportsNewAPIUpstream,
+  supportsSparkTokenUpstream,
 } from '../channel-plugin-extensions'
 import { getChannelTypeConfig } from '../channel-type-config'
 import { getChannelTypeIcon, getKeyPromptForType } from '../channel-utils'
 
-function newAPIForm(baseUrl: string) {
+function sparkTokenForm(baseUrl: string) {
   return {
     ...CHANNEL_FORM_DEFAULT_VALUES,
-    name: 'New API upstream',
-    type: CHANNEL_TYPE_NEW_API,
+    name: 'Spark Token upstream',
+    type: CHANNEL_TYPE_SPARK_TOKEN,
     base_url: baseUrl,
     key: 'test-key',
     models: 'gpt-5',
   }
 }
 
-describe('New API channel', () => {
+describe('Spark Token channel', () => {
   test('registers selection, ordering, model discovery, and icon metadata', () => {
     const option = CHANNEL_TYPE_OPTIONS.find(
-      (item) => item.value === CHANNEL_TYPE_NEW_API
+      (item) => item.value === CHANNEL_TYPE_SPARK_TOKEN
     )
 
     expect(option).toEqual({
-      value: CHANNEL_TYPE_NEW_API,
-      label: 'New API',
+      value: CHANNEL_TYPE_SPARK_TOKEN,
+      label: 'Spark Token',
     })
     expect(
       CHANNEL_TYPE_OPTIONS.findIndex(
-        (item) => item.value === CHANNEL_TYPE_NEW_API
+        (item) => item.value === CHANNEL_TYPE_SPARK_TOKEN
       ) + 1
     ).toBe(CHANNEL_TYPE_OPTIONS.findIndex((item) => item.value === 58))
-    expect(MODEL_FETCHABLE_TYPES.has(CHANNEL_TYPE_NEW_API)).toBe(true)
-    expect(getChannelTypeIcon(CHANNEL_TYPE_NEW_API)).toBe('NewAPI')
-    expect(getKeyPromptForType(CHANNEL_TYPE_NEW_API)).toBe(
+    expect(MODEL_FETCHABLE_TYPES.has(CHANNEL_TYPE_SPARK_TOKEN)).toBe(true)
+    expect(getChannelTypeIcon(CHANNEL_TYPE_SPARK_TOKEN)).toBe('SparkToken')
+    expect(getKeyPromptForType(CHANNEL_TYPE_SPARK_TOKEN)).toBe(
       'Enter API key for this channel'
     )
-    expect(getChannelTypeConfig(CHANNEL_TYPE_NEW_API).icon).toBe('NewAPI')
+    expect(getChannelTypeConfig(CHANNEL_TYPE_SPARK_TOKEN).icon).toBe('SparkToken')
   })
 
   test('requires a non-blank Base URL', () => {
-    const blankResult = channelFormSchema.safeParse(newAPIForm('  '))
+    const blankResult = channelFormSchema.safeParse(sparkTokenForm('  '))
 
     expect(blankResult.success).toBe(false)
     if (!blankResult.success) {
@@ -90,13 +90,13 @@ describe('New API channel', () => {
     }
 
     expect(
-      channelFormSchema.safeParse(newAPIForm('https://new-api.example')).success
+      channelFormSchema.safeParse(sparkTokenForm('https://spark-token.example')).success
     ).toBe(true)
   })
 
   test('keeps Sub2API Base URL validation unchanged', () => {
     const result = channelFormSchema.safeParse({
-      ...newAPIForm(''),
+      ...sparkTokenForm(''),
       type: 59,
     })
 
@@ -123,7 +123,7 @@ describe.each([
 
   test('requires an upstream address and submits the served model name', () => {
     const form = {
-      ...newAPIForm(''),
+      ...sparkTokenForm(''),
       type,
       models: 'deepseek-v4-flash-vision-exp',
       key: 'EMPTY',
@@ -154,20 +154,20 @@ describe.each([
   })
 })
 
-describe('New API channel task plugin extensions', () => {
+describe('Spark Token channel task plugin extensions', () => {
   const plugins: TaskPluginOption[] = [
     {
       key: 'doubao',
       name: 'Doubao',
       models: ['seedance'],
       channelTypes: [45],
-      upstreams: ['vendor', 'new_api'],
+      upstreams: ['vendor', 'spark_token'],
     },
     {
       key: 'kling',
       name: 'Kling',
       models: ['kling-v2'],
-      upstreams: ['new_api'],
+      upstreams: ['spark_token'],
     },
     {
       key: 'acme',
@@ -177,23 +177,23 @@ describe('New API channel task plugin extensions', () => {
     },
   ]
 
-  test('only plugins declaring a New API upstream can be bound to a New API channel', () => {
-    expect(plugins.filter(supportsNewAPIUpstream).map((p) => p.key)).toEqual([
+  test('only plugins declaring a Spark Token upstream can be bound to a Spark Token channel', () => {
+    expect(plugins.filter(supportsSparkTokenUpstream).map((p) => p.key)).toEqual([
       'doubao',
       'kling',
     ])
-    expect(supportsNewAPIUpstream({ upstreams: null })).toBe(false)
-    expect(supportsNewAPIUpstream({})).toBe(false)
+    expect(supportsSparkTokenUpstream({ upstreams: null })).toBe(false)
+    expect(supportsSparkTokenUpstream({})).toBe(false)
   })
 
-  test('reads the extension list together with a single key on New API channels only', () => {
+  test('reads the extension list together with a single key on Spark Token channels only', () => {
     expect(
-      readTaskExtendPluginKeys(CHANNEL_TYPE_NEW_API, {
+      readTaskExtendPluginKeys(CHANNEL_TYPE_SPARK_TOKEN, {
         task_plugin_key: 'kling',
         task_extend_plugin_keys: ['doubao', 'kling', '', 'doubao'],
       })
     ).toEqual(['kling', 'doubao'])
-    expect(readTaskExtendPluginKeys(CHANNEL_TYPE_NEW_API, {})).toEqual([])
+    expect(readTaskExtendPluginKeys(CHANNEL_TYPE_SPARK_TOKEN, {})).toEqual([])
     expect(
       readTaskExtendPluginKeys(1, { task_extend_plugin_keys: ['doubao'] })
     ).toEqual([])
@@ -201,9 +201,9 @@ describe('New API channel task plugin extensions', () => {
 
   test('lists only bound plugins as extensions while other types keep declared channel types', () => {
     expect(
-      getChannelPluginExtensions(CHANNEL_TYPE_NEW_API, plugins, ['kling'])
+      getChannelPluginExtensions(CHANNEL_TYPE_SPARK_TOKEN, plugins, ['kling'])
     ).toEqual([plugins[1]])
-    expect(getChannelPluginExtensions(CHANNEL_TYPE_NEW_API, plugins)).toEqual(
+    expect(getChannelPluginExtensions(CHANNEL_TYPE_SPARK_TOKEN, plugins)).toEqual(
       []
     )
     expect(getChannelPluginExtensions(45, plugins, ['kling'])).toEqual([
@@ -211,11 +211,11 @@ describe('New API channel task plugin extensions', () => {
     ])
   })
 
-  test('round-trips bound plugins through the channel setting for New API channels only', () => {
+  test('round-trips bound plugins through the channel setting for Spark Token channels only', () => {
     const channel = channelSchema.parse({
       id: 7,
       name: 'Gateway',
-      type: CHANNEL_TYPE_NEW_API,
+      type: CHANNEL_TYPE_SPARK_TOKEN,
       key: '',
       status: 1,
       created_time: 1,
@@ -236,7 +236,7 @@ describe('New API channel task plugin extensions', () => {
 
     const gateway = transformFormDataToCreatePayload(
       channelFormSchema.parse({
-        ...newAPIForm('https://gateway.example'),
+        ...sparkTokenForm('https://gateway.example'),
         task_extend_plugin_keys: ['doubao', 'kling'],
       })
     )
@@ -248,7 +248,7 @@ describe('New API channel task plugin extensions', () => {
 
     const openai = transformFormDataToCreatePayload(
       channelFormSchema.parse({
-        ...newAPIForm('https://gateway.example'),
+        ...sparkTokenForm('https://gateway.example'),
         type: 1,
         task_extend_plugin_keys: ['doubao'],
       })

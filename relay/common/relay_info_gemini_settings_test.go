@@ -3,8 +3,8 @@ package common
 import (
 	"testing"
 
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/setting/model_setting"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/setting/model_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

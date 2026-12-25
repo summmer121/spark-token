@@ -3,8 +3,8 @@ package common_test
 import (
 	"testing"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -31,7 +31,7 @@ func TestWanEndpointsDistinguishImagesFromVideos(t *testing.T) {
 // own endpoint on the channels that relay them; chat models report every
 // protocol DeepSeek serves.
 func TestDeepSeekToolRoutingNamesReportTheirEndpoint(t *testing.T) {
-	for _, channelType := range []int{constant.ChannelTypeDeepSeek, constant.ChannelTypeNewAPI} {
+	for _, channelType := range []int{constant.ChannelTypeDeepSeek, constant.ChannelTypeSparkToken} {
 		assert.Equal(t, []constant.EndpointType{constant.EndpointTypeDeepSeekToolsSearch}, common.GetEndpointTypesByChannelType(channelType, constant.DeepSeekSearchModel))
 		assert.Equal(t, []constant.EndpointType{constant.EndpointTypeDeepSeekToolsFetch}, common.GetEndpointTypesByChannelType(channelType, constant.DeepSeekFetchModel))
 	}

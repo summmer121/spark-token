@@ -3,7 +3,7 @@ package controller
 import (
 	"net/http"
 
-	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/summmer121/spark-token/service/authz"
 
 	"github.com/gin-gonic/gin"
 )

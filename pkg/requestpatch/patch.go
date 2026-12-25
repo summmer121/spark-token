@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
 	"github.com/tidwall/gjson"
 	"golang.org/x/net/http/httpguts"
 )

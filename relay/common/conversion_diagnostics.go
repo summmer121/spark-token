@@ -3,9 +3,9 @@ package common
 import (
 	"context"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/logger"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/logger"
+	"github.com/summmer121/spark-token/relaykit/types"
 	"github.com/gin-gonic/gin"
 )
 

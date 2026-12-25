@@ -9,12 +9,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/dto"
-	"github.com/QuantumNous/new-api/logger"
-	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/dto"
+	"github.com/summmer121/spark-token/logger"
+	kitdto "github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/setting/ratio_setting"
 )
 
 var group2model2channels map[string]map[string][]int // enabled channel

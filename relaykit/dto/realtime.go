@@ -1,6 +1,6 @@
 package dto
 
-import "github.com/QuantumNous/new-api/relaykit/types"
+import "github.com/summmer121/spark-token/relaykit/types"
 
 const (
 	RealtimeEventTypeError              = "error"

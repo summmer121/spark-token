@@ -3,10 +3,10 @@ package router
 import (
 	"strings"
 
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/controller"
-	"github.com/QuantumNous/new-api/middleware"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/controller"
+	"github.com/summmer121/spark-token/middleware"
+	"github.com/summmer121/spark-token/relaykit/types"
 
 	"github.com/gin-gonic/gin"
 )

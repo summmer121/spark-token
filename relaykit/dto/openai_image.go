@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"reflect"
 
-	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	kitutil "github.com/summmer121/spark-token/relaykit/relayconvert/kitutil"
+	"github.com/summmer121/spark-token/relaykit/types"
 )
 
 // MaxImageN caps the image generation count. Without this bound a huge or

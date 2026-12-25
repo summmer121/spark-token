@@ -4,7 +4,7 @@ import (
 	"crypto/hmac"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 )
 
 // authCacheMAC binds cache metadata to its purpose and Redis key. Only

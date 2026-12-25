@@ -20,7 +20,7 @@ import { z } from 'zod'
 
 import {
   CLAUDE_FIELD_PASSTHROUGH_TYPES,
-  CHANNEL_TYPE_NEW_API,
+  CHANNEL_TYPE_SPARK_TOKEN,
   CHANNEL_TYPE_OLLAMA,
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
@@ -315,7 +315,7 @@ export const channelFormSchema = z
         8,
         36,
         45,
-        CHANNEL_TYPE_NEW_API,
+        CHANNEL_TYPE_SPARK_TOKEN,
         CHANNEL_TYPE_TASK_PLUGIN,
         CHANNEL_TYPE_VLLM,
         CHANNEL_TYPE_SGLANG,
@@ -705,7 +705,7 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
         ? formData.task_plugin_key?.trim() || ''
         : undefined,
     task_extend_plugin_keys:
-      formData.type === CHANNEL_TYPE_NEW_API &&
+      formData.type === CHANNEL_TYPE_SPARK_TOKEN &&
       formData.task_extend_plugin_keys?.length
         ? formData.task_extend_plugin_keys
         : undefined,
@@ -800,9 +800,9 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
   }
 
   // Field passthrough controls:
-  // - OpenAI, Anthropic, Codex, and New API: allow_service_tier
-  // - OpenAI request fields: OpenAI, Codex, and New API
-  // - Claude request fields: Anthropic and New API
+  // - OpenAI, Anthropic, Codex, and Spark Token: allow_service_tier
+  // - OpenAI request fields: OpenAI, Codex, and Spark Token
+  // - Claude request fields: Anthropic and Spark Token
   if (FIELD_PASSTHROUGH_TYPES.has(formData.type)) {
     settingsObj.allow_service_tier = formData.allow_service_tier === true
   } else if ('allow_service_tier' in settingsObj) {

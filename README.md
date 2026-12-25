@@ -1,8 +1,8 @@
 <div align="center">
 
-# newapi-lite
+# spark-token-lite
 
-**自用轻量 AI 网关** · fork of [QuantumNous/new-api](https://github.com/QuantumNous/new-api) (AGPL-3.0)
+**自用轻量 AI 网关** · fork of [summmer121/spark-token](https://github.com/summmer121/spark-token) (AGPL-3.0)
 
 `Go + Gin + React` · 单二进制 · SQLite · 单管理员
 
@@ -11,7 +11,7 @@
 
 </div>
 
-把 New API 裁成一个"给自己用"的 key 网关：只保留 **key 接入 / key 接出**、**请求日志与正文查看**、**按 key 的监控**，
+把 Spark Token 裁成一个"给自己用"的 key 网关：只保留 **key 接入 / key 接出**、**请求日志与正文查看**、**按 key 的监控**，
 注册、支付、订阅、任务平台、模型广场、部署服务等全部删掉。
 
 - **key 即用户** — 建 key 就是建"用户"（内部 1:1 影子映射），没有注册、登录、三方账号、邀请、充值、兑换码。
@@ -39,13 +39,13 @@
 ### Docker
 
 ```bash
-docker build -t newapi-lite .
-docker run -d --name newapi-lite \
+docker build -t spark-token-lite .
+docker run -d --name spark-token-lite \
   -p 3001:3000 \
   -v "$PWD/data:/data" \
   -e TZ=Asia/Shanghai \
   -e SQLITE_PATH=/data/one-api.db \
-  newapi-lite --log-dir /data/logs
+  spark-token-lite --log-dir /data/logs
 ```
 
 打开 `http://localhost:3001`，首次进入设置向导创建管理员账号。
@@ -57,13 +57,13 @@ docker run -d --name newapi-lite \
 cd web && bun install --frozen-lockfile && DISABLE_ESLINT_PLUGIN='true' bun run build && cd ..
 
 # 2) 后端（纯 Go，无 CGO）
-GOWORK=off CGO_ENABLED=0 go build -o new-api .
+GOWORK=off CGO_ENABLED=0 go build -o spark-token .
 
 # 3) 交叉编译 Linux ARM64（部署机常用）
-GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o new-api-linux-arm64 .
+GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o spark-token-linux-arm64 .
 ```
 
-Windows 下同理，产物是 `new-api.exe`；`make build-web` 等价于上面的前端步骤。
+Windows 下同理，产物是 `spark-token.exe`；`make build-web` 等价于上面的前端步骤。
 
 ### 开发
 
@@ -224,12 +224,12 @@ M1–M5 之后陆续完成：品牌与会话持久化、健康检查、自动备
 ## 与上游同步
 
 ```bash
-git remote add upstream https://github.com/QuantumNous/new-api.git
+git remote add upstream https://github.com/summmer121/spark-token.git
 git fetch upstream
 git merge upstream/main   # 注意：本 fork 大面积删除过路由与页面，冲突会比较多
 ```
 
-> 本仓库的提交历史从 `chore: import new-api baseline as repository root` 起算：
+> 本仓库的提交历史从 `chore: import spark-token baseline as repository root` 起算：
 > 该根提交的树等于 fork 点上游的快照，上游更早的提交未包含在此仓库中。
 
 ## License

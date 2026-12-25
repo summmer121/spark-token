@@ -450,13 +450,13 @@ export function indexHasIntegrityHashes(index: MarketplaceIndex): boolean {
 }
 
 export const DEFAULT_MARKETPLACE_INDEX_URL =
-  'https://www.newapi.ai/api/v1/plugins/index.json'
+  'https://www.spark-token.example/api/v1/plugins/index.json'
 
 export const GITHUB_MARKETPLACE_INDEX_URL =
-  'https://raw.githubusercontent.com/QuantumNous/new-api-plugins/main/index.json'
+  'https://raw.githubusercontent.com/summmer121/spark-token-plugins/main/index.json'
 
 export const COMMUNITY_MARKETPLACE_INDEX_URL =
-  'https://www.newapi.ai/api/v1/community/index.json'
+  'https://www.spark-token.example/api/v1/community/index.json'
 
 export type MarketplaceSourceKind = 'official' | 'community' | 'third_party'
 

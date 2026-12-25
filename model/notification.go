@@ -3,7 +3,7 @@ package model
 import (
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 )
 
 // Notification 站内通知（按用户投递）：叠加包申请/审批结果等平台通知。

@@ -11,7 +11,7 @@
 import json, sqlite3, sys, time, urllib.request, urllib.error
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:3001"
-DB_PATH = sys.argv[2] if len(sys.argv) > 2 else "/home/summer/newapi-lite-data/one-api.db"
+DB_PATH = sys.argv[2] if len(sys.argv) > 2 else "/home/summer/spark-token-lite-data/one-api.db"
 KEY = sqlite3.connect('file:' + DB_PATH + '?mode=ro', uri=True).execute(
     "select key from tokens where status=1 and deleted_at is null order by accessed_time desc limit 1").fetchone()[0]
 MODEL = "deepseek-v4.1-flash"

@@ -15,20 +15,20 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/controller"
-	"github.com/QuantumNous/new-api/i18n"
-	"github.com/QuantumNous/new-api/logger"
-	"github.com/QuantumNous/new-api/middleware"
-	"github.com/QuantumNous/new-api/model"
-	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
-	"github.com/QuantumNous/new-api/pkg/wsmanager"
-	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
-	"github.com/QuantumNous/new-api/router"
-	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/service/authz"
-	_ "github.com/QuantumNous/new-api/setting/performance_setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/controller"
+	"github.com/summmer121/spark-token/i18n"
+	"github.com/summmer121/spark-token/logger"
+	"github.com/summmer121/spark-token/middleware"
+	"github.com/summmer121/spark-token/model"
+	perfmetrics "github.com/summmer121/spark-token/pkg/perf_metrics"
+	"github.com/summmer121/spark-token/pkg/wsmanager"
+	kitutil "github.com/summmer121/spark-token/relaykit/relayconvert/kitutil"
+	"github.com/summmer121/spark-token/router"
+	"github.com/summmer121/spark-token/service"
+	"github.com/summmer121/spark-token/service/authz"
+	_ "github.com/summmer121/spark-token/setting/performance_setting"
+	"github.com/summmer121/spark-token/setting/ratio_setting"
 
 	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/gin-gonic/gin"
@@ -56,7 +56,7 @@ func main() {
 		return
 	}
 
-	common.SysLog(common.LogText("New API %s started", common.Version))
+	common.SysLog(common.LogText("Spark Token %s started", common.Version))
 	if os.Getenv("GIN_MODE") != "debug" {
 		gin.SetMode(gin.ReleaseMode)
 	}

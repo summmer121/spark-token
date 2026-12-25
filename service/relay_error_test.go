@@ -9,13 +9,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/dto"
-	"github.com/QuantumNous/new-api/model"
-	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/dto"
+	"github.com/summmer121/spark-token/model"
+	kitdto "github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/types"
+	"github.com/summmer121/spark-token/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -127,7 +127,7 @@ func TestProcessChannelErrorMasksDisableReasonAndNotification(t *testing.T) {
 }
 
 // Only addresses the admin configured are masked: a channel on the base URL
-// new-api presets reaches a public official endpoint, and so do adaptors that
+// spark-token presets reaches a public official endpoint, and so do adaptors that
 // build official endpoints themselves.
 func TestUpstreamAddressesMaskOnlyConfiguredAddresses(t *testing.T) {
 	for _, tc := range []struct {
@@ -193,12 +193,12 @@ func TestUpstreamAddressesMaskOnlyConfiguredAddresses(t *testing.T) {
 }
 
 func TestDecideRelayRetryReasons(t *testing.T) {
-	upstream := func(status int) *types.NewAPIError {
+	upstream := func(status int) *types.GatewayError {
 		return types.NewOpenAIError(errors.New("upstream"), types.ErrorCodeBadResponseStatusCode, status)
 	}
 	for _, tc := range []struct {
 		name    string
-		err     *types.NewAPIError
+		err     *types.GatewayError
 		retries int
 		setup   func(*gin.Context)
 		want    PolicyDecision
@@ -280,7 +280,7 @@ func TestRequestPolicyEventsReachLogAdminInfo(t *testing.T) {
 }
 
 // Automatic disabling only reacts to failures that say something about the
-// channel. Errors new-api raised itself before or without an upstream answer
+// channel. Errors spark-token raised itself before or without an upstream answer
 // never disable it, even when their text matches a disable keyword, while
 // upstream credential failures and channel errors still do.
 func TestShouldDisableChannelIgnoresLocalErrors(t *testing.T) {
@@ -290,7 +290,7 @@ func TestShouldDisableChannelIgnoresLocalErrors(t *testing.T) {
 	upstreamKeyErr := types.WithOpenAIError(types.OpenAIError{Message: "Incorrect API key provided", Type: "invalid_request_error", Code: "invalid_api_key"}, http.StatusUnauthorized)
 	for _, tc := range []struct {
 		name        string
-		err         *types.NewAPIError
+		err         *types.GatewayError
 		source      string
 		wantDisable bool
 		wantRetry   bool

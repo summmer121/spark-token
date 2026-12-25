@@ -6,12 +6,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/model"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/model"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
+	"github.com/summmer121/spark-token/relaykit/types"
+	"github.com/summmer121/spark-token/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -97,18 +97,18 @@ func (s *RequestPolicyState) BeginAttempt(channel *model.Channel, group string) 
 
 // RelayErrorSource tells where a failed attempt went wrong: "channel" for the
 // channel's own key or config (channel:* codes), "transport" when the
-// upstream could not be reached, "local" for an error new-api raised itself
+// upstream could not be reached, "local" for an error spark-token raised itself
 // before or without an upstream answer, and "upstream" for an upstream error
-// response. Adaptors also report what the upstream answered with new-api
+// response. Adaptors also report what the upstream answered with spark-token
 // error values, so the response codes count as upstream, and a local error
 // that wraps another relay error takes that error's source.
-func RelayErrorSource(err *types.NewAPIError) string {
+func RelayErrorSource(err *types.GatewayError) string {
 	switch {
 	case types.IsChannelError(err):
 		return "channel"
 	case err.GetErrorCode() == types.ErrorCodeDoRequestFailed:
 		return "transport"
-	case err.GetErrorType() != types.ErrorTypeNewAPIError:
+	case err.GetErrorType() != types.ErrorTypeGatewayError:
 		return "upstream"
 	}
 	switch err.GetErrorCode() {
@@ -116,7 +116,7 @@ func RelayErrorSource(err *types.NewAPIError) string {
 		types.ErrorCodeBadResponseBody, types.ErrorCodeEmptyResponse, types.ErrorCodeAwsInvokeError:
 		return "upstream"
 	}
-	var inner *types.NewAPIError
+	var inner *types.GatewayError
 	if errors.As(err.Unwrap(), &inner) && inner != err {
 		return RelayErrorSource(inner)
 	}
@@ -126,7 +126,7 @@ func RelayErrorSource(err *types.NewAPIError) string {
 // RecordPolicyFailure appends the failed attempt and the retry decision made
 // for it. The health entry mirrors the check in ProcessChannelError, which
 // performs the actual disable.
-func RecordPolicyFailure(c *gin.Context, channelID int, err *types.NewAPIError, decision PolicyDecision) {
+func RecordPolicyFailure(c *gin.Context, channelID int, err *types.GatewayError, decision PolicyDecision) {
 	if c == nil || err == nil {
 		return
 	}
@@ -187,7 +187,7 @@ func EffectiveSessionMode(setting *operation_setting.ChannelAffinitySetting, rul
 // stopped. It never writes a log row itself: the per-channel error log written
 // by ProcessChannelError already carries the decision record, so a second row
 // here would duplicate it.
-func RecordRequestPolicyTermination(c *gin.Context, apiErr *types.NewAPIError) {
+func RecordRequestPolicyTermination(c *gin.Context, apiErr *types.GatewayError) {
 	if c == nil || apiErr == nil {
 		return
 	}

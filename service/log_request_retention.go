@@ -3,9 +3,9 @@ package service
 import (
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/setting/operation_setting"
 )
 
 // requestDetailRetentionInterval is how often the retention policy is applied.

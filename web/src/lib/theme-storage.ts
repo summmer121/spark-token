@@ -17,12 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 export const THEME_STORAGE_KEYS = {
-  mode: 'newapi:theme:v1:mode',
-  preset: 'newapi:theme:v1:preset',
-  font: 'newapi:theme:v1:font',
-  radius: 'newapi:theme:v1:radius',
-  scale: 'newapi:theme:v1:scale',
-  contentLayout: 'newapi:theme:v1:content-layout',
+  mode: 'spark-token:theme:v1:mode',
+  preset: 'spark-token:theme:v1:preset',
+  font: 'spark-token:theme:v1:font',
+  radius: 'spark-token:theme:v1:radius',
+  scale: 'spark-token:theme:v1:scale',
+  contentLayout: 'spark-token:theme:v1:content-layout',
 } as const
 
 export function readThemePreference<T extends string>(

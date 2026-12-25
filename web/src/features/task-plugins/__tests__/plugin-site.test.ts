@@ -22,8 +22,8 @@ import { usePluginSiteStore } from '@/stores/plugin-site-store'
 
 import { fetchFromPluginSite } from '../lib/plugin-site'
 
-const AI_INDEX = 'https://www.newapi.ai/api/v1/community/index.json?x=1'
-const PRO_INDEX = 'https://www.newapi.pro/api/v1/community/index.json?x=1'
+const AI_INDEX = 'https://www.spark-token.example/api/v1/community/index.json?x=1'
+const PRO_INDEX = 'https://www.spark-token.pro/api/v1/community/index.json?x=1'
 
 const requested = (fetchMock: ReturnType<typeof vi.fn>) =>
   fetchMock.mock.calls.map(([input]) => String(input))
@@ -67,7 +67,7 @@ describe('fetchFromPluginSite', () => {
     expect(usePluginSiteStore.getState().site).toBe('ai')
   })
 
-  test('with the backup site picked, newapi.ai addresses go to newapi.pro only', async () => {
+  test('with the backup site picked, spark-token.example addresses go to spark-token.pro only', async () => {
     usePluginSiteStore.getState().setSite('pro')
     const fetchMock = vi.fn(async () => new Response('pro'))
     vi.stubGlobal('fetch', fetchMock)
@@ -80,7 +80,7 @@ describe('fetchFromPluginSite', () => {
     ])
   })
 
-  test('picking the main site again goes back to newapi.ai', async () => {
+  test('picking the main site again goes back to spark-token.example', async () => {
     usePluginSiteStore.getState().setSite('pro')
     usePluginSiteStore.getState().setSite('ai')
     const fetchMock = vi.fn(async () => new Response('ai'))
@@ -96,7 +96,7 @@ describe('fetchFromPluginSite', () => {
     const fetchMock = vi.fn(async () => new Response('raw'))
     vi.stubGlobal('fetch', fetchMock)
     const github =
-      'https://raw.githubusercontent.com/QuantumNous/new-api-plugins/main/index.json'
+      'https://raw.githubusercontent.com/summmer121/spark-token-plugins/main/index.json'
 
     await fetchFromPluginSite(github)
 

@@ -8,15 +8,15 @@ import (
 	"sync"
 
 	"context"
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/convmeta"
-	claudemessages "github.com/QuantumNous/new-api/relaykit/relayconvert/internal/claude_messages"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/internal/convdiag"
-	geminichat "github.com/QuantumNous/new-api/relaykit/relayconvert/internal/gemini_chat"
-	oaichat "github.com/QuantumNous/new-api/relaykit/relayconvert/internal/oai_chat"
-	oairesponses "github.com/QuantumNous/new-api/relaykit/relayconvert/internal/oai_responses"
-	"github.com/QuantumNous/new-api/relaykit/relayconvert/internal/toolconv"
-	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/convmeta"
+	claudemessages "github.com/summmer121/spark-token/relaykit/relayconvert/internal/claude_messages"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/internal/convdiag"
+	geminichat "github.com/summmer121/spark-token/relaykit/relayconvert/internal/gemini_chat"
+	oaichat "github.com/summmer121/spark-token/relaykit/relayconvert/internal/oai_chat"
+	oairesponses "github.com/summmer121/spark-token/relaykit/relayconvert/internal/oai_responses"
+	"github.com/summmer121/spark-token/relaykit/relayconvert/internal/toolconv"
+	"github.com/summmer121/spark-token/relaykit/types"
 )
 
 type RequestConverterFunc func(c context.Context, info convmeta.Meta, request any) (any, error)

@@ -1,6 +1,6 @@
 package common
 
-import "github.com/QuantumNous/new-api/constant"
+import "github.com/summmer121/spark-token/constant"
 
 const defaultAnonymousRequestBodyLimitKB = 512
 

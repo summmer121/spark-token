@@ -3,8 +3,8 @@ package operation_setting
 import (
 	"strconv"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/setting/config"
 )
 
 const SystemTaskRetentionDaysOptionKey = "system_task_setting.retention_days"

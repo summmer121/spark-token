@@ -5,18 +5,18 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 )
 
 const (
 	TaskPluginMarketplaceSourcesKey  = "TaskPluginMarketplaceSources"
 	TaskPluginDisabledFactoryKeysKey = "TaskPluginDisabledFactoryKeys"
 
-	officialTaskPluginMarketplaceIndexURL = "https://www.newapi.ai/api/v1/plugins/index.json"
-	githubTaskPluginMarketplaceIndexURL   = "https://raw.githubusercontent.com/QuantumNous/new-api-plugins/main/index.json"
+	officialTaskPluginMarketplaceIndexURL = "https://www.spark-token.example/api/v1/plugins/index.json"
+	githubTaskPluginMarketplaceIndexURL   = "https://raw.githubusercontent.com/summmer121/spark-token-plugins/main/index.json"
 	// CommunityTaskPluginMarketplaceIndexURL lists plugins their authors publish
-	// on newapi.ai. Install counts go to this site only.
-	CommunityTaskPluginMarketplaceIndexURL = "https://www.newapi.ai/api/v1/community/index.json"
+	// on spark-token.example. Install counts go to this site only.
+	CommunityTaskPluginMarketplaceIndexURL = "https://www.spark-token.example/api/v1/community/index.json"
 )
 
 // The kind of a marketplace source is decided by its address, never by what

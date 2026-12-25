@@ -1,6 +1,6 @@
 package cohere
 
-import "github.com/QuantumNous/new-api/relaykit/dto"
+import "github.com/summmer121/spark-token/relaykit/dto"
 
 type CohereRequest struct {
 	Model       string        `json:"model"`

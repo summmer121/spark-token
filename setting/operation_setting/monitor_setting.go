@@ -5,7 +5,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/summmer121/spark-token/setting/config"
 )
 
 type MonitorSetting struct {

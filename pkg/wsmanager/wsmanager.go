@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 	"github.com/go-redis/redis/v8"
 )
 
@@ -17,7 +17,7 @@ const (
 	KindResponses = "responses"
 
 	defaultCloseReason = "channel disabled or deleted"
-	redisChannel       = "new-api:wsmanager:channel-close"
+	redisChannel       = "spark-token:wsmanager:channel-close"
 )
 
 type entry struct {

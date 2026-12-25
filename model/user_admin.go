@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 	"gorm.io/gorm"
 )
 
@@ -390,6 +390,10 @@ func DeleteUserForAdmin(id int) error {
 		}
 	}
 	if err := DB.Where("user_id = ?", id).Delete(&Token{}).Error; err != nil {
+		return err
+	}
+	// 用户删除后停用其名下生效订阅，避免残留 active 订阅被后续统计/重建账号误用。
+	if err := DB.Model(&Subscription{}).Where("user_id = ? AND status = ?", id, SubscriptionActive).Update("status", SubscriptionInactive).Error; err != nil {
 		return err
 	}
 	if err := DB.Delete(&User{}, id).Error; err != nil {

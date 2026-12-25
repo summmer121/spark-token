@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/dto"
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/expr-lang/expr"

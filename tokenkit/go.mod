@@ -1,4 +1,4 @@
-module github.com/QuantumNous/new-api/tokenkit
+module github.com/summmer121/spark-token/tokenkit
 
 go 1.26
 

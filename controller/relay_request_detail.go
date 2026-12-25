@@ -3,12 +3,12 @@ package controller
 import (
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/model"
-	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/service"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/model"
+	relaycommon "github.com/summmer121/spark-token/relay/common"
+	"github.com/summmer121/spark-token/relaykit/types"
+	"github.com/summmer121/spark-token/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -57,7 +57,7 @@ func (w *responseCaptureWriter) buffered() []byte {
 // bodies, of one finished relay request. It never fails the request. It is a
 // no-op without an initialized log database, which keeps unit tests that drive
 // the relay without a database working.
-func recordRelayRequestDetail(c *gin.Context, info *relaycommon.RelayInfo, resultErr *types.NewAPIError) {
+func recordRelayRequestDetail(c *gin.Context, info *relaycommon.RelayInfo, resultErr *types.GatewayError) {
 	// 详情记录是旁路逻辑：任何异常都不能影响主请求
 	defer func() {
 		if recovered := recover(); recovered != nil {

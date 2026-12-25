@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/i18n"
-	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/i18n"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/relaykit/dto"
+	"github.com/summmer121/spark-token/relaykit/types"
+	"github.com/summmer121/spark-token/setting/operation_setting"
 )
 
 func formatNotifyType(channelId int, status int) string {
@@ -58,7 +58,7 @@ func EnableChannel(channelId int, usingKey string, channelName string) {
 	}
 }
 
-func ShouldDisableChannel(err *types.NewAPIError) bool {
+func ShouldDisableChannel(err *types.GatewayError) bool {
 	if !common.AutomaticDisableChannelEnabled {
 		return false
 	}
@@ -66,7 +66,7 @@ func ShouldDisableChannel(err *types.NewAPIError) bool {
 		return false
 	}
 	// Channel key and config errors fail for every request, so they disable.
-	// Errors new-api raised itself never do: the request may not have reached
+	// Errors spark-token raised itself never do: the request may not have reached
 	// the upstream, and their message can carry client input that would
 	// otherwise match a disable keyword.
 	switch RelayErrorSource(err) {
@@ -87,11 +87,11 @@ func ShouldDisableChannel(err *types.NewAPIError) bool {
 	return search
 }
 
-func ShouldEnableChannel(newAPIError *types.NewAPIError, status int) bool {
+func ShouldEnableChannel(gatewayError *types.GatewayError, status int) bool {
 	if !common.AutomaticEnableChannelEnabled {
 		return false
 	}
-	if newAPIError != nil {
+	if gatewayError != nil {
 		return false
 	}
 	if status != common.ChannelStatusAutoDisabled {

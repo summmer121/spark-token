@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 
-	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
+	kitutil "github.com/summmer121/spark-token/relaykit/relayconvert/kitutil"
 )
 
 type StringValue string

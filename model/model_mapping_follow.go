@@ -3,7 +3,7 @@ package model
 import (
 	"strings"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 )
 
 // followChannelModelMapping walks one channel's mapping the same way

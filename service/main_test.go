@@ -8,9 +8,9 @@ import (
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/i18n"
-	"github.com/QuantumNous/new-api/model"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/i18n"
+	"github.com/summmer121/spark-token/model"
 )
 
 // TestMain gives the service tests a private SQLite database with the tables
@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 }
 
 func setupTestDatabase() error {
-	dir, err := os.MkdirTemp("", "newapi-service-test")
+	dir, err := os.MkdirTemp("", "spark-token-service-test")
 	if err != nil {
 		return err
 	}

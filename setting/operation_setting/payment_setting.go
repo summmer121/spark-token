@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"github.com/Calcium-Ion/go-epay/epay"
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/setting/config"
 )
 
 type PaymentSetting struct {

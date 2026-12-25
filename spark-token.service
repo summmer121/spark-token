@@ -1,0 +1,18 @@
+# File path: /etc/systemd/system/spark-token.service
+# sudo systemctl daemon-reload
+# sudo systemctl start spark-token
+# sudo systemctl enable spark-token
+# sudo systemctl status spark-token
+[Unit]
+Description=One API Service
+After=network.target
+
+[Service]
+User=ubuntu  # 注意修改用户名
+WorkingDirectory=/path/to/spark-token  # 注意修改路径
+ExecStart=/path/to/spark-token/spark-token --port 3000 --log-dir /path/to/spark-token/logs  # 注意修改路径和端口号
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

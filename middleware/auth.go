@@ -9,16 +9,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
-	"github.com/QuantumNous/new-api/dto"
-	"github.com/QuantumNous/new-api/i18n"
-	"github.com/QuantumNous/new-api/logger"
-	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/service/authz"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+	"github.com/summmer121/spark-token/dto"
+	"github.com/summmer121/spark-token/i18n"
+	"github.com/summmer121/spark-token/logger"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/relaykit/types"
+	"github.com/summmer121/spark-token/service"
+	"github.com/summmer121/spark-token/service/authz"
+	"github.com/summmer121/spark-token/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -669,10 +669,19 @@ func TokenAuth() func(c *gin.Context) {
 			logger.LogDebug(c, "Client IP %s passed the token IP restrictions check", clientIp)
 		}
 
-		// Key 即用户：鉴权不再依赖管理员账号的 status/group，也不写入用户钱包额度。
+		// 用户机制：基础分组取密钥所属用户的账号分组，取不到时才回退 default。
 		baseGroup := "default"
+		if accountGroup, groupErr := model.GetUserGroup(token.UserId, false); groupErr == nil {
+			if trimmed := strings.TrimSpace(accountGroup); trimmed != "" && trimmed != "auto" {
+				baseGroup = trimmed
+			}
+		}
+		userStatus := common.UserStatusEnabled
+		if u, cacheErr := model.GetUserCache(token.UserId); cacheErr == nil && u != nil {
+			userStatus = u.Status
+		}
 		common.SetContextKey(c, constant.ContextKeyUserGroup, baseGroup)
-		common.SetContextKey(c, constant.ContextKeyUserStatus, common.UserStatusEnabled)
+		common.SetContextKey(c, constant.ContextKeyUserStatus, userStatus)
 
 		userGroup := baseGroup
 		tokenGroup := token.Group

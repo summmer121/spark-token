@@ -3,7 +3,7 @@ package billingexpr_test
 import (
 	"testing"
 
-	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/summmer121/spark-token/pkg/billingexpr"
 	"github.com/stretchr/testify/assert"
 )
 

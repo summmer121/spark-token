@@ -5,9 +5,9 @@ import (
 	"math"
 	"sort"
 
-	"github.com/QuantumNous/new-api/pkg/billingexpr"
-	"github.com/QuantumNous/new-api/setting/config"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/summmer121/spark-token/pkg/billingexpr"
+	"github.com/summmer121/spark-token/setting/config"
+	"github.com/summmer121/spark-token/setting/ratio_setting"
 	"github.com/samber/lo"
 )
 

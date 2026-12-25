@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"path"
 
-	"github.com/QuantumNous/new-api/controller"
-	"github.com/QuantumNous/new-api/middleware"
-	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/summmer121/spark-token/controller"
+	"github.com/summmer121/spark-token/middleware"
+	"github.com/summmer121/spark-token/service/authz"
 	"github.com/gin-gonic/gin"
 )
 

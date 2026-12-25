@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
+	"github.com/summmer121/spark-token/common"
 
 	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
