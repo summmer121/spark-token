@@ -265,6 +265,7 @@ func ModelTestVideoSubmit(c *gin.Context) {
 		return
 	}
 	task := &model.VideoTestTask{
+		UserId:     c.GetInt("id"),
 		Model:      modelName,
 		Prompt:     prompt,
 		Duration:   req.Duration,
@@ -333,7 +334,7 @@ func ModelTestVideoStatus(c *gin.Context) {
 
 // PlaygroundVideoTasks lists the caller's video jobs.
 func PlaygroundVideoTasks(c *gin.Context) {
-	tasks, err := model.ListVideoTestTasks(30)
+	tasks, err := model.ListVideoTestTasks(30, c.GetInt("id"))
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
@@ -348,7 +349,7 @@ func PlaygroundVideoTaskDelete(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "无效的任务 ID"})
 		return
 	}
-	if err := model.DeleteVideoTestTask(id); err != nil {
+	if err := model.DeleteVideoTestTask(id, c.GetInt("id")); err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
 	}
@@ -406,6 +407,7 @@ func saveImageTestTask(c *gin.Context, tee *imageTeeWriter, elapsed time.Duratio
 	}
 
 	task := &model.ImageTestTask{
+		UserId:     c.GetInt("id"),
 		Model:      strings.TrimSpace(req.Model),
 		Prompt:     strings.TrimSpace(req.Prompt),
 		Negative:   strings.TrimSpace(req.NegativePrompt),
@@ -447,9 +449,9 @@ func saveImageTestTask(c *gin.Context, tee *imageTeeWriter, elapsed time.Duratio
 	}
 }
 
-// ListImageTestTasks returns the signed-in user's generation history.
+// ListImageTestTasks returns the signed-in user's own generation history.
 func ListImageTestTasks(c *gin.Context) {
-	tasks, err := model.ListImageTestTasks(50)
+	tasks, err := model.ListImageTestTasks(50, c.GetInt("id"))
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
@@ -464,7 +466,7 @@ func DeleteImageTestTask(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "无效的任务"})
 		return
 	}
-	if err := model.DeleteImageTestTask(id); err != nil {
+	if err := model.DeleteImageTestTask(id, c.GetInt("id")); err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
 	}
@@ -477,6 +479,10 @@ func ServeImageTestFile(c *gin.Context) {
 	index, _ := strconv.Atoi(c.Param("index"))
 	task, err := model.GetImageTestTask(id)
 	if err != nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	if task.UserId != c.GetInt("id") {
 		c.Status(http.StatusNotFound)
 		return
 	}

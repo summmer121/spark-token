@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 // and the file list so the page can show a history that survives reloads.
 type ImageTestTask struct {
 	Id         int    `json:"id" gorm:"primaryKey"`
+	UserId     int    `json:"user_id" gorm:"index;default:0"`
 	Model      string `json:"model" gorm:"type:varchar(128);default:''"`
 	Prompt     string `json:"prompt" gorm:"type:text"`
 	Negative   string `json:"negative_prompt" gorm:"type:text"`
@@ -63,13 +65,13 @@ func CreateImageTestTask(task *ImageTestTask) error {
 	return DB.Create(task).Error
 }
 
-// ListImageTestTasks returns platform-test tasks, newest first.
-func ListImageTestTasks(limit int) ([]ImageTestTask, error) {
+// ListImageTestTasks returns the caller's own test tasks, newest first.
+func ListImageTestTasks(limit int, userId int) ([]ImageTestTask, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	var tasks []ImageTestTask
-	err := DB.Order("id DESC").Limit(limit).Find(&tasks).Error
+	err := DB.Where("user_id = ?", userId).Order("id DESC").Limit(limit).Find(&tasks).Error
 	return tasks, err
 }
 
@@ -83,11 +85,14 @@ func GetImageTestTask(id int) (*ImageTestTask, error) {
 	return &task, nil
 }
 
-// DeleteImageTestTask removes the row and its files.
-func DeleteImageTestTask(id int) error {
+// DeleteImageTestTask removes one of the caller's rows together with its files.
+func DeleteImageTestTask(id int, userId int) error {
 	task, err := GetImageTestTask(id)
 	if err != nil {
 		return err
+	}
+	if task.UserId != userId {
+		return errors.New("任务不存在")
 	}
 	if err := DB.Delete(&ImageTestTask{}, task.Id).Error; err != nil {
 		return err

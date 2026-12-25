@@ -10,6 +10,7 @@ var ErrModelChannelNotFound = errors.New("没有可用渠道提供该模型")
 // task id, the prompt and the resolved URL.
 type VideoTestTask struct {
 	Id         int    `json:"id" gorm:"primaryKey"`
+	UserId     int    `json:"user_id" gorm:"index;default:0"`
 	Model      string `json:"model" gorm:"type:varchar(128);default:''"`
 	Prompt     string `json:"prompt" gorm:"type:text"`
 	Duration   int    `json:"duration" gorm:"default:0"`
@@ -31,13 +32,13 @@ func CreateVideoTestTask(task *VideoTestTask) error {
 	return DB.Create(task).Error
 }
 
-// ListVideoTestTasks returns platform-test video jobs, newest first.
-func ListVideoTestTasks(limit int) ([]VideoTestTask, error) {
+// ListVideoTestTasks returns the caller's own video jobs, newest first.
+func ListVideoTestTasks(limit int, userId int) ([]VideoTestTask, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
 	var tasks []VideoTestTask
-	err := DB.Order("id DESC").Limit(limit).Find(&tasks).Error
+	err := DB.Where("user_id = ?", userId).Order("id DESC").Limit(limit).Find(&tasks).Error
 	return tasks, err
 }
 
@@ -64,11 +65,14 @@ func UpdateVideoTestTask(task *VideoTestTask) error {
 	return DB.Save(task).Error
 }
 
-// DeleteVideoTestTask removes one job row.
-func DeleteVideoTestTask(id int) error {
+// DeleteVideoTestTask removes one of the caller's job rows.
+func DeleteVideoTestTask(id int, userId int) error {
 	task, err := GetVideoTestTask(id)
 	if err != nil {
 		return err
+	}
+	if task.UserId != userId {
+		return errors.New("任务不存在")
 	}
 	return DB.Delete(&VideoTestTask{}, task.Id).Error
 }

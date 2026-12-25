@@ -386,6 +386,9 @@ func migrateDB() error {
 	if err != nil {
 		return err
 	}
+	if err := migratePlaygroundTaskOwners(); err != nil {
+		return err
+	}
 	if err := InitializeUserAuthVersions(); err != nil {
 		return err
 	}
@@ -686,5 +689,24 @@ func PingDB() error {
 
 	lastPingTime = time.Now()
 	common.SysLog(common.LogText("Database pinged successfully"))
+	return nil
+}
+
+// migratePlaygroundTaskOwners attributes legacy 生图/生视频 history rows (no
+// owner recorded) to the root admin, so scoping history per user keeps them
+// visible to the admin instead of orphaning them.
+func migratePlaygroundTaskOwners() error {
+	var adminId int
+	if err := DB.Model(&User{}).Where("role = ?", common.RoleRootUser).Order("id ASC").Limit(1).Pluck("id", &adminId).Error; err != nil {
+		return err
+	}
+	if adminId == 0 {
+		return nil
+	}
+	for _, table := range []string{"image_test_tasks", "video_test_tasks"} {
+		if err := DB.Exec("UPDATE "+table+" SET user_id = ? WHERE user_id = 0 OR user_id IS NULL", adminId).Error; err != nil {
+			return err
+		}
+	}
 	return nil
 }

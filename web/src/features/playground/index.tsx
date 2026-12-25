@@ -21,14 +21,19 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { ImageTest } from './components/image-test'
 import { VideoTest } from './components/video-test'
 
-/** 模型测试：会话、生图、生视频三个页签。 */
+/** 模型测试：会话、生图、生视频三个页签（生图/生视频仅管理员）。 */
 export function Playground() {
   const { t } = useTranslation()
+  const role = useAuthStore((state) => state.auth.user?.role ?? 0)
+  const isAdmin = role >= ROLE.ADMIN
   const [tab, setTab] = useState<'chat' | 'image' | 'video'>('chat')
+  const activeTab = isAdmin ? tab : 'chat'
 
   return (
     <div className='flex size-full min-h-0 flex-col overflow-hidden'>
@@ -39,27 +44,31 @@ export function Playground() {
         >
           <TabsList>
             <TabsTrigger value='chat'>{t('Chat test')}</TabsTrigger>
-            <TabsTrigger value='image'>{t('Image test')}</TabsTrigger>
-            <TabsTrigger value='video'>{t('Video test')}</TabsTrigger>
+            {isAdmin && (
+              <TabsTrigger value='image'>{t('Image test')}</TabsTrigger>
+            )}
+            {isAdmin && (
+              <TabsTrigger value='video'>{t('Video test')}</TabsTrigger>
+            )}
           </TabsList>
         </Tabs>
       </div>
       {/* The chat pane stays mounted so switching tabs keeps the conversation. */}
       <div
         className={
-          tab === 'chat'
+          activeTab === 'chat'
             ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
             : 'hidden'
         }
       >
         <ChatPlayground />
       </div>
-      {tab === 'image' && (
+      {activeTab === 'image' && (
         <div className='flex min-h-0 flex-1 flex-col overflow-hidden'>
           <ImageTest />
         </div>
       )}
-      {tab === 'video' && (
+      {activeTab === 'video' && (
         <div className='flex min-h-0 flex-1 flex-col overflow-hidden'>
           <VideoTest />
         </div>
