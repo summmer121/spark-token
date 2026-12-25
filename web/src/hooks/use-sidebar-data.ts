@@ -114,12 +114,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             icon: Package,
           },
           {
-            title: t('Channels'),
+            title: t('Model Access'),
             url: '/channels',
             icon: Radio,
           },
           {
-            title: t('Models'),
+            title: t('Model Management'),
             url: '/models/metadata',
             icon: Box,
           },

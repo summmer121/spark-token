@@ -128,9 +128,13 @@ function ModelsContent() {
         <SectionPageLayout.Content>
           <div className='flex h-full min-h-0 flex-col gap-4'>
             <Tabs value={activeSection} onValueChange={handleSectionChange}>
-              <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
+              <TabsList className='max-w-full flex-wrap justify-start gap-1 p-1.5 group-data-horizontal/tabs:h-auto'>
                 {MODELS_SECTION_IDS.map((section) => (
-                  <TabsTrigger key={section} value={section}>
+                  <TabsTrigger
+                    key={section}
+                    value={section}
+                    className='data-active:bg-primary data-active:text-primary-foreground dark:data-active:bg-primary dark:data-active:text-primary-foreground h-11 rounded-lg px-5 text-base font-semibold data-active:shadow-md'
+                  >
                     {t(SECTION_META[section].tabKey)}
                   </TabsTrigger>
                 ))}

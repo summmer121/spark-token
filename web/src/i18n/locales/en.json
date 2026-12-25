@@ -7824,5 +7824,7 @@
     "Supports selecting multiple groups. This API key can access channels in all selected groups.": "Supports selecting multiple groups. This API key can access channels in all selected groups.",
     "Internal test": "Platform test",
     "My Keys": "My Keys"
-  }
+  },
+  "Model Access": "Model Access",
+  "Model Management": "Model Management"
 }

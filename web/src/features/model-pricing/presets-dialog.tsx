@@ -210,10 +210,11 @@ export function PricingPresetsDialog({
               />
             </label>
           </div>
-          <div className='max-h-[55vh] overflow-auto rounded-md border'>
+          <div className='flex h-[58vh] max-h-[58vh] min-h-0 flex-col overflow-hidden'>
             <ModelPricingEditorPanel
               ref={editorRef}
               embedded
+              className='min-h-0 flex-1 rounded-xl border'
               editData={pricingRow(
                 editorState.name.trim() || 'price-preset',
                 editorState.pricing
