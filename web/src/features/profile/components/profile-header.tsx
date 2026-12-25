@@ -23,7 +23,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
-import { getRoleLabel } from '@/lib/roles'
+import { getRoleLabel, ROLE } from '@/lib/roles'
 
 import { getDisplayName } from '../lib'
 import type { UserProfile } from '../types'
@@ -92,7 +92,9 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
                   <span className='truncate'>{profile.email}</span>
                 </>
               )}
-              <span className='truncate'>· {t('Administrator account')}</span>
+              {profile.role >= ROLE.ADMIN && (
+                <span className='truncate'>· {t('Administrator account')}</span>
+              )}
             </div>
           </div>
         </div>

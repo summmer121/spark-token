@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 export type PlanWindow = {
   start_at?: number
@@ -64,11 +65,12 @@ export async function fetchPlans() {
 
 export async function savePlan(plan: Partial<Plan>) {
   const res = await api.post<{ success: boolean; data: Plan }>('/api/plan/plans', plan)
-  return res.data
+  return requireServerSuccess(res.data)
 }
 
 export async function deletePlan(id: number) {
-  await api.delete(`/api/plan/plans/${id}`)
+  const res = await api.delete<{ success?: boolean; message?: string }>(`/api/plan/plans/${id}`)
+  requireServerSuccess(res.data)
 }
 
 export async function assignPlan(payload: {

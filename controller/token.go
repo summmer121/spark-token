@@ -413,7 +413,8 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	// 套餐模式绑定套餐；Token包/钱包模式直接使用密钥上的计费配置。
-	if billingMode == model.BillingModePlan && request.PlanId > 0 {
+	// 管理员账号豁免套餐规则，不给管理员建订阅（否则会留下孤儿订阅并挡住套餐删除）。
+	if billingMode == model.BillingModePlan && request.PlanId > 0 && !model.IsAdmin(cleanToken.UserId) {
 		if _, subErr := model.AssignSubscription(cleanToken.UserId, request.PlanId, request.PlanDays, "创建密钥时绑定", c.GetInt("id")); subErr != nil {
 			_ = cleanToken.Delete()
 			common.ApiError(c, subErr)
