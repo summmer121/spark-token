@@ -420,31 +420,9 @@ func RevokeSubscription(id int) error {
 	if err := DB.First(&sub, id).Error; err != nil {
 		return err
 	}
-	if err := DB.Model(&Subscription{}).Where("id = ?", id).Update("status", SubscriptionInactive).Error; err != nil {
-		return err
-	}
-	// 与旧行为保持一致：撤销套餐后停用该用户的套餐模式密钥，避免回退为「未分配套餐不限量」。
-	if sub.UserId <= 0 {
-		return nil
-	}
-	var tokens []Token
-	if err := DB.Select("id", "key", "billing_mode").Where("user_id = ?", sub.UserId).Find(&tokens).Error; err != nil {
-		return nil
-	}
-	for _, token := range tokens {
-		if NormalizeBillingMode(token.BillingMode) != BillingModePlan {
-			continue
-		}
-		if err := DB.Model(&Token{}).Where("id = ?", token.Id).Update("status", common.TokenStatusDisabled).Error; err != nil {
-			return err
-		}
-		if token.Key != "" {
-			if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
-				common.SysLog(common.LogText("failed to invalidate token cache after revoke: %s", cacheErr.Error()))
-			}
-		}
-	}
-	return nil
+	// 只停用订阅，不再顺手禁用密钥：无套餐拦截由用户准入层统一返回「无可用套餐」，
+	// 避免撤销套餐后 Key 报 Invalid token，也便于重新分配套餐后立即恢复。
+	return DB.Model(&Subscription{}).Where("id = ?", id).Update("status", SubscriptionInactive).Error
 }
 
 // ---------------------------------------------------------------- 用量

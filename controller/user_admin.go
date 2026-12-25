@@ -252,6 +252,10 @@ func AdminCreateUser(c *gin.Context) {
 		common.ApiErrorT(c, "不支持的角色")
 		return
 	}
+	if !canManageTargetRole(c.GetInt("role"), user.Role) {
+		common.ApiErrorT(c, "无权创建同级或更高级别角色")
+		return
+	}
 	token, err := model.CreateUserForAdmin(user, password)
 	if err != nil {
 		common.ApiError(c, err)
@@ -569,8 +573,8 @@ func AdminSetUserLoginAccess(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if target.Role >= common.RoleRootUser {
-		common.ApiErrorT(c, "不能修改超级管理员的登录权限")
+	if !canManageTargetRole(c.GetInt("role"), target.Role) {
+		common.ApiErrorT(c, "无权修改同级或更高级别账号的登录权限")
 		return
 	}
 	disabled := !*payload.AllowLogin
@@ -792,7 +796,7 @@ func AdminBulkSetUserLoginAccess(c *gin.Context) {
 			skipped++
 			continue
 		}
-		if target.Role >= common.RoleAdminUser {
+		if !canManageTargetRole(c.GetInt("role"), target.Role) {
 			skipped++
 			continue
 		}

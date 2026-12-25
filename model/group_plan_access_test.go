@@ -109,3 +109,30 @@ func TestBulkAssignSubscriptionsTransactionalAndRestoresToken(t *testing.T) {
 	require.NoError(t, DB.Model(&Subscription{}).Where("user_id = ? AND status = ?", u2.Id, SubscriptionActive).Count(&count).Error)
 	assert.Zero(t, count, "批量分配失败必须整体回滚，不能留下部分成功")
 }
+
+func TestRevokeSubscriptionLeavesKeyForNoPlanRejection(t *testing.T) {
+	require.NoError(t, DB.AutoMigrate(&Plan{}, &Subscription{}, &PlanUsage{}, &User{}, &Token{}))
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	user := &User{Username: "ut-revoke-" + suffix, Password: "x", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AutoGroups: "default", Source: "local", AffCode: "aff-rv-" + suffix}
+	require.NoError(t, DB.Create(user).Error)
+	plan := &Plan{Title: "ut-revoke-plan", Window5h: 1000, Status: PlanStatusEnabled}
+	require.NoError(t, DB.Create(plan).Error)
+	tok := &Token{UserId: user.Id, Name: "default", Key: "ut-revoke-key-" + suffix, Status: common.TokenStatusEnabled, BillingMode: BillingModePlan, Group: "auto", AutoGroups: `["default"]`, UnlimitedQuota: true}
+	require.NoError(t, DB.Create(tok).Error)
+	sub, err := AssignSubscription(user.Id, plan.Id, 1, "ut", 0)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		DB.Where("user_id = ?", user.Id).Delete(&Token{})
+		DB.Where("user_id = ?", user.Id).Delete(&Subscription{})
+		DB.Delete(plan)
+		DB.Unscoped().Delete(user)
+	})
+	require.NoError(t, RevokeSubscription(sub.Id))
+	var got Token
+	require.NoError(t, DB.First(&got, tok.Id).Error)
+	assert.Equal(t, common.TokenStatusEnabled, got.Status, "撤销套餐不应禁用密钥，应由用户准入返回无可用套餐")
+	available, reason, err := CheckUserAvailableForAI(user.Id)
+	require.NoError(t, err)
+	assert.False(t, available)
+	assert.Equal(t, "未分配套餐", reason)
+}
