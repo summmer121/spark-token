@@ -438,50 +438,74 @@ func MigrateTokensToUsers(ownerId int, password string, dryRun bool, tokenIds []
 		return []string{group}
 	}
 
-	rows := make([]KeyMigrationRow, 0, len(tokens))
+	var rows []KeyMigrationRow
+	var createdUsers []*User
 	keysToInvalidate := make([]string, 0, len(tokens))
-	err := DB.Transaction(func(tx *gorm.DB) error {
-		for index := range tokens {
-			token := &tokens[index]
-			username := pickName(token.Name, token.Id)
-			groups := effectiveGroups(token)
-			row := KeyMigrationRow{
-				TokenId:   token.Id,
-				TokenName: token.Name,
-				Username:  username,
-				KeyPrefix: token.GetMaskedKey(),
-				Groups:    groups,
-				Status:    "created",
+	var err error
+	for attempt := 1; attempt <= 5; attempt++ {
+		rows = make([]KeyMigrationRow, 0, len(tokens))
+		createdUsers = createdUsers[:0]
+		keysToInvalidate = keysToInvalidate[:0]
+		reserved = map[string]bool{}
+		err = DB.Transaction(func(tx *gorm.DB) error {
+			if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+				_ = tx.Exec("PRAGMA busy_timeout = 10000").Error
 			}
-			if dryRun {
+			for index := range tokens {
+				token := &tokens[index]
+				username := pickName(token.Name, token.Id)
+				groups := effectiveGroups(token)
+				row := KeyMigrationRow{
+					TokenId:   token.Id,
+					TokenName: token.Name,
+					Username:  username,
+					KeyPrefix: token.GetMaskedKey(),
+					Groups:    groups,
+					Status:    "created",
+				}
+				if dryRun {
+					rows = append(rows, row)
+					continue
+				}
+				user := &User{
+					Username:    username,
+					Password:    password,
+					DisplayName: truncateRunes(strings.TrimSpace(token.Name), 20),
+					Role:        common.RoleCommonUser,
+					Status:      common.UserStatusEnabled,
+					Group:       "default",
+					AutoGroups:  JoinGroupNames(groups),
+					Source:      "local",
+					Remark:      "由密钥迁移",
+				}
+				if err := user.InsertWithTx(tx, 0); err != nil {
+					return err
+				}
+				if err := tx.Model(&Token{}).Where("id = ?", token.Id).Update("user_id", user.Id).Error; err != nil {
+					return err
+				}
+				row.UserId = user.Id
 				rows = append(rows, row)
-				continue
+				createdUsers = append(createdUsers, user)
+				keysToInvalidate = append(keysToInvalidate, token.Key)
 			}
-			user := &User{
-				Username:    username,
-				Password:    password,
-				DisplayName: truncateRunes(strings.TrimSpace(token.Name), 20),
-				Role:        common.RoleCommonUser,
-				Status:      common.UserStatusEnabled,
-				Group:       "default",
-				AutoGroups:  JoinGroupNames(groups),
-				Source:      "local",
-				Remark:      "由密钥迁移",
-			}
-			if err := user.Insert(0); err != nil {
-				return err
-			}
-			if err := tx.Model(&Token{}).Where("id = ?", token.Id).Update("user_id", user.Id).Error; err != nil {
-				return err
-			}
-			row.UserId = user.Id
-			rows = append(rows, row)
-			keysToInvalidate = append(keysToInvalidate, token.Key)
+			return nil
+		})
+		if err == nil {
+			break
 		}
-		return nil
-	})
+		message := strings.ToLower(err.Error())
+		if !strings.Contains(message, "locked") && !strings.Contains(message, "busy") {
+			return nil, err
+		}
+	}
 	if err != nil {
 		return nil, err
+	}
+	if !dryRun {
+		for _, user := range createdUsers {
+			user.FinalizeOAuthUserCreation(0)
+		}
 	}
 	for _, key := range keysToInvalidate {
 		if cacheErr := invalidateTokenCacheForMutation(key); cacheErr != nil {
