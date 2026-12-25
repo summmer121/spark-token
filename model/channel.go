@@ -1358,3 +1358,33 @@ func CountChannelsGroupByType() (map[int64]int64, error) {
 	}
 	return counts, nil
 }
+
+// GetModelsUsedByOtherChannels returns the external model names exposed by
+// channels other than excludeChannelId. 渠道新增/编辑模型时用来判断重复，
+// 重复时前端会自动给模型起「渠道名-模型ID」的对外别名。
+func GetModelsUsedByOtherChannels(excludeChannelId int) ([]string, error) {
+	query := DB.Select("id", "models").Model(&Channel{})
+	if excludeChannelId > 0 {
+		query = query.Where("id <> ?", excludeChannelId)
+	}
+	var channels []Channel
+	if err := query.Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{})
+	models := make([]string, 0)
+	for i := range channels {
+		for _, name := range channels[i].GetModels() {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			models = append(models, name)
+		}
+	}
+	return models, nil
+}

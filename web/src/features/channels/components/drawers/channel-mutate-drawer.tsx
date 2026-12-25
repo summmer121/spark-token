@@ -125,6 +125,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import {
   getChannel,
   getChannelDefaultBaseURLs,
+  getChannelModelConflicts,
   getGroups,
   getTaskPluginOptions,
   refreshCodexCredential,
@@ -1211,6 +1212,82 @@ export function ChannelMutateDrawer({
     request: previewModels ? previewRequest : savedRequest,
   })
   const fetchDiscoveredModels = discovery.fetch
+
+  // 其他渠道已占用的对外模型名：新增/编辑渠道添加模型时若撞名，自动填「渠道名-模型ID」别名。
+  const modelConflictsQuery = useQuery({
+    queryKey: ['channel-model-conflicts', channelId || 0],
+    queryFn: () => getChannelModelConflicts(channelId || undefined),
+    enabled: open,
+    staleTime: 0,
+    retry: false,
+    meta: { errorToast: false },
+  })
+  const conflictModels = useMemo(
+    () => new Set(modelConflictsQuery.data ?? []),
+    [modelConflictsQuery.data]
+  )
+
+  const applyAutoModelAliases = useCallback(
+    (addedModels: string[]) => {
+      const channelName = (form.getValues('name') || '').trim()
+      if (!channelName || addedModels.length === 0) return
+      const currentMapping = form.getValues('model_mapping') || ''
+      const mapping: Record<string, string> = {}
+      if (currentMapping.trim()) {
+        try {
+          const parsed = JSON.parse(currentMapping)
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return
+          }
+          for (const [key, value] of Object.entries(parsed)) {
+            if (typeof value === 'string') mapping[key] = value
+          }
+        } catch {
+          return
+        }
+      }
+      const currentModels = parseModelsString(form.getValues('models') || '')
+      const existingTargets = new Set(
+        Object.values(mapping).map((value) => value.trim())
+      )
+      const taken = new Set<string>([
+        ...conflictModels,
+        ...currentModels,
+        ...Object.keys(mapping),
+      ])
+      let changed = false
+      for (const rawModel of addedModels) {
+        const target = rawModel.trim()
+        if (!target || !conflictModels.has(target)) continue
+        if (existingTargets.has(target)) continue
+        let alias = `${channelName}-${target}`
+        let suffix = 2
+        while (taken.has(alias)) {
+          alias = `${channelName}-${target}-${suffix}`
+          suffix += 1
+        }
+        taken.add(alias)
+        existingTargets.add(target)
+        mapping[alias] = target
+        const index = currentModels.indexOf(target)
+        if (index >= 0) {
+          currentModels[index] = alias
+        } else {
+          currentModels.push(alias)
+        }
+        changed = true
+      }
+      if (!changed) return
+      form.setValue('model_mapping', JSON.stringify(mapping, null, 2), {
+        shouldDirty: true,
+      })
+      form.setValue('models', formatModelsArray(currentModels), {
+        shouldDirty: true,
+      })
+    },
+    [conflictModels, form]
+  )
+
   const handleFetchModels = useCallback(async () => {
     const type = form.getValues('type')
     if (!modelFetchable) {
@@ -1244,8 +1321,23 @@ export function ChannelMutateDrawer({
       return
     }
     const current = parseModelsString(form.getValues('models') || '')
+    const mappingTargets = new Set<string>()
+    try {
+      const parsed = JSON.parse(form.getValues('model_mapping') || '{}')
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const value of Object.values(parsed)) {
+          if (typeof value === 'string') mappingTargets.add(value.trim())
+        }
+      }
+    } catch {
+      // ignore invalid mapping, same as the alias editor
+    }
+    const fresh = fetched.filter(
+      (model) => !current.includes(model) && !mappingTargets.has(model)
+    )
     const merged = [...new Set([...current, ...fetched])]
     form.setValue('models', formatModelsArray(merged), { shouldDirty: true })
+    applyAutoModelAliases(fresh)
     toast.success(
       t('Filled {{count}} related model(s)', { count: fetched.length })
     )
@@ -1256,6 +1348,7 @@ export function ChannelMutateDrawer({
     form,
     t,
     fetchDiscoveredModels,
+    applyAutoModelAliases,
   ])
 
   const handleAddManualModel = useCallback(() => {
@@ -1265,17 +1358,23 @@ export function ChannelMutateDrawer({
       .filter(Boolean)
     if (values.length === 0) return
     const current = parseModelsString(form.getValues('models') || '')
+    const fresh = values.filter((model) => !current.includes(model))
     const merged = [...new Set([...current, ...values])]
     form.setValue('models', formatModelsArray(merged), { shouldDirty: true })
+    applyAutoModelAliases(fresh)
     setManualModelInput('')
-  }, [form, manualModelInput])
+  }, [form, manualModelInput, applyAutoModelAliases])
 
   // Handle model selection change from MultiSelect
   const handleModelsChange = useCallback(
     (selected: string[]) => {
+      const previous = parseModelsString(form.getValues('models') || '')
       form.setValue('models', selected.join(','))
+      applyAutoModelAliases(
+        selected.filter((model) => !previous.includes(model))
+      )
     },
-    [form]
+    [form, applyAutoModelAliases]
   )
 
   const handleFetchedAliasChange = useCallback(

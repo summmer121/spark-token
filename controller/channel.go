@@ -2318,3 +2318,14 @@ func OllamaVersion(c *gin.Context) {
 		},
 	})
 }
+
+// GetChannelModelConflicts 返回已被其他渠道使用的对外模型名列表（exclude_id 排除当前渠道）。
+func GetChannelModelConflicts(c *gin.Context) {
+	excludeId, _ := strconv.Atoi(c.Query("exclude_id"))
+	models, err := model.GetModelsUsedByOtherChannels(excludeId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": gin.H{"models": models}})
+}

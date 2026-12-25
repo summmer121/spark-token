@@ -239,6 +239,18 @@ export async function getChannelOps(
   return res.data
 }
 
+/** 获取已被其他渠道使用的对外模型名，用于渠道新增/编辑时检测重复模型 ID。 */
+export async function getChannelModelConflicts(
+  excludeChannelId?: number
+): Promise<string[]> {
+  const res = await api.get('/api/channel/model_conflicts', {
+    params: excludeChannelId ? { exclude_id: excludeChannelId } : undefined,
+  })
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '加载失败')
+  return (body.data?.models ?? []) as string[]
+}
+
 export async function getChannelDefaultBaseURLs(): Promise<
   Partial<Record<number, string>>
 > {
