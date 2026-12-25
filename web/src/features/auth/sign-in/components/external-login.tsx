@@ -52,7 +52,11 @@ export function ExternalLogin({ redirectTo }: { redirectTo?: string }) {
         { username: username.trim(), password },
         { skipAuthRefresh: true }
       )
-      await handleLoginResult(res.data, redirectTo)
+      const body = res.data
+      if (!body?.success) {
+        throw new Error(body?.message || 'LDAP 登录失败')
+      }
+      await handleLoginResult(body.data, redirectTo)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'LDAP 登录失败')
     } finally {
