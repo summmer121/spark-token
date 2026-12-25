@@ -355,19 +355,6 @@ func GetUserModels(c *gin.Context) {
 	role := c.GetInt("role")
 	boundGroups := boundGroupsForRequest(c)
 
-	enabled := make(map[string]struct{})
-	for _, name := range model.GetEnabledModels() {
-		enabled[name] = struct{}{}
-	}
-	filterEnabled := func(names []string) []string {
-		out := make([]string, 0, len(names))
-		for _, name := range names {
-			if _, ok := enabled[name]; ok {
-				out = append(out, name)
-			}
-		}
-		return out
-	}
 	writeModels := func(names []string) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
@@ -408,7 +395,9 @@ func GetUserModels(c *gin.Context) {
 	}
 	if len(explicitGroups) > 0 {
 		if allowed, defined := model.GetModelsByGroupNames(explicitGroups); defined {
-			writeModels(filterEnabled(allowed))
+			// 以「分组管理」中定义的模型为准，不再用渠道 abilities 二次过滤；
+			// 否则分组里后加的模型若尚未生成 ability，会被过滤掉导致前端看不到。
+			writeModels(allowed)
 			return
 		}
 		// 分组管理里还没有这些分组的记录时，回退到渠道 abilities。
@@ -419,7 +408,7 @@ func GetUserModels(c *gin.Context) {
 	// 分组管理生效后：非管理员用户可见模型 = 其绑定分组在「分组管理」中的模型并集
 	if role < common.RoleAdminUser {
 		if allowed, defined := model.GetModelsByGroupNames(boundGroups); defined {
-			writeModels(filterEnabled(allowed))
+			writeModels(allowed)
 			return
 		}
 	}
