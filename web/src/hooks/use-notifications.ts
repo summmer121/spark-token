@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, useMemo } from 'react'
+import { useEffect, useState, useMemo } from 'react'
+import { toast } from 'sonner'
 
 import { useStatus } from '@/hooks/use-status'
 import { getNotice } from '@/lib/api'
@@ -64,6 +65,10 @@ function getAnnouncementKey(item: Record<string, unknown>): string {
   return `hash:${hashString(fingerprint)}`
 }
 
+// 全局记录已出现过的站内通知，避免多个 hook 实例重复弹悬浮通知
+const seenPlatformNotificationIds = new Set<number>()
+let platformNotificationsInitialized = false
+
 /**
  * Hook to manage notifications (Notice + Announcements)
  * Provides unread counts and read status management
@@ -91,12 +96,51 @@ export function useNotifications() {
     useQuery({
       queryKey: ['platform-notifications'],
       queryFn: fetchPlatformNotifications,
-      refetchInterval: 30_000,
-      staleTime: 10_000,
+      refetchInterval: 10_000,
+      staleTime: 5_000,
     })
   const platformNotifications: PlatformNotification[] =
     platformNotifData?.items ?? []
   const unreadPlatformCount = platformNotifData?.unread ?? 0
+
+  // 新站内通知到达时，在网页右上角弹出悬浮通知（首次加载只做基线，不弹旧消息）
+  useEffect(() => {
+    const items = platformNotifData?.items
+    if (!items) return
+    if (!platformNotificationsInitialized) {
+      items.forEach((item) => seenPlatformNotificationIds.add(item.id))
+      platformNotificationsInitialized = true
+      return
+    }
+    const fresh = items.filter(
+      (item) => item.read_at === 0 && !seenPlatformNotificationIds.has(item.id)
+    )
+    items.forEach((item) => seenPlatformNotificationIds.add(item.id))
+    fresh
+      .slice()
+      .reverse()
+      .slice(0, 3)
+      .forEach((item) => {
+        toast(item.title, {
+          description: item.content,
+          position: 'top-right',
+          duration: 8000,
+          action: item.link
+            ? {
+                label: '查看处理',
+                onClick: () => {
+                  void markPlatformNotificationRead(item.id).then(() =>
+                    queryClient.invalidateQueries({
+                      queryKey: ['platform-notifications'],
+                    })
+                  )
+                  window.location.href = item.link
+                },
+              }
+            : undefined,
+        })
+      })
+  }, [platformNotifData, queryClient])
 
   // Fetch Announcements from status
   const { status, loading: statusLoading } = useStatus()

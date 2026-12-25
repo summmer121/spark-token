@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { TFunction } from 'i18next'
+import { useNavigate } from '@tanstack/react-router'
 import { Bell, Megaphone, Send, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -197,6 +198,7 @@ function NoticeContent({
   notifications,
   onMarkRead,
   onMarkAllRead,
+  onClose,
   loading,
   t,
 }: {
@@ -204,9 +206,11 @@ function NoticeContent({
   notifications: PlatformNotification[]
   onMarkRead?: (id: number) => void | Promise<void>
   onMarkAllRead?: () => void | Promise<void>
+  onClose?: () => void
   loading: boolean
   t: TFunction
 }) {
+  const navigate = useNavigate()
   const [markingAll, setMarkingAll] = useState(false)
   if (loading) {
     return (
@@ -266,6 +270,10 @@ function NoticeContent({
                 className='hover:bg-muted/40 flex w-full items-start gap-2 rounded-md px-1 py-2 text-left transition-colors'
                 onClick={() => {
                   if (item.read_at === 0) void onMarkRead?.(item.id)
+                  if (item.link) {
+                    onClose?.()
+                    navigate({ href: item.link })
+                  }
                 }}
               >
                 <span
@@ -589,6 +597,7 @@ export function NotificationPopover({
               notifications={platformNotifications}
               onMarkRead={onMarkPlatformRead}
               onMarkAllRead={onMarkAllPlatformRead}
+              onClose={() => onOpenChange(false)}
               loading={loading}
               t={t}
             />
