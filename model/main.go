@@ -723,5 +723,5 @@ func migratePlaygroundTaskOwners() error {
 
 // migrateSubscriptionUsers 把历史按密钥绑定的订阅回填到用户维度（token → token.user_id）。
 func migrateSubscriptionUsers() error {
-	return DB.Exec("UPDATE subscriptions SET user_id = COALESCE((SELECT user_id FROM tokens WHERE tokens.id = subscriptions.token_id), 0) WHERE user_id = 0 AND token_id > 0").Error
+	return DB.Exec("UPDATE subscriptions SET user_id = COALESCE((SELECT user_id FROM tokens WHERE tokens.id = subscriptions.token_id), 0) WHERE (user_id IS NULL OR user_id = 0) AND token_id > 0").Error
 }
