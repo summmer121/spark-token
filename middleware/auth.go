@@ -467,6 +467,27 @@ func TokenOrUserAuth() func(c *gin.Context) {
 	}
 }
 
+// RequireAvailablePlan 用户维度的模型调用准入（用于会话测试 /pg 等基于登录会话的入口）：
+// 管理员放行；普通用户需账号启用、已绑定分组且有生效套餐，否则返回 403 无可用套餐。
+func RequireAvailablePlan() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userId := c.GetInt("id")
+		available, reason, err := model.CheckUserAvailableForAI(userId)
+		if err != nil {
+			common.SysLog(common.LogText("RequireAvailablePlan database error: %s", err.Error()))
+			abortWithOpenAiMessage(c, http.StatusInternalServerError,
+				common.TranslateMessage(c, i18n.MsgDatabaseError))
+			return
+		}
+		if !available {
+			common.SysLog(common.LogText("session rejected: user=%d reason=%s", userId, reason))
+			abortWithOpenAiMessage(c, http.StatusForbidden, "无可用套餐", types.ErrorCode("no_available_plan"))
+			return
+		}
+		c.Next()
+	}
+}
+
 // TokenAuthReadOnly 宽松版本的令牌认证中间件，用于只读查询接口。
 // 只验证令牌 key 是否存在，不检查过期时间和额度。
 // 即使令牌已过期或已耗尽，也允许访问；已禁用的令牌会被拒绝。
