@@ -79,6 +79,7 @@ export function PackRequestsPage() {
 
   const { data: mine, isLoading } = useQuery<MyPackData>({
     queryKey: ['my-pack-requests'],
+    enabled: !isAdmin,
     queryFn: async () => {
       const res = await api.get('/api/pack-request/my')
       return (
@@ -186,6 +187,8 @@ export function PackRequestsPage() {
       <SectionPageLayout.Title>Token 叠加包</SectionPageLayout.Title>
       <SectionPageLayout.Content>
         <div className='space-y-6'>
+          {!isAdmin && (
+          <>
           {/* 余额 */}
           <div className='flex flex-wrap items-center gap-4 rounded-lg border p-4 text-sm'>
             <span>
@@ -242,6 +245,8 @@ export function PackRequestsPage() {
               </Table>
             </div>
           </div>
+          </>
+          )}
 
           {/* 管理员审批 */}
           {isAdmin && (

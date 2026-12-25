@@ -367,7 +367,7 @@ export function PlanUsageReportPage() {
                         {kind === '5h' ? '5 小时' : kind === '1d' ? '1 天' : kind === '7d' ? '7 天' : '30 天'}
                       </TableHead>
                     ))}
-                    <TableHead className='text-right'>{t('Wallet balance')}</TableHead>
+                    <TableHead className='text-right'>{'钱包余额'}</TableHead>
                     <TableHead className='text-right'>{t('Start')}</TableHead>
                     <TableHead className='text-right'>{t('Expires')}</TableHead>
                   </TableRow>

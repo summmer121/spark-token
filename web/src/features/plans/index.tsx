@@ -176,12 +176,12 @@ export function PlansPage() {
             <TableHeader>
               <TableRow>
                 <TableHead className='relative'>{t('Name')}<ColumnResizer {...resizerProps('name')} /></TableHead>
-                <TableHead className='relative'>{t('Billing type')}<ColumnResizer {...resizerProps('type')} /></TableHead>
+                <TableHead className='relative'>{'计费方式'}<ColumnResizer {...resizerProps('type')} /></TableHead>
                 <TableHead className='relative text-right'>5h<ColumnResizer {...resizerProps('w5h')} /></TableHead>
                 <TableHead className='relative text-right'>1d<ColumnResizer {...resizerProps('w1d')} /></TableHead>
                 <TableHead className='relative text-right'>7d<ColumnResizer {...resizerProps('w7d')} /></TableHead>
                 <TableHead className='relative text-right'>30d<ColumnResizer {...resizerProps('w30d')} /></TableHead>
-                <TableHead className='relative text-right'>{t('Wallet balance')}<ColumnResizer {...resizerProps('wallet')} /></TableHead>
+                <TableHead className='relative text-right'>{'钱包余额'}<ColumnResizer {...resizerProps('wallet')} /></TableHead>
                 <TableHead className='relative text-right'>{t('Cache ratio')}<ColumnResizer {...resizerProps('cache')} /></TableHead>
                 <TableHead className='relative'>{t('Status')}<ColumnResizer {...resizerProps('status')} /></TableHead>
                 <TableHead className='relative text-right'>{t('Actions')}<ColumnResizer {...resizerProps('actions')} /></TableHead>
@@ -209,7 +209,7 @@ export function PlansPage() {
                     <TableCell className='font-medium'>{plan.title}</TableCell>
                     <TableCell>
                       <Badge variant={isWallet ? 'default' : 'secondary'}>
-                        {isWallet ? t('Wallet balance') : t('Token quota')}
+                        {isWallet ? '钱包余额' : '按 Token 量'}
                       </Badge>
                     </TableCell>
                     <TableCell className='text-right tabular-nums'>{isWallet ? '—' : fmtTokens(plan.window_5h)}</TableCell>
@@ -260,7 +260,7 @@ export function PlansPage() {
         open={editing !== null}
         onOpenChange={(open) => !open && setEditing(null)}
         title={editing?.id ? t('Edit plan') : t('New plan')}
-        description={t('Token quota uses rolling windows; wallet balance counts actual spend')}
+        description={'按 Token 量使用滚动窗口限额；按钱包余额按实际消费扣减至用完'}
         footer={
           <Button onClick={() => void submit()} disabled={saving}>
             {t('Save')}
@@ -278,7 +278,7 @@ export function PlansPage() {
               />
             </label>
             <label className='grid gap-1.5'>
-              <span className='text-sm font-medium'>{t('Billing type')}</span>
+              <span className='text-sm font-medium'>{'计费方式'}</span>
               <select
                 value={editing.billing_type ?? 'token'}
                 onChange={(event) =>
@@ -286,13 +286,13 @@ export function PlansPage() {
                 }
                 className='border-border bg-background h-8 rounded-md border px-2 text-sm'
               >
-                <option value='token'>{t('Token quota')}</option>
-                <option value='wallet'>{t('Wallet balance')}</option>
+                <option value='token'>{'按 Token 量'}</option>
+                <option value='wallet'>{'钱包余额'}</option>
               </select>
             </label>
             {(editing.billing_type ?? 'token') === 'wallet' && (
               <label className='grid gap-1.5'>
-                <span className='text-sm font-medium'>{t('Wallet balance (USD)')}</span>
+                <span className='text-sm font-medium'>{'钱包余额（USD）'}</span>
                 <input
                   type='text'
                   inputMode='decimal'
@@ -310,7 +310,7 @@ export function PlansPage() {
                   className='border-border bg-background h-8 w-full rounded-md border px-2 text-sm tabular-nums'
                 />
                 <span className='text-muted-foreground text-[11px]'>
-                  {t('Wallet balance plan deducts actual spend until the balance runs out; no rolling windows')}
+                  {'钱包余额套餐按实际消费扣减，用完为止，不按滚动窗口计算'}
                 </span>
               </label>
             )}

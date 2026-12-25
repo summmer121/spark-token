@@ -158,7 +158,7 @@ export function SubscriptionsContent() {
                       label={t('User')}
                       value={keyword}
                       onChange={setKeyword}
-                      placeholder={t('Filter by user name')}
+                      placeholder={'按用户名筛选'}
                     />
                     <ColumnResizer {...resizerProps('key')} />
                   </TableHead>
@@ -168,7 +168,7 @@ export function SubscriptionsContent() {
               <TableHead className='relative text-right'>1 天<ColumnResizer {...resizerProps('w1d')} /></TableHead>
               <TableHead className='relative text-right'>7 天<ColumnResizer {...resizerProps('w7d')} /></TableHead>
               <TableHead className='relative text-right'>30 天<ColumnResizer {...resizerProps('w30d')} /></TableHead>
-                  <TableHead className='relative text-right'>{t('Wallet balance')}<ColumnResizer {...resizerProps('wallet')} /></TableHead>
+                  <TableHead className='relative text-right'>{'钱包余额'}<ColumnResizer {...resizerProps('wallet')} /></TableHead>
                   <TableHead className='relative text-right'>{t('Start')}<ColumnResizer {...resizerProps('start')} /></TableHead>
                   <TableHead className='relative text-right'>{t('Expires')}<ColumnResizer {...resizerProps('expires')} /></TableHead>
                   <TableHead className='relative text-right'>{t('Actions')}<ColumnResizer {...resizerProps('actions')} /></TableHead>
