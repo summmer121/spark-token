@@ -8,6 +8,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
 } from 'lucide-react'
@@ -21,6 +22,7 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 
+import { HeaderFilterInput, HeaderFilterSelect } from '@/components/data-table'
 import { Dialog } from '@/components/dialog'
 import { SectionPageLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
@@ -73,6 +75,92 @@ const EMPTY_FORM: AdminUserPayload = {
   auto_groups: [],
   role: 1,
   status: 1,
+}
+
+function HeaderDateRangeFilter({
+  label,
+  from,
+  to,
+  onFromChange,
+  onToChange,
+}: {
+  label: string
+  from: string
+  to: string
+  onFromChange: (value: string) => void
+  onToChange: (value: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const active = Boolean(from || to)
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    return () => document.removeEventListener('mousedown', onPointerDown)
+  }, [open])
+
+  return (
+    <div ref={rootRef} className='relative inline-flex max-w-full'>
+      <button
+        type='button'
+        onClick={() => setOpen((v) => !v)}
+        title={label}
+        className='group/header flex min-w-0 items-center gap-1 text-left font-medium'
+      >
+        <span className='truncate'>{label}</span>
+        <span className='relative inline-flex'>
+          <Search
+            className={`size-3 shrink-0 transition-opacity ${
+              active
+                ? 'text-primary opacity-100'
+                : 'text-muted-foreground opacity-0 group-hover/header:opacity-70'
+            }`}
+          />
+          {active ? (
+            <span className='bg-primary absolute -top-0.5 -right-0.5 size-1.5 rounded-full' />
+          ) : null}
+        </span>
+      </button>
+      {open ? (
+        <div className='bg-popover text-popover-foreground border-border absolute top-full left-0 z-50 mt-1 w-[240px] rounded-md border p-2 shadow-md'>
+          <div className='flex items-center gap-1'>
+            <input
+              type='date'
+              value={from}
+              onChange={(e) => onFromChange(e.target.value)}
+              aria-label='创建时间从'
+              className='border-border bg-background h-7 min-w-0 flex-1 rounded border px-1 text-[11px]'
+            />
+            <span className='text-muted-foreground text-[10px]'>~</span>
+            <input
+              type='date'
+              value={to}
+              onChange={(e) => onToChange(e.target.value)}
+              aria-label='创建时间至'
+              className='border-border bg-background h-7 min-w-0 flex-1 rounded border px-1 text-[11px]'
+            />
+          </div>
+          {active ? (
+            <button
+              type='button'
+              onClick={() => {
+                onFromChange('')
+                onToChange('')
+                setOpen(false)
+              }}
+              className='text-muted-foreground hover:text-foreground mt-2 text-xs'
+            >
+              清除日期筛选
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
 }
 
 function fieldClass() {
@@ -418,12 +506,12 @@ export function UsersPage() {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
-  const selectAllFiltered = async () => {
+  const selectAllFiltered = async (notify = true) => {
     setSelectingAll(true)
     try {
       const res = await fetchAdminUserIds(filterParams)
       setSelectedIds(new Set(res.ids))
-      toast.success(`已全选筛选结果 ${res.ids.length} 人`)
+      if (notify) toast.success(`已全选筛选结果 ${res.ids.length} 人`)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {
@@ -593,17 +681,13 @@ export function UsersPage() {
   }
 
   const allSelected =
-    users.length > 0 && users.every((u) => selectedIds.has(u.id))
+    total > 0 ? selectedIds.size >= total : users.length > 0 && users.every((u) => selectedIds.has(u.id))
   const toggleSelectAll = () => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (allSelected) {
-        users.forEach((u) => next.delete(u.id))
-      } else {
-        users.forEach((u) => next.add(u.id))
-      }
-      return next
-    })
+    if (allSelected) {
+      setSelectedIds(new Set())
+      return
+    }
+    void selectAllFiltered(false)
   }
   const toggleSelect = (id: number) => {
     setSelectedIds((prev) => {
@@ -1106,176 +1190,136 @@ export function UsersPage() {
     }
   }
 
-  const colFilterActive = (id: ColumnId): boolean => {
-    switch (id) {
-      case 'username':
-        return Boolean(usernameFilter.trim())
-      case 'display_name':
-        return Boolean(displayNameFilter.trim())
-      case 'department':
-        return Boolean(deptFilter.trim())
-      case 'email':
-        return Boolean(emailFilter.trim())
-      case 'phone':
-        return Boolean(phoneFilter.trim())
-      case 'role':
-        return roleFilter !== ''
-      case 'source':
-        return sourceFilter !== ''
-      case 'status':
-        return statusFilter !== ''
-      case 'groups':
-        return groupFilter !== ''
-      case 'plan':
-        return planFilter !== ''
-      case 'created_at':
-        return Boolean(createdFrom || createdTo)
-      default:
-        return false
-    }
-  }
-
-  const renderHeaderFilter = (id: ColumnId): ReactNode => {
-    const inputClass =
-      'border-border bg-background h-7 w-full min-w-0 rounded border px-1.5 text-xs font-normal outline-none'
-    const selectClass =
-      'border-border bg-background h-7 w-full min-w-0 rounded border px-1 text-xs font-normal outline-none'
-    const textFilter = (
+  const renderHeaderFilter = (
+    id: ColumnId,
+    label: string
+  ): ReactNode => {
+    const text = (
       value: string,
       setter: (v: string) => void,
-      placeholder: string
+      placeholder?: string
     ) => (
-      <input
+      <HeaderFilterInput
+        label={label}
         value={value}
-        onChange={(e) => {
+        onChange={(next) => {
           setPage(1)
-          setter(e.target.value)
+          setter(next)
         }}
-        placeholder={placeholder}
-        className={inputClass}
+        placeholder={placeholder ?? `检索${label}`}
       />
     )
     switch (id) {
       case 'username':
-        return textFilter(usernameFilter, setUsernameFilter, '用户名')
+        return text(usernameFilter, setUsernameFilter, '检索用户名')
       case 'display_name':
-        return textFilter(displayNameFilter, setDisplayNameFilter, '姓名')
+        return text(displayNameFilter, setDisplayNameFilter, '检索姓名')
       case 'department':
-        return textFilter(deptFilter, setDeptFilter, '部门')
+        return text(deptFilter, setDeptFilter, '检索部门')
       case 'email':
-        return textFilter(emailFilter, setEmailFilter, '邮箱')
+        return text(emailFilter, setEmailFilter, '检索邮箱')
       case 'phone':
-        return textFilter(phoneFilter, setPhoneFilter, '手机')
+        return text(phoneFilter, setPhoneFilter, '检索手机')
       case 'role':
         return (
-          <select
+          <HeaderFilterSelect
+            label={label}
             value={roleFilter}
-            onChange={(e) => {
+            onChange={(v) => {
               setPage(1)
-              setRoleFilter(e.target.value)
+              setRoleFilter(v)
             }}
-            className={selectClass}
-          >
-            <option value=''>全部角色</option>
-            <option value='1'>普通用户</option>
-            <option value='10'>管理员</option>
-            <option value='100'>超级管理员</option>
-          </select>
+            options={[
+              { label: '全部角色', value: '' },
+              { label: '普通用户', value: '1' },
+              { label: '管理员', value: '10' },
+              { label: '超级管理员', value: '100' },
+            ]}
+          />
         )
       case 'source':
         return (
-          <select
+          <HeaderFilterSelect
+            label={label}
             value={sourceFilter}
-            onChange={(e) => {
+            onChange={(v) => {
               setPage(1)
-              setSourceFilter(e.target.value)
+              setSourceFilter(v)
             }}
-            className={selectClass}
-          >
-            <option value=''>全部来源</option>
-            <option value='local'>自建</option>
-            <option value='ldap'>LDAP</option>
-          </select>
+            options={[
+              { label: '全部来源', value: '' },
+              { label: '自建', value: 'local' },
+              { label: 'LDAP', value: 'ldap' },
+            ]}
+          />
         )
       case 'status':
         return (
-          <select
+          <HeaderFilterSelect
+            label={label}
             value={statusFilter}
-            onChange={(e) => {
+            onChange={(v) => {
               setPage(1)
-              setStatusFilter(e.target.value)
+              setStatusFilter(v)
             }}
-            className={selectClass}
-          >
-            <option value=''>全部状态</option>
-            <option value='1'>可用</option>
-            <option value='0'>不可用</option>
-          </select>
+            options={[
+              { label: '全部状态', value: '' },
+              { label: '可用', value: '1' },
+              { label: '不可用', value: '0' },
+            ]}
+          />
         )
       case 'groups':
         return (
-          <select
+          <HeaderFilterSelect
+            label={label}
             value={groupFilter}
-            onChange={(e) => {
+            onChange={(v) => {
               setPage(1)
-              setGroupFilter(e.target.value)
+              setGroupFilter(v)
             }}
-            className={selectClass}
-          >
-            <option value=''>全部分组</option>
-            {(groupList.length > 0 ? groupList : ['default', 'vip', 'svip']).map(
-              (g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              )
-            )}
-          </select>
+            options={[
+              { label: '全部分组', value: '' },
+              ...(groupList.length > 0 ? groupList : ['default', 'vip', 'svip']).map(
+                (g) => ({ label: g, value: g })
+              ),
+            ]}
+          />
         )
       case 'plan':
         return (
-          <select
+          <HeaderFilterSelect
+            label={label}
             value={planFilter}
-            onChange={(e) => {
+            onChange={(v) => {
               setPage(1)
-              setPlanFilter(e.target.value)
+              setPlanFilter(v)
             }}
-            className={selectClass}
-          >
-            <option value=''>全部套餐</option>
-            <option value='none'>未分配套餐</option>
-            {planList.map((p) => (
-              <option key={p.id} value={String(p.id)}>
-                {p.title || `套餐 #${p.id}`}
-              </option>
-            ))}
-          </select>
+            options={[
+              { label: '全部套餐', value: '' },
+              { label: '未分配套餐', value: 'none' },
+              ...planList.map((p) => ({
+                label: p.title || `套餐 #${p.id}`,
+                value: String(p.id),
+              })),
+            ]}
+          />
         )
       case 'created_at':
         return (
-          <div className='flex w-full items-center gap-1'>
-            <input
-              type='date'
-              value={createdFrom}
-              onChange={(e) => {
-                setPage(1)
-                setCreatedFrom(e.target.value)
-              }}
-              aria-label='创建时间从'
-              className='border-border bg-background h-7 min-w-0 flex-1 rounded border px-1 text-[11px]'
-            />
-            <span className='text-muted-foreground text-[10px]'>~</span>
-            <input
-              type='date'
-              value={createdTo}
-              onChange={(e) => {
-                setPage(1)
-                setCreatedTo(e.target.value)
-              }}
-              aria-label='创建时间至'
-              className='border-border bg-background h-7 min-w-0 flex-1 rounded border px-1 text-[11px]'
-            />
-          </div>
+          <HeaderDateRangeFilter
+            label={label}
+            from={createdFrom}
+            to={createdTo}
+            onFromChange={(v) => {
+              setPage(1)
+              setCreatedFrom(v)
+            }}
+            onToChange={(v) => {
+              setPage(1)
+              setCreatedTo(v)
+            }}
+          />
         )
       default:
         return null
@@ -1365,16 +1409,6 @@ export function UsersPage() {
                 </Button>
               </>
             )}
-            <Button
-              size='sm'
-              variant='outline'
-              className='shrink-0'
-              disabled={selectingAll || total === 0}
-              onClick={() => void selectAllFiltered()}
-              title='勾选当前搜索/筛选条件下的全部用户（跨页）'
-            >
-              {selectingAll ? '全选中…' : '全选筛选结果'}
-            </Button>
             <span className='text-muted-foreground shrink-0 text-xs whitespace-nowrap'>
               共 {total} 人
             </span>
@@ -1442,14 +1476,6 @@ export function UsersPage() {
               <span className='font-medium'>
                 已选 {selectedIds.size} 人（可跨页批量操作）
               </span>
-              <Button
-                size='sm'
-                variant='outline'
-                disabled={selectingAll || total === 0}
-                onClick={() => void selectAllFiltered()}
-              >
-                {selectingAll ? '全选中…' : `全选筛选结果（${total} 人）`}
-              </Button>
               <Button
                 size='sm'
                 variant='outline'
@@ -1538,6 +1564,7 @@ export function UsersPage() {
                       type='checkbox'
                       aria-label='全选'
                       checked={allSelected}
+                      disabled={selectingAll}
                       onChange={toggleSelectAll}
                     />
                   </TableHead>
@@ -1553,25 +1580,8 @@ export function UsersPage() {
                         'group relative select-none whitespace-nowrap'
                       }
                     >
-                      <span
-                        className={`flex items-center gap-1 group-hover:opacity-0 group-focus-within:opacity-0 ${
-                          colFilterActive(col.id) ? 'text-primary' : ''
-                        }`}
-                      >
-                        {col.label}
-                        {colFilterActive(col.id) && (
-                          <span className='bg-primary inline-block size-1.5 rounded-full' />
-                        )}
-                      </span>
-                      {colFilterActive !== undefined && renderHeaderFilter(col.id) && (
-                        <div
-                          className={`bg-background absolute inset-y-0 left-0 z-20 hidden items-center gap-1 px-1 group-hover:flex group-focus-within:flex ${
-                            col.id === 'created_at' ? 'right-auto w-[270px]' : 'right-1.5'
-                          }`}
-                          onMouseDown={(event) => event.stopPropagation()}
-                        >
-                          {renderHeaderFilter(col.id)}
-                        </div>
+                      {renderHeaderFilter(col.id, col.label) ?? (
+                        <span>{col.label}</span>
                       )}
                       {col.id !== 'actions' && (
                         <span
