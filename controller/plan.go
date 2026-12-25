@@ -53,7 +53,8 @@ func SavePlan(c *gin.Context) {
 		Window7d:   payload.Window7d,
 		Window30d:  payload.Window30d,
 		CacheRatio: payload.CacheRatio,
-		ModelScope: payload.ModelScope,
+		// 套餐不再限制模型范围：忽略旧字段并清空
+		ModelScope: "",
 		GroupScope: payload.GroupScope,
 		Status:     payload.Status,
 	}

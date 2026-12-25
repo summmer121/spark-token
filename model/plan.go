@@ -398,10 +398,11 @@ func RecordPlanUsage(tokenId int, modelName, group string, promptTokens, complet
 	if err != nil || sub == nil || plan == nil {
 		return
 	}
-	// 不在套餐适用范围里的模型，既不拦截也不计量
-	if !plan.matchesModel(modelName) || !plan.matchesGroup(group) {
+	// 套餐对所有模型生效（不再按模型范围过滤）；逐步收敛到仅分组范围校验
+	if !plan.matchesGroup(group) {
 		return
 	}
+	_ = modelName
 	// prompt_tokens 已经包含缓存命中的部分，所以不能直接再加一遍：
 	// 先按比例替换掉缓存部分，再计入总量。
 	cache := int64(cacheTokens)
@@ -447,7 +448,9 @@ func CheckPlanQuota(tokenId int, modelName, group string) *PlanQuotaError {
 	if err != nil || sub == nil || plan == nil {
 		return nil
 	}
-	if !plan.matchesModel(modelName) || !plan.matchesGroup(group) {
+	// 套餐对所有模型生效（不再按模型范围过滤）
+	_ = modelName
+	if !plan.matchesGroup(group) {
 		return nil
 	}
 	now := common.GetTimestamp()

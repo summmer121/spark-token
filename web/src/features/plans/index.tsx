@@ -317,18 +317,6 @@ export function PlansPage() {
                 </select>
               </label>
             </div>
-            <div className='grid gap-1.5'>
-              <span className='text-sm font-medium'>{t('Model scope')}</span>
-              <input
-                value={editing.model_scope ?? ''}
-                placeholder='deepseek-v4.1-flash, qwen4-35b'
-                onChange={(event) => setEditing({ ...editing, model_scope: event.target.value })}
-                className='border-border bg-background h-8 rounded-md border px-2 text-sm'
-              />
-              <span className='text-muted-foreground text-[11px]'>
-                {t('Comma separated, empty means all models')}
-              </span>
-            </div>
           </div>
         )}
       </Dialog>
