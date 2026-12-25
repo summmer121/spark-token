@@ -72,6 +72,10 @@ function fieldClass() {
   return 'border-border bg-background h-8 w-full rounded-md border px-2 text-sm'
 }
 
+function compactControlClass() {
+  return 'border-border bg-background h-8 shrink-0 rounded-md border px-2 text-sm'
+}
+
 type ColumnId =
   | 'username'
   | 'display_name'
@@ -538,7 +542,9 @@ export function UsersPage() {
   }
 
   const runBulkPlan = async () => {
-    const targets = users.filter((u) => selectedIds.has(u.id) && u.key_id > 0)
+    const targets = users.filter(
+      (u) => selectedIds.has(u.id) && u.key_id > 0 && u.role < 10
+    )
     if (bulkPlanId <= 0) {
       toast.error('请选择套餐')
       return
@@ -630,6 +636,11 @@ export function UsersPage() {
       case 'department':
         return u.department || '-'
       case 'groups':
+        if (u.role >= 10) {
+          return (
+            <span className='text-muted-foreground text-xs'>全部（管理员）</span>
+          )
+        }
         return (
           <span className='flex flex-wrap gap-1'>
             {(u.auto_groups ?? []).length > 0 ? (
@@ -683,13 +694,15 @@ export function UsersPage() {
       case 'plan':
         return (
           <span className='truncate' title={u.plan_title || '-'}>
-            {u.plan_title || '-'}
+            {u.role >= 10 ? '不限' : u.plan_title || '-'}
           </span>
         )
       case 'plan_expires_at':
         return (
           <span className='truncate'>
-            {fmtPlanExpiry(u.plan_expires_at, u.plan_title)}
+            {u.role >= 10
+              ? '永久'
+              : fmtPlanExpiry(u.plan_expires_at, u.plan_title)}
           </span>
         )
       case 'today_tokens':
@@ -822,7 +835,7 @@ export function UsersPage() {
           </div>
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
-          <div className='mb-3 flex flex-wrap items-center gap-2'>
+          <div className='mb-3 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1'>
             <input
               value={keyword}
               onChange={(e) => {
@@ -830,7 +843,7 @@ export function UsersPage() {
                 setKeyword(e.target.value)
               }}
               placeholder='搜索 用户名 / 姓名 / 邮箱 / 手机 / 部门'
-              className={fieldClass() + ' max-w-xs'}
+              className={compactControlClass() + ' w-52'}
             />
             <select
               value={statusFilter}
@@ -838,7 +851,7 @@ export function UsersPage() {
                 setPage(1)
                 setStatusFilter(e.target.value)
               }}
-              className={fieldClass() + ' w-24'}
+              className={compactControlClass() + ' w-[104px]'}
             >
               <option value=''>全部状态</option>
               <option value='1'>启用</option>
@@ -850,7 +863,7 @@ export function UsersPage() {
                 setPage(1)
                 setGroupFilter(e.target.value)
               }}
-              className={fieldClass() + ' w-28'}
+              className={compactControlClass() + ' w-[112px]'}
             >
               <option value=''>全部分组</option>
               {(groupList.length > 0
@@ -868,7 +881,7 @@ export function UsersPage() {
                 setPage(1)
                 setRoleFilter(e.target.value)
               }}
-              className={fieldClass() + ' w-28'}
+              className={compactControlClass() + ' w-[112px]'}
             >
               <option value=''>全部角色</option>
               <option value='1'>普通用户</option>
@@ -881,17 +894,19 @@ export function UsersPage() {
                 setPage(1)
                 setLoginFilter(e.target.value)
               }}
-              className={fieldClass() + ' w-28'}
+              className={compactControlClass() + ' w-[112px]'}
             >
               <option value=''>全部登录权限</option>
               <option value='0'>允许登录</option>
               <option value='1'>禁止登录</option>
             </select>
-            <span className='text-muted-foreground text-xs'>共 {total} 人</span>
+            <span className='text-muted-foreground shrink-0 text-xs whitespace-nowrap'>
+              共 {total} 人
+            </span>
             <Button
               size='sm'
               variant='outline'
-              className='ml-auto'
+              className='ml-auto shrink-0'
               disabled={!fixedLayout}
               onClick={resetColumnWidths}
               title='恢复自适应列宽'
@@ -1225,10 +1240,15 @@ export function UsersPage() {
                 className={fieldClass()}
               />
             </label>
-            <div className='grid gap-1.5'>
-              <span className='text-sm font-medium'>
-                绑定分组（可多选，用户可用模型 = 这些分组在「分组管理」里的模型并集）
-              </span>
+            {(editing.role ?? 1) >= 10 ? (
+              <div className='bg-muted/40 text-muted-foreground rounded-md border border-dashed p-3 text-xs'>
+                平台管理员不受套餐、限量、分组绑定等规则限制，无需设置分组与套餐。
+              </div>
+            ) : (
+              <div className='grid gap-1.5'>
+                <span className='text-sm font-medium'>
+                  绑定分组（可多选，用户可用模型 = 这些分组在「分组管理」里的模型并集）
+                </span>
               <div className='flex flex-wrap gap-2'>
                 {(groupList.length > 0 ? groupList : ['default', 'vip']).map(
                   (g) => {
@@ -1248,9 +1268,10 @@ export function UsersPage() {
                       </button>
                     )
                   }
-                )}
+                  )}
+                </div>
               </div>
-            </div>
+            )}
             <label className='grid gap-1.5'>
               <span className='text-sm font-medium'>角色（是否管理员）</span>
               <select

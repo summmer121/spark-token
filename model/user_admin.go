@@ -542,7 +542,7 @@ func BulkSetUsersAutoGroups(ids []int, groups []string) (int, error) {
 	}
 	targets := make([]int, 0, len(users))
 	for _, user := range users {
-		if user.Role >= common.RoleRootUser {
+		if user.Role >= common.RoleAdminUser {
 			continue
 		}
 		targets = append(targets, user.Id)

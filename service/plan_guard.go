@@ -52,6 +52,10 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.N
 	if relayInfo == nil || relayInfo.IsPlayground || relayInfo.TokenId <= 0 {
 		return nil
 	}
+	// 平台管理员不受套餐 / 限量规则限制
+	if relayInfo.UserId > 0 && model.IsAdmin(relayInfo.UserId) {
+		return nil
+	}
 	token, tokenErr := model.GetTokenById(relayInfo.TokenId)
 	if tokenErr == nil && token != nil {
 		switch model.NormalizeBillingMode(token.BillingMode) {

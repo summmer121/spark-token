@@ -688,7 +688,7 @@ func AdminBulkSetUserLoginAccess(c *gin.Context) {
 			skipped++
 			continue
 		}
-		if target.Role >= common.RoleRootUser {
+		if target.Role >= common.RoleAdminUser {
 			skipped++
 			continue
 		}
