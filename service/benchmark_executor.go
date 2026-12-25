@@ -146,7 +146,39 @@ func executeBenchmark(ctx context.Context, b *model.Benchmark) {
 		return
 	}
 
-	tune := runBenchmarkAutoTune(ctx, runner.cfg, runner.runPoint)
+	persistPoint := func(ctx context.Context, concurrency int) BenchmarkPointResult {
+		result := runner.runPoint(ctx, concurrency)
+		point := &model.BenchmarkPoint{
+			BenchmarkId:      b.Id,
+			Seq:              result.Seq,
+			Concurrency:      result.Concurrency,
+			Requests:         result.Requests,
+			Successes:        result.Successes,
+			Errors:           result.Errors,
+			ErrorSample:      result.ErrorSample,
+			PassedSLO:        result.PassedSLO,
+			DurationMs:       result.DurationMs,
+			PromptTokens:     result.PromptTokens,
+			CompletionTokens: result.CompletionTokens,
+			CacheTokens:      result.CacheTokens,
+			RequestsPerSec:   result.RequestsPerSec,
+			OutputTps:        result.OutputTps,
+			InputTps:         result.InputTps,
+			TotalTps:         result.TotalTps,
+			TtftAvgMs:        result.TtftAvgMs,
+			TtftP95Ms:        result.TtftP95Ms,
+			TtftP99Ms:        result.TtftP99Ms,
+			TpotAvgMs:        result.TpotAvgMs,
+			TpotP95Ms:        result.TpotP95Ms,
+			LatencyAvgMs:     result.LatencyAvgMs,
+			LatencyP95Ms:     result.LatencyP95Ms,
+		}
+		if err := model.CreateBenchmarkPoint(point); err != nil {
+			common.SysError(common.LogText("benchmark #%d save point failed: %s", b.Id, err.Error()))
+		}
+		return result
+	}
+	tune := runBenchmarkAutoTune(ctx, runner.cfg, persistPoint)
 
 	summary, _ := common.Marshal(map[string]any{
 		"stop_reason":      tune.StopReason,
