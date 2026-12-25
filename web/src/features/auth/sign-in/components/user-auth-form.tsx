@@ -38,7 +38,12 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { login, wechatLoginByCode } from '@/features/auth/api'
+import {
+  getLoginProviders,
+  login,
+  loginLdap,
+  wechatLoginByCode,
+} from '@/features/auth/api'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { loginFormSchema } from '@/features/auth/constants'
@@ -92,6 +97,7 @@ export function UserAuthForm({
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
   const [isWeChatSubmitting, setIsWeChatSubmitting] = useState(false)
   const [turnstileWidgetKey, setTurnstileWidgetKey] = useState(0)
+  const [ldapLoginEnabled, setLdapLoginEnabled] = useState(false)
   const legalConsentErrorMessage = t('Please agree to the legal terms first')
   const loginFailedMessage = t('Login failed')
 
@@ -142,6 +148,12 @@ export function UserAuthForm({
       setAgreedToLegal(true)
     }
   }, [requiresLegalConsent])
+
+  useEffect(() => {
+    getLoginProviders()
+      .then((providers) => setLdapLoginEnabled(Boolean(providers?.ldap_enabled)))
+      .catch(() => setLdapLoginEnabled(false))
+  }, [])
 
   useEffect(() => {
     detectPasskeySupport()
@@ -200,7 +212,28 @@ export function UserAuthForm({
           toast.success(t('Welcome back!'))
         }
       } else {
-        handleServerError(createServerError(res, loginFailedMessage))
+        // 自适应登录：本地账号校验未通过时，若开启 LDAP 则用同一份账号密码再尝试 LDAP 校验
+        let ldapHandled = false
+        if (ldapLoginEnabled) {
+          try {
+            const ldapRes = await loginLdap({
+              username: data.username,
+              password: data.password,
+            })
+            if (ldapRes?.success) {
+              form.setValue('password', '')
+              if (await handleLoginResult(ldapRes.data, redirectTo)) {
+                toast.success(t('Welcome back!'))
+              }
+              ldapHandled = true
+            }
+          } catch {
+            // LDAP 校验异常时继续展示本地登录错误
+          }
+        }
+        if (!ldapHandled) {
+          handleServerError(createServerError(res, loginFailedMessage))
+        }
       }
     } catch (error: unknown) {
       // A throttled login is not a credential problem: say so, or the operator

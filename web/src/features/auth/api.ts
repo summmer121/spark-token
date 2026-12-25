@@ -86,6 +86,33 @@ export async function login(payload: LoginPayload): Promise<LoginResponse> {
   }
 }
 
+export type LoginProviders = {
+  ldap_enabled: boolean
+  cas_enabled: boolean
+  cas_login_url: string
+}
+
+export async function getLoginProviders(): Promise<LoginProviders | null> {
+  try {
+    const res = await api.get<{ success: boolean; data: LoginProviders }>(
+      '/api/user/login/providers'
+    )
+    return res.data?.data ?? null
+  } catch {
+    return null
+  }
+}
+
+/** LDAP 账号密码登录（由统一登录表单自动兜底调用，不再单独区分入口） */
+export async function loginLdap(payload: { username: string; password: string }) {
+  const res = await api.post<LoginResponse>(
+    '/api/user/login/ldap',
+    { username: payload.username, password: payload.password },
+    { skipAuthRefresh: true }
+  )
+  return res.data
+}
+
 // Two-factor authentication login
 export async function login2fa(payload: TwoFAPayload) {
   const res = await api.post<Login2FAResponse>('/api/user/login/2fa', payload, {
