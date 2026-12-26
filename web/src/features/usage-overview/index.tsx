@@ -1,23 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
 import { useTranslation } from 'react-i18next'
 
+import {
+  DataTableBulkActions,
+  DataTablePage,
+  useDataTable,
+} from '@/components/data-table'
 import { SectionPageLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { formatLogQuota } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
@@ -68,75 +67,149 @@ function UsageTable(props: {
   showLastUsed?: boolean
 }) {
   const { t } = useTranslation()
-  const columns = props.showLastUsed ? 8 : 7
+  const columns = useMemo<ColumnDef<UsageOverviewMetric>[]>(
+    () => [
+      {
+        id: 'select',
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected()}
+            indeterminate={table.getIsSomePageRowsSelected()}
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label='全选'
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label='选择行'
+          />
+        ),
+        size: 40,
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'label',
+        header: props.firstColumn,
+        size: 200,
+        meta: { label: props.firstColumn, mobileTitle: true },
+        cell: ({ row }) => <span className='block max-w-[16rem] truncate font-medium'>{row.original.label}</span>,
+      },
+      {
+        accessorKey: 'requests',
+        header: () => <span className='block text-right'>{t('Requests')}</span>,
+        size: 90,
+        meta: { label: t('Requests') },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatCount(row.original.requests)}</span>,
+      },
+      {
+        accessorKey: 'prompt_tokens',
+        header: () => <span className='block text-right'>{t('Input tokens')}</span>,
+        size: 110,
+        meta: { label: t('Input tokens') },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatTokens(row.original.prompt_tokens)}</span>,
+      },
+      {
+        accessorKey: 'completion_tokens',
+        header: () => <span className='block text-right'>{t('Output tokens')}</span>,
+        size: 110,
+        meta: { label: t('Output tokens') },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatTokens(row.original.completion_tokens)}</span>,
+      },
+      {
+        accessorKey: 'cache_tokens',
+        header: () => <span className='block text-right'>{t('Cache tokens')}</span>,
+        size: 130,
+        meta: { label: t('Cache tokens') },
+        cell: ({ row }) => (
+          <span className='block text-right tabular-nums'>
+            {formatTokens(row.original.cache_tokens)}
+            <span className='text-muted-foreground ml-1 text-xs'>{formatRate(row.original.cache_hit_rate)}</span>
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'total_tokens',
+        header: () => <span className='block text-right'>{t('Total tokens')}</span>,
+        size: 120,
+        meta: { label: t('Total tokens') },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatTokens(row.original.total_tokens)}</span>,
+      },
+      {
+        accessorKey: 'quota',
+        header: () => <span className='block text-right'>{t('Cost')}</span>,
+        size: 100,
+        meta: { label: t('Cost') },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatLogQuota(row.original.quota)}</span>,
+      },
+      ...(props.showLastUsed
+        ? ([
+            {
+              accessorKey: 'last_used_at',
+              header: () => <span className='block text-right'>{t('Last active')}</span>,
+              size: 110,
+              meta: { label: t('Last active') },
+              cell: ({ row }: { row: { original: UsageOverviewMetric } }) => (
+                <span className='text-muted-foreground block text-right text-xs tabular-nums'>
+                  {formatDay(row.original.last_used_at)}
+                </span>
+              ),
+            },
+          ] as ColumnDef<UsageOverviewMetric>[])
+        : []),
+    ],
+    [props.firstColumn, props.showLastUsed, t]
+  )
+
+  const { table } = useDataTable({
+    data: props.rows,
+    columns,
+    getRowId: (row) => row.label,
+    enableRowSelection: true,
+    enableColumnResizing: true,
+    columnVisibilityStorageKey: `usage-overview:${props.title}:visibility`,
+    columnSizingStorageKey: `usage-overview:${props.title}:sizing`,
+    initialPagination: { pageIndex: 0, pageSize: 20 },
+  })
+
+  const exportSelected = () => {
+    const rows = table.getSelectedRowModel().rows.map((row) => row.original)
+    if (rows.length === 0) return
+    const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `usage-overview-${rows.length}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    table.resetRowSelection()
+  }
+
   return (
     <Card className='mt-4'>
       <CardHeader>
         <CardTitle className='text-sm font-medium'>{props.title}</CardTitle>
       </CardHeader>
-      <CardContent className='overflow-x-auto'>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{props.firstColumn}</TableHead>
-              <TableHead className='text-right'>{t('Requests')}</TableHead>
-              <TableHead className='text-right'>{t('Input tokens')}</TableHead>
-              <TableHead className='text-right'>{t('Output tokens')}</TableHead>
-              <TableHead className='text-right'>{t('Cache tokens')}</TableHead>
-              <TableHead className='text-right'>{t('Total tokens')}</TableHead>
-              <TableHead className='text-right'>{t('Cost')}</TableHead>
-              {props.showLastUsed ? (
-                <TableHead className='text-right'>{t('Last active')}</TableHead>
-              ) : null}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {props.rows.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={columns}
-                  className='text-muted-foreground py-6 text-center text-sm'
-                >
-                  {t('No usage in this range')}
-                </TableCell>
-              </TableRow>
-            ) : (
-              props.rows.map((row) => (
-                <TableRow key={row.label}>
-                  <TableCell className='max-w-[16rem] truncate font-medium'>
-                    {row.label}
-                  </TableCell>
-                  <TableCell className='text-right tabular-nums'>
-                    {formatCount(row.requests)}
-                  </TableCell>
-                  <TableCell className='text-right tabular-nums'>
-                    {formatTokens(row.prompt_tokens)}
-                  </TableCell>
-                  <TableCell className='text-right tabular-nums'>
-                    {formatTokens(row.completion_tokens)}
-                  </TableCell>
-                  <TableCell className='text-right tabular-nums'>
-                    {formatTokens(row.cache_tokens)}
-                    <span className='text-muted-foreground ml-1 text-xs'>
-                      {formatRate(row.cache_hit_rate)}
-                    </span>
-                  </TableCell>
-                  <TableCell className='text-right tabular-nums'>
-                    {formatTokens(row.total_tokens)}
-                  </TableCell>
-                  <TableCell className='text-right tabular-nums'>
-                    {formatLogQuota(row.quota)}
-                  </TableCell>
-                  {props.showLastUsed ? (
-                    <TableCell className='text-muted-foreground text-right text-xs'>
-                      {formatDay(row.last_used_at)}
-                    </TableCell>
-                  ) : null}
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+      <CardContent>
+        <DataTablePage
+          table={table}
+          columns={columns}
+          emptyTitle={t('No usage in this range')}
+          applyHeaderSize
+          fixedHeight={false}
+          paginationInFooter={false}
+          toolbarProps={{ searchPlaceholder: `搜索${props.firstColumn}…`, searchKey: 'label' }}
+          bulkActions={
+            <DataTableBulkActions table={table} entityName='usage-row'>
+              <Button size='sm' variant='outline' onClick={exportSelected}>
+                批量导出所选 JSON
+              </Button>
+            </DataTableBulkActions>
+          }
+        />
       </CardContent>
     </Card>
   )

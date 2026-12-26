@@ -1,22 +1,17 @@
 import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ColumnDef } from '@tanstack/react-table'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
+import { DataTableBulkActions, DataTablePage, useDataTable } from '@/components/data-table'
+import { Dialog } from '@/components/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/dialog'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   deletePlan,
   fetchPlans,
@@ -26,7 +21,6 @@ import {
 
 import { fromM, formatM, toM } from './format'
 import { SubscriptionsContent } from './subscriptions'
-import { ColumnResizer, useColumnResize } from '@/hooks/use-column-resize'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 function fmtTokens(value: number): string {
@@ -65,12 +59,11 @@ export function PlansPage() {
   }
   const [editing, setEditing] = useState<Partial<Plan> | null>(null)
   // 窗口额度用文本编辑，允许清空后重新输入（数字受控时删 0 会被重置，无法自定义）
-  const planColumns = ['name', 'type', 'w5h', 'w1d', 'w7d', 'w30d', 'wallet', 'cache', 'status', 'actions']
   const quotaPerUnit = useSystemConfigStore(
     (state) => state.config.currency?.quotaPerUnit || 500000
   )
   const [walletUsdText, setWalletUsdText] = useState('')
-  const { ColGroup, resizerProps, tableStyle } = useColumnResize('plan-templates', planColumns)
+  const [columnFilters, setColumnFilters] = useState<{ id: string; value: unknown }[]>([])
   const [windowText, setWindowText] = useState<Record<string, string>>({})
   const initWindowText = (plan?: Partial<Plan>) => {
     const next: Record<string, string> = {}
@@ -170,88 +163,18 @@ export function PlansPage() {
         {tab === 'subs' ? (
           <SubscriptionsContent />
         ) : (
-        <div className='overflow-x-auto rounded-lg border'>
-          <Table style={tableStyle}>
-            <ColGroup />
-            <TableHeader>
-              <TableRow>
-                <TableHead className='relative'>{t('Name')}<ColumnResizer {...resizerProps('name')} /></TableHead>
-                <TableHead className='relative'>{'计费方式'}<ColumnResizer {...resizerProps('type')} /></TableHead>
-                <TableHead className='relative text-right'>5h<ColumnResizer {...resizerProps('w5h')} /></TableHead>
-                <TableHead className='relative text-right'>1d<ColumnResizer {...resizerProps('w1d')} /></TableHead>
-                <TableHead className='relative text-right'>7d<ColumnResizer {...resizerProps('w7d')} /></TableHead>
-                <TableHead className='relative text-right'>30d<ColumnResizer {...resizerProps('w30d')} /></TableHead>
-                <TableHead className='relative text-right'>{'钱包余额'}<ColumnResizer {...resizerProps('wallet')} /></TableHead>
-                <TableHead className='relative text-right'>{t('Cache ratio')}<ColumnResizer {...resizerProps('cache')} /></TableHead>
-                <TableHead className='relative'>{t('Status')}<ColumnResizer {...resizerProps('status')} /></TableHead>
-                <TableHead className='relative text-right'>{t('Actions')}<ColumnResizer {...resizerProps('actions')} /></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={10} className='text-muted-foreground py-6 text-center text-sm'>
-                    {t('Loading')}
-                  </TableCell>
-                </TableRow>
-              ) : plans.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={10} className='text-muted-foreground py-6 text-center text-sm'>
-                    {t('No plans yet')}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                plans.map((plan) => {
-                  const isWallet = (plan.billing_type ?? 'token') === 'wallet'
-                  const walletUsd = Number(plan.wallet_quota ?? 0) / quotaPerUnit
-                  return (
-                  <TableRow key={plan.id}>
-                    <TableCell className='font-medium'>{plan.title}</TableCell>
-                    <TableCell>
-                      <Badge variant={isWallet ? 'default' : 'secondary'}>
-                        {isWallet ? '钱包余额' : '按 Token 量'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='text-right tabular-nums'>{isWallet ? '—' : fmtTokens(plan.window_5h)}</TableCell>
-                    <TableCell className='text-right tabular-nums'>{isWallet ? '—' : fmtTokens(plan.window_1d)}</TableCell>
-                    <TableCell className='text-right tabular-nums'>{isWallet ? '—' : fmtTokens(plan.window_7d)}</TableCell>
-                    <TableCell className='text-right tabular-nums'>{isWallet ? '—' : fmtTokens(plan.window_30d)}</TableCell>
-                    <TableCell className='text-right tabular-nums'>
-                      {isWallet ? `$${walletUsd.toFixed(2)}` : '—'}
-                    </TableCell>
-                    <TableCell className='text-right tabular-nums'>
-                      {Math.round((plan.cache_ratio ?? 1) * 100)}%
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={plan.status === 1 ? 'secondary' : 'outline'}>
-                        {plan.status === 1 ? t('Enabled') : t('Disabled')}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='text-right'>
-                      <div className='flex justify-end gap-1'>
-                        <Button size='icon' variant='ghost' onClick={() => {
-                          setEditing(plan)
-                          initWindowText(plan)
-                        }}>
-                          <Pencil className='size-4' />
-                        </Button>
-                        <Button
-                          size='icon'
-                          variant='ghost'
-                          className='text-destructive'
-                          onClick={() => void remove(plan)}
-                        >
-                          <Trash2 className='size-4' />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                  )
-                })
-              )}
-            </TableBody>
-          </Table>
-        </div>
+        <PlansTable
+          plans={plans}
+          isLoading={isLoading}
+          quotaPerUnit={quotaPerUnit}
+          columnFilters={columnFilters}
+          onColumnFiltersChange={setColumnFilters}
+          onEdit={(plan) => {
+            setEditing(plan)
+            initWindowText(plan)
+          }}
+          onDelete={(plan) => void remove(plan)}
+        />
         )}
       </SectionPageLayout.Content>
     </SectionPageLayout>
@@ -387,5 +310,270 @@ export function PlansPage() {
         )}
       </Dialog>
     </>
+  )
+}
+
+
+function PlansTable(props: {
+  plans: Plan[]
+  isLoading: boolean
+  quotaPerUnit: number
+  columnFilters: { id: string; value: unknown }[]
+  onColumnFiltersChange: (filters: { id: string; value: unknown }[]) => void
+  onEdit: (plan: Plan) => void
+  onDelete: (plan: Plan) => void
+}) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [busy, setBusy] = useState(false)
+
+  const columns = useMemo<ColumnDef<Plan>[]>(
+    () => [
+      {
+        id: 'select',
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected()}
+            indeterminate={table.getIsSomePageRowsSelected()}
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label={t('Select all')}
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label={t('Select row')}
+          />
+        ),
+        size: 40,
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'title',
+        header: t('Name'),
+        size: 220,
+        meta: { label: t('Name'), mobileTitle: true },
+        cell: ({ row }) => <span className='font-medium'>{row.original.title}</span>,
+      },
+      {
+        id: 'billing_type',
+        accessorFn: (plan) => ((plan.billing_type ?? 'token') === 'wallet' ? 'wallet' : 'token'),
+        header: () => '计费方式',
+        size: 110,
+        filterFn: (row, id, value) => String(row.getValue(id)) === String(value),
+        meta: { label: '计费方式' },
+        cell: ({ row }) => {
+          const isWallet = (row.original.billing_type ?? 'token') === 'wallet'
+          return <Badge variant={isWallet ? 'default' : 'secondary'}>{isWallet ? '钱包余额' : '按 Token 量'}</Badge>
+        },
+      },
+      {
+        id: 'window_5h',
+        accessorKey: 'window_5h',
+        header: () => <span className='block text-right'>5h</span>,
+        size: 100,
+        meta: { label: '5h' },
+        cell: ({ row }) => {
+          const isWallet = (row.original.billing_type ?? 'token') === 'wallet'
+          return <span className='block text-right tabular-nums'>{isWallet ? '—' : fmtTokens(row.original.window_5h)}</span>
+        },
+      },
+      {
+        id: 'window_1d',
+        accessorKey: 'window_1d',
+        header: () => <span className='block text-right'>1d</span>,
+        size: 100,
+        meta: { label: '1d' },
+        cell: ({ row }) => {
+          const isWallet = (row.original.billing_type ?? 'token') === 'wallet'
+          return <span className='block text-right tabular-nums'>{isWallet ? '—' : fmtTokens(row.original.window_1d)}</span>
+        },
+      },
+      {
+        id: 'window_7d',
+        accessorKey: 'window_7d',
+        header: () => <span className='block text-right'>7d</span>,
+        size: 100,
+        meta: { label: '7d' },
+        cell: ({ row }) => {
+          const isWallet = (row.original.billing_type ?? 'token') === 'wallet'
+          return <span className='block text-right tabular-nums'>{isWallet ? '—' : fmtTokens(row.original.window_7d)}</span>
+        },
+      },
+      {
+        id: 'window_30d',
+        accessorKey: 'window_30d',
+        header: () => <span className='block text-right'>30d</span>,
+        size: 100,
+        meta: { label: '30d' },
+        cell: ({ row }) => {
+          const isWallet = (row.original.billing_type ?? 'token') === 'wallet'
+          return <span className='block text-right tabular-nums'>{isWallet ? '—' : fmtTokens(row.original.window_30d)}</span>
+        },
+      },
+      {
+        id: 'wallet',
+        header: () => <span className='block text-right'>钱包余额</span>,
+        size: 110,
+        meta: { label: '钱包余额' },
+        cell: ({ row }) => {
+          const isWallet = (row.original.billing_type ?? 'token') === 'wallet'
+          const usd = Number(row.original.wallet_quota ?? 0) / (props.quotaPerUnit || 500000)
+          return <span className='block text-right tabular-nums'>{isWallet ? `$${usd.toFixed(2)}` : '—'}</span>
+        },
+      },
+      {
+        id: 'cache_ratio',
+        accessorKey: 'cache_ratio',
+        header: () => <span className='block text-right'>{t('Cache ratio')}</span>,
+        size: 100,
+        meta: { label: t('Cache ratio') },
+        cell: ({ row }) => (
+          <span className='block text-right tabular-nums'>{Math.round((row.original.cache_ratio ?? 1) * 100)}%</span>
+        ),
+      },
+      {
+        id: 'status',
+        accessorFn: (plan) => (plan.status === 1 ? 'enabled' : 'disabled'),
+        header: t('Status'),
+        size: 90,
+        filterFn: (row, id, value) => String(row.getValue(id)) === String(value),
+        meta: { label: t('Status') },
+        cell: ({ row }) => (
+          <Badge variant={row.original.status === 1 ? 'secondary' : 'outline'}>
+            {row.original.status === 1 ? t('Enabled') : t('Disabled')}
+          </Badge>
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <span className='block text-right'>{t('Actions')}</span>,
+        size: 100,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { label: t('Actions'), mobileHidden: true },
+        cell: ({ row }) => (
+          <div className='flex justify-end gap-1'>
+            <Button
+              size='icon'
+              variant='ghost'
+              onClick={() => props.onEdit(row.original)}
+              aria-label={t('Edit plan')}
+              title={t('Edit plan')}
+            >
+              <Pencil className='size-4' />
+            </Button>
+            <Button
+              size='icon'
+              variant='ghost'
+              className='text-destructive'
+              onClick={() => props.onDelete(row.original)}
+              aria-label={t('Delete')}
+              title={t('Delete')}
+            >
+              <Trash2 className='size-4' />
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [props, t]
+  )
+
+  const { table } = useDataTable({
+    data: props.plans,
+    columns,
+    getRowId: (plan) => String(plan.id),
+    enableRowSelection: true,
+    enableColumnResizing: true,
+    columnVisibilityStorageKey: 'plans:templates:column-visibility',
+    columnSizingStorageKey: 'plans:templates:column-sizing',
+    columnFilters: props.columnFilters as never,
+    onColumnFiltersChange: props.onColumnFiltersChange as never,
+    initialPagination: { pageIndex: 0, pageSize: 20 },
+  })
+
+  const runBulk = async (action: 'enable' | 'disable' | 'delete') => {
+    const rows = table.getSelectedRowModel().rows.map((row) => row.original)
+    if (rows.length === 0) return
+    if (action === 'delete' && !window.confirm(`确认删除所选 ${rows.length} 个套餐？仍有生效订阅的套餐会被跳过。`)) return
+    setBusy(true)
+    let ok = 0
+    const errors: string[] = []
+    try {
+      for (const plan of rows) {
+        try {
+          if (action === 'delete') await deletePlan(plan.id)
+          else await savePlan({ ...plan, status: action === 'enable' ? 1 : 0 })
+          ok++
+        } catch (error) {
+          errors.push(`${plan.title}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      if (ok > 0) toast.success(`已处理 ${ok} 个套餐`)
+      if (errors.length > 0) toast.error(errors[0])
+      table.resetRowSelection()
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['plans'] }),
+        queryClient.invalidateQueries({ queryKey: ['token-plan-status'] }),
+        queryClient.invalidateQueries({ queryKey: ['plan-quota-overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['billing-overview'] }),
+      ])
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <DataTablePage
+      table={table}
+      columns={columns}
+      isLoading={props.isLoading}
+      emptyTitle={t('No plans yet')}
+      applyHeaderSize
+      fixedHeight={false}
+      paginationInFooter={false}
+      toolbarProps={{
+        searchPlaceholder: '搜索套餐名称…',
+        searchKey: 'title',
+        filters: [
+          {
+            columnId: 'billing_type',
+            title: '计费方式',
+            singleSelect: true,
+            options: [
+              { label: '按 Token 量', value: 'token' },
+              { label: '钱包余额', value: 'wallet' },
+            ],
+          },
+          {
+            columnId: 'status',
+            title: t('Status'),
+            singleSelect: true,
+            options: [
+              { label: t('Enabled'), value: 'enabled' },
+              { label: t('Disabled'), value: 'disabled' },
+            ],
+          },
+        ],
+        onReset: () => props.onColumnFiltersChange([]),
+      }}
+      bulkActions={
+        <DataTableBulkActions table={table} entityName='plan'>
+          <Button size='sm' variant='outline' disabled={busy} onClick={() => void runBulk('enable')}>
+            批量启用
+          </Button>
+          <Button size='sm' variant='outline' disabled={busy} onClick={() => void runBulk('disable')}>
+            批量禁用
+          </Button>
+          <Button size='sm' variant='destructive' disabled={busy} onClick={() => void runBulk('delete')}>
+            批量删除
+          </Button>
+        </DataTableBulkActions>
+      }
+    />
   )
 }

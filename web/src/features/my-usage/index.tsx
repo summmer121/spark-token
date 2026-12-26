@@ -1,16 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
 
 import { SectionPageLayout } from '@/components/layout'
-import { Badge } from '@/components/ui/badge'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+  DataTableBulkActions,
+  DataTablePage,
+  useDataTable,
+} from '@/components/data-table'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   ComboUsageChart,
   type ComboBar,
@@ -525,75 +525,144 @@ export function MyUsagePage() {
             <h3 className='mb-2 text-sm font-semibold'>
               最近 {rangeDays} 天模型用量
             </h3>
-            <div className='overflow-x-auto rounded-lg border'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>模型</TableHead>
-                    <TableHead className='text-right'>Tokens</TableHead>
-                    <TableHead className='text-right'>输入</TableHead>
-                    <TableHead className='text-right'>输出</TableHead>
-                    <TableHead className='text-right'>缓存</TableHead>
-                    <TableHead className='text-right'>请求数</TableHead>
-                    <TableHead className='text-right'>平均 TTFT</TableHead>
-                    <TableHead className='text-right'>平均耗时</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {insightsLoading ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={8}
-                        className='text-muted-foreground py-6 text-center text-sm'
-                      >
-                        加载中…
-                      </TableCell>
-                    </TableRow>
-                  ) : modelRows.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={8}
-                        className='text-muted-foreground py-6 text-center text-sm'
-                      >
-                        暂无数据
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    modelRows.map((m) => (
-                      <TableRow key={m.model_name}>
-                        <TableCell className='font-medium'>
-                          {m.model_name}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {fmtTokens(m.tokens)}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {fmtTokens(m.prompt_tokens)}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {fmtTokens(m.completion_tokens)}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {fmtTokens(m.cache_tokens)}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {m.requests}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {fmtMs(m.avg_ttft_ms)}
-                        </TableCell>
-                        <TableCell className='text-right tabular-nums'>
-                          {fmtMs(m.avg_latency_ms)}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+            <ModelUsageTable rows={modelRows} loading={insightsLoading} />
           </div>
         </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>
+  )
+}
+
+
+function ModelUsageTable(props: { rows: ModelInsight[]; loading: boolean }) {
+  const columns = useMemo<ColumnDef<ModelInsight>[]>(
+    () => [
+      {
+        id: 'select',
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected()}
+            indeterminate={table.getIsSomePageRowsSelected()}
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label='全选'
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label='选择行'
+          />
+        ),
+        size: 40,
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'model_name',
+        header: '模型',
+        size: 240,
+        meta: { label: '模型', mobileTitle: true },
+        cell: ({ row }) => <span className='font-medium'>{row.original.model_name}</span>,
+      },
+      {
+        accessorKey: 'tokens',
+        header: () => <span className='block text-right'>Tokens</span>,
+        size: 110,
+        meta: { label: 'Tokens' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{fmtTokens(row.original.tokens)}</span>,
+      },
+      {
+        accessorKey: 'prompt_tokens',
+        header: () => <span className='block text-right'>输入</span>,
+        size: 110,
+        meta: { label: '输入' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{fmtTokens(row.original.prompt_tokens)}</span>,
+      },
+      {
+        accessorKey: 'completion_tokens',
+        header: () => <span className='block text-right'>输出</span>,
+        size: 110,
+        meta: { label: '输出' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{fmtTokens(row.original.completion_tokens)}</span>,
+      },
+      {
+        accessorKey: 'cache_tokens',
+        header: () => <span className='block text-right'>缓存</span>,
+        size: 110,
+        meta: { label: '缓存' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{fmtTokens(row.original.cache_tokens)}</span>,
+      },
+      {
+        accessorKey: 'requests',
+        header: () => <span className='block text-right'>请求数</span>,
+        size: 90,
+        meta: { label: '请求数' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{row.original.requests}</span>,
+      },
+      {
+        accessorKey: 'avg_ttft_ms',
+        header: () => <span className='block text-right'>平均 TTFT</span>,
+        size: 110,
+        meta: { label: '平均 TTFT' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{fmtMs(row.original.avg_ttft_ms)}</span>,
+      },
+      {
+        accessorKey: 'avg_latency_ms',
+        header: () => <span className='block text-right'>平均耗时</span>,
+        size: 110,
+        meta: { label: '平均耗时' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{fmtMs(row.original.avg_latency_ms)}</span>,
+      },
+    ],
+    []
+  )
+
+  const { table } = useDataTable({
+    data: props.rows,
+    columns,
+    getRowId: (row) => row.model_name,
+    enableRowSelection: true,
+    enableColumnResizing: true,
+    columnVisibilityStorageKey: 'my-usage:models:visibility',
+    columnSizingStorageKey: 'my-usage:models:sizing',
+    initialPagination: { pageIndex: 0, pageSize: 20 },
+  })
+
+  const exportSelected = () => {
+    const rows = table.getSelectedRowModel().rows.map((row) => row.original)
+    if (rows.length === 0) return
+    const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `my-usage-models-${rows.length}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    table.resetRowSelection()
+  }
+
+  return (
+    <DataTablePage
+      table={table}
+      columns={columns}
+      isLoading={props.loading}
+      emptyTitle='暂无数据'
+      applyHeaderSize
+      fixedHeight={false}
+      paginationInFooter={false}
+      toolbarProps={{
+        searchPlaceholder: '搜索模型名称…',
+        searchKey: 'model_name',
+      }}
+      bulkActions={
+        <DataTableBulkActions table={table} entityName='model-usage'>
+          <Button size='sm' variant='outline' onClick={exportSelected}>
+            批量导出所选 JSON
+          </Button>
+        </DataTableBulkActions>
+      }
+    />
   )
 }

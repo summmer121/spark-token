@@ -1,9 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
 import { Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
+import {
+  DataTableBulkActions,
+  DataTablePage,
+  useDataTable,
+} from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -201,51 +208,7 @@ export function BenchmarkDetailDialog(props: { id: number; onClose: () => void }
 
             {points.length > 0 ? (
               <>
-                <div className='overflow-x-auto rounded-lg border'>
-                  <table className='w-full text-xs'>
-                    <thead className='bg-muted/40 text-muted-foreground'>
-                      <tr>
-                        <th className='px-3 py-2 text-left font-medium'>并发</th>
-                        <th className='px-3 py-2 text-right font-medium'>请求数</th>
-                        <th className='px-3 py-2 text-right font-medium'>成功率</th>
-                        <th className='px-3 py-2 text-right font-medium'>输出 tok/s</th>
-                        <th className='px-3 py-2 text-right font-medium'>TTFT 平均</th>
-                        <th className='px-3 py-2 text-right font-medium'>TTFT P95</th>
-                        <th className='px-3 py-2 text-right font-medium'>TPOT 平均</th>
-                        <th className='px-3 py-2 text-right font-medium'>延迟 P95</th>
-                        <th className='px-3 py-2 text-center font-medium'>SLO</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {points.map((p) => (
-                        <tr
-                          key={p.id}
-                          className={
-                            String(p.concurrency) === bestKey
-                              ? 'bg-primary/10'
-                              : 'border-t border-border/60'
-                          }
-                        >
-                          <td className='px-3 py-1.5 font-medium tabular-nums'>{p.concurrency}</td>
-                          <td className='px-3 py-1.5 text-right tabular-nums'>{p.requests}</td>
-                          <td className='px-3 py-1.5 text-right tabular-nums'>{successRateText(p)}</td>
-                          <td className='px-3 py-1.5 text-right tabular-nums'>{formatTps(p.output_tps)}</td>
-                          <td className='px-3 py-1.5 text-right tabular-nums'>{formatMs(p.ttft_avg_ms)}</td>
-                          <td className='px-3 py-1.5 text-right tabular-nums'>{formatMs(p.ttft_p95_ms)}</td>
-                          <td className='px-3 py-1.5 text-right tabular-nums'>{formatMs(p.tpot_avg_ms)}</td>
-                          <td className='px-3 py-1.5 text-right tabular-nums'>{formatMs(p.latency_p95_ms)}</td>
-                          <td className='px-3 py-1.5 text-center'>
-                            {p.passed_slo ? (
-                              <Badge variant='secondary'>通过</Badge>
-                            ) : (
-                              <Badge variant='outline'>未通过</Badge>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <BenchmarkPointsTable points={points} bestKey={bestKey} />
 
                 <BenchmarkLineChart
                   title='吞吐 vs 并发'
@@ -286,5 +249,157 @@ export function BenchmarkDetailDialog(props: { id: number; onClose: () => void }
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+
+function BenchmarkPointsTable(props: { points: BenchmarkPoint[]; bestKey: string }) {
+  const columns = useMemo<ColumnDef<BenchmarkPoint>[]>(
+    () => [
+      {
+        id: 'select',
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected()}
+            indeterminate={table.getIsSomePageRowsSelected()}
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label='全选'
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label='选择行'
+          />
+        ),
+        size: 40,
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'concurrency',
+        header: '并发',
+        size: 90,
+        meta: { label: '并发', mobileTitle: true },
+        cell: ({ row }) => <span className='font-medium tabular-nums'>{row.original.concurrency}</span>,
+      },
+      {
+        accessorKey: 'requests',
+        header: () => <span className='block text-right'>请求数</span>,
+        size: 90,
+        meta: { label: '请求数' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{row.original.requests}</span>,
+      },
+      {
+        id: 'success_rate',
+        header: () => <span className='block text-right'>成功率</span>,
+        size: 100,
+        meta: { label: '成功率' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{successRateText(row.original)}</span>,
+      },
+      {
+        accessorKey: 'output_tps',
+        header: () => <span className='block text-right'>输出 tok/s</span>,
+        size: 110,
+        meta: { label: '输出 tok/s' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatTps(row.original.output_tps)}</span>,
+      },
+      {
+        accessorKey: 'ttft_avg_ms',
+        header: () => <span className='block text-right'>TTFT 平均</span>,
+        size: 110,
+        meta: { label: 'TTFT 平均' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatMs(row.original.ttft_avg_ms)}</span>,
+      },
+      {
+        accessorKey: 'ttft_p95_ms',
+        header: () => <span className='block text-right'>TTFT P95</span>,
+        size: 110,
+        meta: { label: 'TTFT P95' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatMs(row.original.ttft_p95_ms)}</span>,
+      },
+      {
+        accessorKey: 'tpot_avg_ms',
+        header: () => <span className='block text-right'>TPOT 平均</span>,
+        size: 110,
+        meta: { label: 'TPOT 平均' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatMs(row.original.tpot_avg_ms)}</span>,
+      },
+      {
+        accessorKey: 'latency_p95_ms',
+        header: () => <span className='block text-right'>延迟 P95</span>,
+        size: 110,
+        meta: { label: '延迟 P95' },
+        cell: ({ row }) => <span className='block text-right tabular-nums'>{formatMs(row.original.latency_p95_ms)}</span>,
+      },
+      {
+        id: 'slo',
+        header: () => <span className='block text-center'>SLO</span>,
+        size: 90,
+        meta: { label: 'SLO' },
+        cell: ({ row }) => (
+          <div className='flex justify-center'>
+            {row.original.passed_slo ? (
+              <Badge variant='secondary'>通过</Badge>
+            ) : (
+              <Badge variant='outline'>未通过</Badge>
+            )}
+          </div>
+        ),
+      },
+    ],
+    []
+  )
+
+  const { table } = useDataTable({
+    data: props.points,
+    columns,
+    getRowId: (point) => String(point.id),
+    enableRowSelection: true,
+    enableColumnResizing: true,
+    columnSizingStorageKey: 'benchmark:points:sizing',
+    columnVisibilityStorageKey: 'benchmark:points:visibility',
+    initialPagination: { pageIndex: 0, pageSize: 50 },
+  })
+
+  const exportSelected = () => {
+    const rows = table.getSelectedRowModel().rows.map((row) => row.original)
+    if (rows.length === 0) return
+    const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `benchmark-points-${rows.length}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    table.resetRowSelection()
+  }
+
+  return (
+    <DataTablePage
+      table={table}
+      columns={columns}
+      emptyTitle='暂无测点数据'
+      applyHeaderSize
+      fixedHeight={false}
+      paginationInFooter={false}
+      showPagination={false}
+      getRowClassName={(row) =>
+        String(row.original.concurrency) === props.bestKey ? 'bg-primary/10' : undefined
+      }
+      toolbarProps={{
+        searchPlaceholder: '搜索并发数…',
+        searchKey: 'concurrency',
+      }}
+      bulkActions={
+        <DataTableBulkActions table={table} entityName='benchmark-point'>
+          <Button size='sm' variant='outline' onClick={exportSelected}>
+            批量导出所选 JSON
+          </Button>
+        </DataTableBulkActions>
+      }
+    />
   )
 }

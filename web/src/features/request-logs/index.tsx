@@ -1,35 +1,18 @@
-/*
-Copyright (C) 2023-2026 QuantumNous
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as
-published by the Free Software Foundation, either version 3 of the
-License, or (at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU Affero General Public License for more details.
-
-You should have received a copy of the GNU Affero General Public License
-along with this program. If not, see <https://www.gnu.org/licenses/>.
-
-For commercial licensing, please contact support@quantumnous.com
-*/
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
 import { useTranslation } from 'react-i18next'
 
-import { HeaderFilterInput } from '@/components/data-table'
+import {
+  DataTableBulkActions,
+  DataTablePage,
+  DataTableViewOptions,
+  HeaderFilterInput,
+  useDataTable,
+} from '@/components/data-table'
 import { SectionPageLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import {
   Sheet,
@@ -38,14 +21,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 
 import {
   getRequestLogDetail,
@@ -72,9 +47,7 @@ function formatBytes(bytes: number): string {
 function BodyBlock({ text, truncated }: { text: string; truncated: boolean }) {
   const { t } = useTranslation()
   if (!text) {
-    return (
-      <p className='text-muted-foreground text-sm'>{t('Not recorded')}</p>
-    )
+    return <p className='text-muted-foreground text-sm'>{t('Not recorded')}</p>
   }
   let rendered = text
   try {
@@ -84,9 +57,7 @@ function BodyBlock({ text, truncated }: { text: string; truncated: boolean }) {
   }
   return (
     <div className='space-y-1'>
-      {truncated && (
-        <Badge variant='outline'>{t('Truncated to 256 KB')}</Badge>
-      )}
+      {truncated && <Badge variant='outline'>{t('Truncated to 256 KB')}</Badge>}
       <pre className='bg-muted max-h-96 overflow-auto rounded-md p-3 text-xs whitespace-pre-wrap'>
         {rendered}
       </pre>
@@ -99,6 +70,7 @@ export function RequestLogs() {
   const [items, setItems] = useState<RequestLogSummary[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const [modelName, setModelName] = useState('')
   const [onlyError, setOnlyError] = useState(false)
   const [routeOnly, setRouteOnly] = useState(false)
@@ -113,7 +85,7 @@ export function RequestLogs() {
     try {
       const data = await getRequestLogs({
         page,
-        pageSize: 20,
+        pageSize,
         modelName: modelName || undefined,
         modelRouteId: routeOnly || undefined,
         onlyError,
@@ -123,7 +95,7 @@ export function RequestLogs() {
     } finally {
       setLoading(false)
     }
-  }, [page, modelName, routeOnly, onlyError])
+  }, [page, pageSize, modelName, routeOnly, onlyError])
 
   useEffect(() => {
     void load()
@@ -134,128 +106,209 @@ export function RequestLogs() {
     setSelected(detail)
   }
 
+  const columns = useMemo<ColumnDef<RequestLogSummary>[]>(
+    () => [
+      {
+        id: 'select',
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected()}
+            indeterminate={table.getIsSomePageRowsSelected()}
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label={t('Select all')}
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label={t('Select row')}
+          />
+        ),
+        size: 40,
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'created_at',
+        header: t('Time'),
+        size: 170,
+        meta: { label: t('Time'), mobileTitle: true },
+        cell: ({ row }) => <span className='tabular-nums'>{formatTs(row.original.created_at)}</span>,
+      },
+      {
+        accessorKey: 'model_name',
+        header: () => (
+          <HeaderFilterInput
+            label={t('Model')}
+            value={modelName}
+            onChange={(value) => {
+              setPage(1)
+              setModelName(value)
+            }}
+            placeholder={t('Filter by model')}
+          />
+        ),
+        size: 200,
+        meta: { label: t('Model') },
+        cell: ({ row }) => row.original.model_name || '-',
+      },
+      {
+        accessorKey: 'token_name',
+        header: t('Key'),
+        size: 160,
+        meta: { label: t('Key') },
+        cell: ({ row }) =>
+          row.original.token_name ? `${row.original.token_name} (#${row.original.token_id})` : `#${row.original.token_id}`,
+      },
+      {
+        accessorKey: 'channel_name',
+        header: t('Channel'),
+        size: 150,
+        meta: { label: t('Channel') },
+        cell: ({ row }) => row.original.channel_name || '-',
+      },
+      {
+        accessorKey: 'status_code',
+        header: t('Status'),
+        size: 80,
+        meta: { label: t('Status') },
+        cell: ({ row }) => (
+          <Badge variant={row.original.status_code >= 400 ? 'destructive' : 'secondary'}>
+            {row.original.status_code || '-'}
+          </Badge>
+        ),
+      },
+      {
+        id: 'size',
+        header: t('Size'),
+        size: 150,
+        meta: { label: t('Size') },
+        cell: ({ row }) => (
+          <span className='text-muted-foreground text-xs'>
+            {formatBytes(row.original.request_bytes)} / {formatBytes(row.original.response_bytes)}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'use_time_ms',
+        header: t('Duration'),
+        size: 100,
+        meta: { label: t('Duration') },
+        cell: ({ row }) => <span className='tabular-nums'>{row.original.use_time_ms} ms</span>,
+      },
+      {
+        id: 'actions',
+        header: () => <span className='block text-right'>{t('Actions')}</span>,
+        size: 80,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { label: t('Actions'), mobileHidden: true },
+        cell: ({ row }) => (
+          <div className='flex justify-end'>
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => void openDetail(row.original.id)}
+              aria-label={t('View')}
+            >
+              {t('View')}
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [modelName, t]
+  )
+
+  const { table } = useDataTable({
+    data: items,
+    columns,
+    getRowId: (row) => String(row.id),
+    enableRowSelection: true,
+    enableColumnResizing: true,
+    columnVisibilityStorageKey: 'request-logs:column-visibility',
+    columnSizingStorageKey: 'request-logs:column-sizing',
+    manualPagination: true,
+    manualFiltering: true,
+    manualSorting: true,
+    pagination: { pageIndex: page - 1, pageSize },
+    onPaginationChange: (updater) => {
+      const current = { pageIndex: page - 1, pageSize }
+      const next = typeof updater === 'function' ? updater(current) : updater
+      setPageSize(next.pageSize)
+      setPage(next.pageSize === pageSize ? next.pageIndex + 1 : 1)
+    },
+    totalCount: total,
+  })
+
+  const exportSelected = () => {
+    const rows = table.getSelectedRowModel().rows.map((row) => row.original)
+    if (rows.length === 0) return
+    const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `request-logs-selected-${rows.length}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    table.resetRowSelection()
+  }
+
+  const toolbar = (
+    <div className='flex flex-wrap items-center gap-2'>
+      <label className='border-input flex h-8 cursor-pointer items-center gap-2 rounded-md border px-3 text-xs'>
+        <Checkbox
+          checked={routeOnly}
+          onCheckedChange={(value) => {
+            setPage(1)
+            setRouteOnly(value === true)
+          }}
+        />
+        {t('Model Route ID')}
+      </label>
+      <Button
+        size='sm'
+        variant={onlyError ? 'default' : 'outline'}
+        onClick={() => {
+          setPage(1)
+          setOnlyError((previous) => !previous)
+        }}
+      >
+        {t('Errors only')}
+      </Button>
+      <span className='text-muted-foreground text-xs'>
+        {t('{{count}} requests', { count: total })}
+      </span>
+      <div className='ms-auto'>
+        <DataTableViewOptions table={table} />
+      </div>
+    </div>
+  )
+
   return (
     <SectionPageLayout fixedContent>
       <SectionPageLayout.Title>{t('Request Details')}</SectionPageLayout.Title>
       <SectionPageLayout.Content>
-        <Card>
-          <CardHeader>
-            <CardTitle className='flex flex-wrap items-end gap-3'>
-              <label className='border-input flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm'>
-                <Checkbox
-                  checked={routeOnly}
-                  onCheckedChange={(value) => {
-                    setPage(1)
-                    setRouteOnly(value === true)
-                  }}
-                />
-                {t('Model Route ID')}
-              </label>
-              <Button
-                variant={onlyError ? 'default' : 'outline'}
-                onClick={() => {
-                  setPage(1)
-                  setOnlyError((previous) => !previous)
-                }}
-              >
-                {t('Errors only')}
+        <DataTablePage
+          table={table}
+          columns={columns}
+          isLoading={loading && items.length === 0}
+          isFetching={loading}
+          emptyTitle={t('No requests recorded yet')}
+          applyHeaderSize
+          fixedHeight={false}
+          paginationInFooter={false}
+          toolbar={toolbar}
+          bulkActions={
+            <DataTableBulkActions table={table} entityName='request-log'>
+              <Button size='sm' variant='outline' onClick={exportSelected}>
+                批量导出所选 JSON
               </Button>
-              <span className='text-muted-foreground text-sm'>
-                {t('{{count}} requests', { count: total })}
-              </span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('Time')}</TableHead>
-                  <TableHead>
-                    <HeaderFilterInput
-                      label={t('Model')}
-                      value={modelName}
-                      onChange={(value) => {
-                        setPage(1)
-                        setModelName(value)
-                      }}
-                      placeholder={t('Filter by model')}
-                    />
-                  </TableHead>
-                  <TableHead>{t('Key')}</TableHead>
-                  <TableHead>{t('Channel')}</TableHead>
-                  <TableHead>{t('Status')}</TableHead>
-                  <TableHead>{t('Size')}</TableHead>
-                  <TableHead>{t('Duration')}</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>{formatTs(item.created_at)}</TableCell>
-                    <TableCell>{item.model_name || '-'}</TableCell>
-                    <TableCell>
-                      {item.token_name ? `${item.token_name} (#${item.token_id})` : `#${item.token_id}`}
-                    </TableCell>
-                    <TableCell>{item.channel_name || '-'}</TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          item.status_code >= 400 ? 'destructive' : 'secondary'
-                        }
-                      >
-                        {item.status_code || '-'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      {formatBytes(item.request_bytes)} /{' '}
-                      {formatBytes(item.response_bytes)}
-                    </TableCell>
-                    <TableCell>{item.use_time_ms} ms</TableCell>
-                    <TableCell>
-                      <Button
-                        size='sm'
-                        variant='outline'
-                        onClick={() => void openDetail(item.id)}
-                      >
-                        {t('View')}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {!loading && items.length === 0 && (
-                  <TableRow>
-                    <TableCell
-                      colSpan={8}
-                      className='text-muted-foreground text-center'
-                    >
-                      {t('No requests recorded yet')}
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-            <div className='mt-3 flex items-center justify-end gap-2'>
-              <Button
-                variant='outline'
-                size='sm'
-                disabled={page <= 1}
-                onClick={() => setPage((previous) => previous - 1)}
-              >
-                {t('Previous')}
-              </Button>
-              <span className='text-sm'>{page}</span>
-              <Button
-                variant='outline'
-                size='sm'
-                disabled={page * 20 >= total}
-                onClick={() => setPage((previous) => previous + 1)}
-              >
-                {t('Next')}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+            </DataTableBulkActions>
+          }
+        />
       </SectionPageLayout.Content>
 
       <Sheet

@@ -1,23 +1,22 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ColumnDef } from '@tanstack/react-table'
 import { RefreshCw, XCircle } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import {
+  DataTableBulkActions,
+  DataTablePage,
+  DataTableViewOptions,
+  HeaderFilterInput,
+  useDataTable,
+} from '@/components/data-table'
 import { SectionPageLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { HeaderFilterInput } from '@/components/data-table'
+import { Checkbox } from '@/components/ui/checkbox'
 import { api } from '@/lib/api'
-import { ColumnResizer, useColumnResize } from '@/hooks/use-column-resize'
 
 import { formatM } from './format'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -66,17 +65,22 @@ function formatDate(unix: number): string {
   return new Date(unix * 1000).toLocaleDateString('zh-CN')
 }
 
+function isRowActive(row: Row): boolean {
+  const expired = row.status === 1 && row.end_at > 0 && row.end_at < Date.now() / 1000
+  return row.status === 1 && !expired
+}
+
 export function SubscriptionsContent() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const columns = ['key', 'plan', 'status', 'w5h', 'w1d', 'w7d', 'w30d', 'wallet', 'start', 'expires', 'actions']
   const quotaPerUnit = useSystemConfigStore(
     (state) => state.config.currency?.quotaPerUnit || 500000
   )
-  const { ColGroup, resizerProps, tableStyle } = useColumnResize('subscriptions', columns)
   // 默认只看生效中的订阅
   const [status, setStatus] = useState('1')
   const [keyword, setKeyword] = useState('')
+  const [planKeyword, setPlanKeyword] = useState('')
+  const [busy, setBusy] = useState(false)
 
   const { data: rows = [], isFetching } = useQuery({
     queryKey: ['subscription-details', status],
@@ -90,22 +94,20 @@ export function SubscriptionsContent() {
     },
   })
 
-  const filtered = keyword
-    ? rows.filter(
-        (row) =>
-          row.user_name.toLowerCase().includes(keyword.toLowerCase()) ||
-          row.plan_title.toLowerCase().includes(keyword.toLowerCase())
-      )
-    : rows
+  const invalidate = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['subscription-details'] }),
+      queryClient.invalidateQueries({ queryKey: ['plan-quota-overview'] }),
+      queryClient.invalidateQueries({ queryKey: ['billing-overview'] }),
+      queryClient.invalidateQueries({ queryKey: ['token-plan-status'] }),
+    ])
+  }
 
   const revoke = async (row: Row) => {
     try {
       await api.post('/api/plan/revoke', { id: row.id })
       toast.success(t('Revoked'))
-      await queryClient.invalidateQueries({ queryKey: ['subscription-details'] })
-      await queryClient.invalidateQueries({ queryKey: ['plan-quota-overview'] })
-      await queryClient.invalidateQueries({ queryKey: ['billing-overview'] })
-      await queryClient.invalidateQueries({ queryKey: ['token-plan-status'] })
+      await invalidate()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     }
@@ -115,198 +117,323 @@ export function SubscriptionsContent() {
     try {
       await api.post('/api/plan/reset', { id: row.id })
       toast.success(t('Traffic reset'))
-      await queryClient.invalidateQueries({ queryKey: ['subscription-details'] })
-      await queryClient.invalidateQueries({ queryKey: ['plan-quota-overview'] })
-      await queryClient.invalidateQueries({ queryKey: ['billing-overview'] })
-      await queryClient.invalidateQueries({ queryKey: ['token-plan-status'] })
+      await invalidate()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     }
   }
 
-  return (
-        <div className='space-y-3'>
-          <div className='flex flex-wrap items-center gap-2'>
-            <div className='bg-muted/70 inline-flex rounded-lg p-0.5'>
-              {STATUS_FILTERS.map((item) => (
-                <button
-                  key={item.value}
-                  type='button'
-                  onClick={() => setStatus(item.value)}
-                  className={`rounded-md px-3 py-1 text-xs transition ${
-                    status === item.value
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+  const columns = useMemo<ColumnDef<Row>[]>(
+    () => [
+      {
+        id: 'select',
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected()}
+            indeterminate={table.getIsSomePageRowsSelected()}
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label={t('Select all')}
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            disabled={!isRowActive(row.original)}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label={t('Select row')}
+          />
+        ),
+        size: 40,
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'user_name',
+        header: () => (
+          <HeaderFilterInput
+            label={t('User')}
+            value={keyword}
+            onChange={setKeyword}
+            placeholder='按用户名筛选'
+          />
+        ),
+        size: 150,
+        meta: { label: t('User'), mobileTitle: true },
+        cell: ({ row }) => (
+          <span className='font-medium'>{row.original.user_name || `#${row.original.user_id}`}</span>
+        ),
+      },
+      {
+        accessorKey: 'plan_title',
+        header: () => (
+          <HeaderFilterInput
+            label={t('Plan')}
+            value={planKeyword}
+            onChange={setPlanKeyword}
+            placeholder='按套餐名筛选'
+          />
+        ),
+        size: 180,
+        meta: { label: t('Plan') },
+      },
+      {
+        id: 'status',
+        accessorKey: 'status',
+        header: t('Status'),
+        size: 90,
+        meta: { label: t('Status') },
+        cell: ({ row }) => {
+          const expired = row.original.status === 1 && row.original.end_at > 0 && row.original.end_at < Date.now() / 1000
+          const active = row.original.status === 1 && !expired
+          return expired ? (
+            <Badge variant='outline'>{t('Expired')}</Badge>
+          ) : active ? (
+            row.original.blocked ? (
+              <Badge variant='destructive'>{t('Exhausted')}</Badge>
+            ) : (
+              <Badge variant='secondary'>{t('Active')}</Badge>
+            )
+          ) : (
+            <Badge variant='outline'>{t('Revoked')}</Badge>
+          )
+        },
+      },
+      ...(['5h', '1d', '7d', '30d'] as const).map<ColumnDef<Row>>((kind) => ({
+        id: `window_${kind}`,
+        header: () => <span className='block text-right'>{kind}</span>,
+        size: 140,
+        meta: { label: `${kind} 窗口` },
+        cell: ({ row }) => {
+          if (row.original.billing_type === 'wallet') {
+            return <span className='text-muted-foreground block text-right text-xs'>—</span>
+          }
+          const window = row.original.windows.find((item) => item.kind === kind)
+          if (!window || window.limit <= 0) {
+            return <span className='text-muted-foreground block text-right text-xs'>不限</span>
+          }
+          const ratio = Math.min(1, window.used / window.limit)
+          const range =
+            window.start_at && window.end_at
+              ? formatRange(window.start_at, window.end_at, kind)
+              : undefined
+          return (
+            <div className='text-right text-[11px] tabular-nums' title={range ? `本周期：${range}` : undefined}>
+              <div>
+                <span className={ratio >= 0.9 ? 'text-destructive font-medium' : ''}>
+                  {formatM(window.used)}
+                </span>
+                <span className='text-muted-foreground'> / {formatM(window.limit)}</span>
+              </div>
+              {range && (
+                <div className='text-muted-foreground mt-0.5 text-[9.5px] leading-tight'>{range}</div>
+              )}
             </div>
-            <span className='text-muted-foreground text-xs'>
-              {filtered.length} {t('records')}
-            </span>
+          )
+        },
+      })),
+      {
+        id: 'wallet',
+        header: () => <span className='block text-right'>钱包余额</span>,
+        size: 130,
+        meta: { label: '钱包余额' },
+        cell: ({ row }) => (
+          <div className='text-right text-[11px] tabular-nums'>
+            {row.original.billing_type === 'wallet' ? (
+              <>
+                <span
+                  className={
+                    (row.original.wallet_used ?? 0) >= (row.original.wallet_quota ?? 0) &&
+                    (row.original.wallet_quota ?? 0) > 0
+                      ? 'text-destructive font-medium'
+                      : ''
+                  }
+                >
+                  ${((row.original.wallet_used ?? 0) / quotaPerUnit).toFixed(2)}
+                </span>
+                <span className='text-muted-foreground'>
+                  {' '}/ ${((row.original.wallet_quota ?? 0) / quotaPerUnit).toFixed(2)}
+                </span>
+              </>
+            ) : (
+              <span className='text-muted-foreground'>—</span>
+            )}
           </div>
+        ),
+      },
+      {
+        accessorKey: 'start_at',
+        header: () => <span className='block text-right'>{t('Start')}</span>,
+        size: 110,
+        meta: { label: t('Start') },
+        cell: ({ row }) => (
+          <span className='text-muted-foreground block text-right text-xs tabular-nums'>
+            {formatDate(row.original.start_at)}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'end_at',
+        header: () => <span className='block text-right'>{t('Expires')}</span>,
+        size: 110,
+        meta: { label: t('Expires') },
+        cell: ({ row }) => (
+          <span className='text-muted-foreground block text-right text-xs tabular-nums'>
+            {formatDate(row.original.end_at)}
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <span className='block text-right'>{t('Actions')}</span>,
+        size: 150,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { label: t('Actions'), mobileHidden: true },
+        cell: ({ row }) =>
+          isRowActive(row.original) ? (
+            <div className='flex items-center justify-end gap-1'>
+              <Button
+                size='sm'
+                variant='ghost'
+                className='h-7 gap-1 px-2 text-xs'
+                onClick={() => void resetUsage(row.original)}
+                title={t('Reset current cycle usage')}
+                aria-label={t('Reset current cycle usage')}
+              >
+                <RefreshCw className='size-3.5' />
+                {t('Reset')}
+              </Button>
+              <Button
+                size='sm'
+                variant='ghost'
+                className='text-destructive h-7 gap-1 px-2 text-xs'
+                onClick={() => void revoke(row.original)}
+                title={t('Revoke subscription')}
+                aria-label={t('Revoke subscription')}
+              >
+                <XCircle className='size-3.5' />
+                {t('Revoke')}
+              </Button>
+            </div>
+          ) : (
+            <span className='text-muted-foreground block text-right text-xs'>—</span>
+          ),
+      },
+    ],
+    [keyword, planKeyword, quotaPerUnit, t]
+  )
 
-          <div className='rounded-lg border'>
-            <Table style={tableStyle}>
-              <ColGroup />
-              <TableHeader>
-                <TableRow>
-                  <TableHead className='relative'>
-                    <HeaderFilterInput
-                      label={t('User')}
-                      value={keyword}
-                      onChange={setKeyword}
-                      placeholder={'按用户名筛选'}
-                    />
-                    <ColumnResizer {...resizerProps('key')} />
-                  </TableHead>
-                  <TableHead className='relative'>{t('Plan')}<ColumnResizer {...resizerProps('plan')} /></TableHead>
-                  <TableHead className='relative'>{t('Status')}<ColumnResizer {...resizerProps('status')} /></TableHead>
-                  <TableHead className='relative text-right'>5 小时<ColumnResizer {...resizerProps('w5h')} /></TableHead>
-              <TableHead className='relative text-right'>1 天<ColumnResizer {...resizerProps('w1d')} /></TableHead>
-              <TableHead className='relative text-right'>7 天<ColumnResizer {...resizerProps('w7d')} /></TableHead>
-              <TableHead className='relative text-right'>30 天<ColumnResizer {...resizerProps('w30d')} /></TableHead>
-                  <TableHead className='relative text-right'>{'钱包余额'}<ColumnResizer {...resizerProps('wallet')} /></TableHead>
-                  <TableHead className='relative text-right'>{t('Start')}<ColumnResizer {...resizerProps('start')} /></TableHead>
-                  <TableHead className='relative text-right'>{t('Expires')}<ColumnResizer {...resizerProps('expires')} /></TableHead>
-                  <TableHead className='relative text-right'>{t('Actions')}<ColumnResizer {...resizerProps('actions')} /></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={11} className='text-muted-foreground py-8 text-center text-sm'>
-                      {isFetching ? t('Loading') : t('No subscriptions')}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filtered.map((row) => {
-                    const expired = row.status === 1 && row.end_at > 0 && row.end_at < Date.now() / 1000
-                    const active = row.status === 1 && !expired
-                    return (
-                      <TableRow key={row.id}>
-                        <TableCell className='font-medium'>
-                          {row.user_name || `#${row.user_id}`}
-                        </TableCell>
-                        <TableCell>{row.plan_title}</TableCell>
-                        <TableCell>
-                          {expired ? (
-                            <Badge variant='outline'>{t('Expired')}</Badge>
-                          ) : active ? (
-                            row.blocked ? (
-                              <Badge variant='destructive'>{t('Exhausted')}</Badge>
-                            ) : (
-                              <Badge variant='secondary'>{t('Active')}</Badge>
-                            )
-                          ) : (
-                            <Badge variant='outline'>{t('Revoked')}</Badge>
-                          )}
-                        </TableCell>
-                        {['5h', '1d', '7d', '30d'].map((kind) => {
-                          if (row.billing_type === 'wallet') {
-                            return (
-                              <TableCell key={kind} className='text-muted-foreground text-right text-xs'>
-                                —
-                              </TableCell>
-                            )
-                          }
-                          const window = row.windows.find((item) => item.kind === kind)
-                          if (!window || window.limit <= 0) {
-                            return (
-                              <TableCell key={kind} className='text-muted-foreground text-right text-xs'>
-                                不限
-                              </TableCell>
-                            )
-                          }
-                          const ratio = Math.min(1, window.used / window.limit)
-                          const range =
-                            window.start_at && window.end_at
-                              ? formatRange(window.start_at, window.end_at, kind)
-                              : undefined
-                          return (
-                            <TableCell
-                              key={kind}
-                              title={range ? `本周期：${range}` : undefined}
-                              className='text-right text-[11px] tabular-nums'
-                            >
-                              <div>
-                                <span className={ratio >= 0.9 ? 'text-destructive font-medium' : ''}>
-                                  {formatM(window.used)}
-                                </span>
-                                <span className='text-muted-foreground'> / {formatM(window.limit)}</span>
-                              </div>
-                              {range && (
-                                <div className='text-muted-foreground mt-0.5 text-[9.5px] leading-tight'>
-                                  {range}
-                                </div>
-                              )}
-                            </TableCell>
-                          )
-                        })}
-                        <TableCell className='text-right text-[11px] tabular-nums'>
-                          {row.billing_type === 'wallet' ? (
-                            <span>
-                              <span
-                                className={
-                                  (row.wallet_used ?? 0) >= (row.wallet_quota ?? 0) &&
-                                  (row.wallet_quota ?? 0) > 0
-                                    ? 'text-destructive font-medium'
-                                    : ''
-                                }
-                              >
-                                ${((row.wallet_used ?? 0) / quotaPerUnit).toFixed(2)}
-                              </span>
-                              <span className='text-muted-foreground'>
-                                {' '}
-                                / ${((row.wallet_quota ?? 0) / quotaPerUnit).toFixed(2)}
-                              </span>
-                            </span>
-                          ) : (
-                            <span className='text-muted-foreground'>—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
-                          {formatDate(row.start_at)}
-                        </TableCell>
-                        <TableCell className='text-muted-foreground text-right text-xs tabular-nums'>
-                          {formatDate(row.end_at)}
-                        </TableCell>
-                        <TableCell className='text-right'>
-                          {active && (
-                            <div className='flex items-center justify-end gap-1'>
-                              <Button
-                                size='sm'
-                                variant='ghost'
-                                className='h-7 gap-1 px-2 text-xs'
-                                onClick={() => void resetUsage(row)}
-                                title={t('Reset current cycle usage')}
-                              >
-                                <RefreshCw className='size-3.5' />
-                                {t('Reset')}
-                              </Button>
-                              <Button
-                                size='sm'
-                                variant='ghost'
-                                className='text-destructive h-7 gap-1 px-2 text-xs'
-                                onClick={() => void revoke(row)}
-                                title={t('Revoke subscription')}
-                              >
-                                <XCircle className='size-3.5' />
-                                {t('Revoke')}
-                              </Button>
-                            </div>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
+  const filteredRows = useMemo(
+    () =>
+      rows.filter(
+        (row) =>
+          (!keyword || row.user_name.toLowerCase().includes(keyword.toLowerCase())) &&
+          (!planKeyword || row.plan_title.toLowerCase().includes(planKeyword.toLowerCase()))
+      ),
+    [rows, keyword, planKeyword]
+  )
+
+  const { table } = useDataTable({
+    data: filteredRows,
+    columns,
+    getRowId: (row) => String(row.id),
+    enableRowSelection: (row) => row.original.status === 1,
+    enableColumnResizing: true,
+    columnVisibilityStorageKey: 'plans:subscriptions:column-visibility',
+    columnSizingStorageKey: 'plans:subscriptions:column-sizing',
+    initialPagination: { pageIndex: 0, pageSize: 20 },
+  })
+
+  const filteredCount = table.getFilteredRowModel().rows.length
+
+  const runBulk = async (action: 'reset' | 'revoke') => {
+    const selected = table
+      .getSelectedRowModel()
+      .rows.map((row) => row.original)
+      .filter(isRowActive)
+    if (selected.length === 0) return
+    if (
+      action === 'revoke' &&
+      !window.confirm(`确认撤销所选的 ${selected.length} 份生效套餐？撤销后对应用户将无可用套餐。`)
+    ) {
+      return
+    }
+    setBusy(true)
+    let ok = 0
+    const errors: string[] = []
+    try {
+      for (const row of selected) {
+        try {
+          await api.post(action === 'reset' ? '/api/plan/reset' : '/api/plan/revoke', { id: row.id })
+          ok++
+        } catch (error) {
+          errors.push(`${row.user_name || `#${row.user_id}`}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      toast.success(action === 'reset' ? `已重置 ${ok} 份套餐流量` : `已撤销 ${ok} 份套餐`)
+      if (errors.length > 0) toast.error(errors[0])
+      table.resetRowSelection()
+      await invalidate()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toolbar = (
+    <div className='flex flex-wrap items-center gap-2'>
+      <div className='bg-muted/70 inline-flex rounded-lg p-0.5'>
+        {STATUS_FILTERS.map((item) => (
+          <button
+            key={item.value}
+            type='button'
+            onClick={() => {
+              setStatus(item.value)
+              table.resetRowSelection()
+            }}
+            className={`rounded-md px-3 py-1 text-xs transition ${
+              status === item.value
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <span className='text-muted-foreground text-xs'>
+        {filteredCount} {t('records')}
+      </span>
+      <div className='ms-auto'>
+        <DataTableViewOptions table={table} />
+      </div>
+    </div>
+  )
+
+  return (
+    <>
+      <DataTablePage
+        table={table}
+        columns={columns}
+        isLoading={isFetching && rows.length === 0}
+        isFetching={isFetching}
+        emptyTitle={t('No subscriptions')}
+        applyHeaderSize
+        fixedHeight={false}
+        paginationInFooter={false}
+        toolbar={toolbar}
+        bulkActions={
+          <DataTableBulkActions table={table} entityName='subscription'>
+            <Button size='sm' variant='outline' disabled={busy} onClick={() => void runBulk('reset')}>
+              批量重置流量
+            </Button>
+            <Button size='sm' variant='destructive' disabled={busy} onClick={() => void runBulk('revoke')}>
+              批量撤销套餐
+            </Button>
+          </DataTableBulkActions>
+        }
+      />
+    </>
   )
 }
 

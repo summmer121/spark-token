@@ -1,19 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ColumnDef } from '@tanstack/react-table'
 import { Copy, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import {
+  DataTableBulkActions,
+  DataTablePage,
+  useDataTable,
+} from '@/components/data-table'
 import { Dialog } from '@/components/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { Checkbox } from '@/components/ui/checkbox'
 
 import {
   createAdminUserToken,
@@ -129,6 +128,151 @@ export function UserKeysDialog({
     }
   }
 
+  const columns = useMemo<ColumnDef<AdminUserToken>[]>(
+    () => [
+      {
+        id: 'select',
+        header: ({ table }) => (
+          <Checkbox
+            checked={table.getIsAllPageRowsSelected()}
+            indeterminate={table.getIsSomePageRowsSelected()}
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label='全选'
+          />
+        ),
+        cell: ({ row }) => (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label='选择行'
+          />
+        ),
+        size: 40,
+        enableSorting: false,
+        enableHiding: false,
+        enableResizing: false,
+      },
+      {
+        accessorKey: 'name',
+        header: '名称',
+        size: 150,
+        meta: { label: '名称', mobileTitle: true },
+        cell: ({ row }) => <span className='font-medium'>{row.original.name || `#${row.original.id}`}</span>,
+      },
+      {
+        id: 'key',
+        header: '密钥',
+        size: 190,
+        meta: { label: '密钥' },
+        cell: ({ row }) => (
+          <button
+            type='button'
+            className='flex items-center gap-1 font-mono text-xs hover:underline'
+            onClick={() => void copyKey(row.original.key)}
+            title='点击复制'
+          >
+            <KeyRound className='size-3' />
+            {row.original.masked_key}
+            <Copy className='size-3' />
+          </button>
+        ),
+      },
+      {
+        accessorKey: 'group',
+        header: '分组',
+        size: 100,
+        meta: { label: '分组' },
+        cell: ({ row }) => <Badge variant='outline'>{row.original.group || 'default'}</Badge>,
+      },
+      {
+        id: 'status',
+        accessorKey: 'status',
+        header: '状态',
+        size: 80,
+        meta: { label: '状态' },
+        cell: ({ row }) => (
+          <Badge variant={row.original.status === 1 ? 'secondary' : 'outline'}>
+            {row.original.status === 1 ? '启用' : '禁用'}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: 'accessed_time',
+        header: '最近使用',
+        size: 160,
+        meta: { label: '最近使用' },
+        cell: ({ row }) => (
+          <span className='text-muted-foreground text-xs tabular-nums'>{fmtTime(row.original.accessed_time)}</span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <span className='block text-right'>操作</span>,
+        size: 190,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { label: '操作', mobileHidden: true },
+        cell: ({ row }) => (
+          <div className='flex justify-end gap-1'>
+            <Button size='sm' variant='ghost' onClick={() => void rename(row.original)} aria-label='改名'>
+              改名
+            </Button>
+            <Button size='sm' variant='ghost' disabled={busy} onClick={() => void toggle(row.original)} aria-label='启用或禁用'>
+              {row.original.status === 1 ? '禁用' : '启用'}
+            </Button>
+            <Button
+              size='icon'
+              variant='ghost'
+              className='text-destructive'
+              onClick={() => void remove(row.original)}
+              aria-label='删除'
+            >
+              <Trash2 className='size-4' />
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [busy, items]
+  )
+
+  const { table } = useDataTable({
+    data: items,
+    columns,
+    getRowId: (token) => String(token.id),
+    enableRowSelection: true,
+    enableColumnResizing: true,
+    columnVisibilityStorageKey: 'user-keys:visibility',
+    columnSizingStorageKey: 'user-keys:sizing',
+    initialPagination: { pageIndex: 0, pageSize: 10 },
+  })
+
+  const runBulk = async (action: 'enable' | 'disable' | 'delete') => {
+    const rows = table.getSelectedRowModel().rows.map((row) => row.original)
+    if (rows.length === 0) return
+    if (action === 'delete' && !window.confirm(`确认删除所选 ${rows.length} 个密钥？`)) return
+    setBusy(true)
+    let ok = 0
+    try {
+      for (const token of rows) {
+        try {
+          if (action === 'delete') await deleteAdminUserToken(token.id)
+          else await updateAdminUserToken({ id: token.id, status: action === 'enable' ? 1 : 2 })
+          ok++
+        } catch {
+          // continue with remaining rows
+        }
+      }
+      if (ok > 0) toast.success(`已处理 ${ok} 个密钥`)
+      table.resetRowSelection()
+      await refetch()
+      await queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <Dialog
       open={user !== null}
@@ -174,90 +318,31 @@ export function UserKeysDialog({
           ))}
         </div>
 
-        <div className='max-h-80 overflow-auto rounded-lg border'>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>名称</TableHead>
-                <TableHead>密钥</TableHead>
-                <TableHead>分组</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>最近使用</TableHead>
-                <TableHead className='text-right'>操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={6} className='text-muted-foreground py-6 text-center text-sm'>
-                    加载中…
-                  </TableCell>
-                </TableRow>
-              ) : items.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className='text-muted-foreground py-6 text-center text-sm'>
-                    该用户暂无密钥
-                  </TableCell>
-                </TableRow>
-              ) : (
-                items.map((t) => (
-                  <TableRow key={t.id}>
-                    <TableCell className='font-medium'>{t.name || `#${t.id}`}</TableCell>
-                    <TableCell>
-                      <button
-                        type='button'
-                        className='flex items-center gap-1 font-mono text-xs hover:underline'
-                        onClick={() => void copyKey(t.key)}
-                        title='点击复制'
-                      >
-                        <KeyRound className='size-3' />
-                        {t.masked_key}
-                        <Copy className='size-3' />
-                      </button>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant='outline'>{t.group || 'default'}</Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={t.status === 1 ? 'secondary' : 'outline'}>
-                        {t.status === 1 ? '启用' : '禁用'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='text-muted-foreground text-xs'>
-                      {fmtTime(t.accessed_time)}
-                    </TableCell>
-                    <TableCell className='text-right'>
-                      <div className='flex justify-end gap-1'>
-                        <Button
-                          size='sm'
-                          variant='ghost'
-                          onClick={() => void rename(t)}
-                        >
-                          改名
-                        </Button>
-                        <Button
-                          size='sm'
-                          variant='ghost'
-                          disabled={busy}
-                          onClick={() => void toggle(t)}
-                        >
-                          {t.status === 1 ? '禁用' : '启用'}
-                        </Button>
-                        <Button
-                          size='icon'
-                          variant='ghost'
-                          className='text-destructive'
-                          onClick={() => void remove(t)}
-                        >
-                          <Trash2 className='size-4' />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+        <div className='max-h-96 overflow-auto'>
+          <DataTablePage
+            table={table}
+            columns={columns}
+            isLoading={isLoading}
+            isFetching={isLoading}
+            emptyTitle='该用户暂无密钥'
+            applyHeaderSize
+            fixedHeight={false}
+            paginationInFooter={false}
+            toolbarProps={{ searchPlaceholder: '搜索密钥名称…', searchKey: 'name' }}
+            bulkActions={
+              <DataTableBulkActions table={table} entityName='user-key'>
+                <Button size='sm' variant='outline' disabled={busy} onClick={() => void runBulk('enable')}>
+                  批量启用
+                </Button>
+                <Button size='sm' variant='outline' disabled={busy} onClick={() => void runBulk('disable')}>
+                  批量禁用
+                </Button>
+                <Button size='sm' variant='destructive' disabled={busy} onClick={() => void runBulk('delete')}>
+                  批量删除
+                </Button>
+              </DataTableBulkActions>
+            }
+          />
         </div>
       </div>
     </Dialog>

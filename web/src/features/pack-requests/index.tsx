@@ -1,18 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import {
+  DataTableBulkActions,
+  DataTablePage,
+  DataTableViewOptions,
+  useDataTable,
+} from '@/components/data-table'
 import { SectionPageLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { Checkbox } from '@/components/ui/checkbox'
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -48,6 +48,13 @@ const STATUS_LABEL: Record<number, string> = {
   2: '已拒绝',
 }
 
+const STATUS_TABS = [
+  { value: -1, label: '全部' },
+  { value: 0, label: '待审批' },
+  { value: 1, label: '已通过' },
+  { value: 2, label: '已拒绝' },
+]
+
 function fmtTime(ts: number): string {
   if (!ts) return '-'
   return new Date(ts * 1000).toLocaleString()
@@ -67,6 +74,283 @@ function statusVariant(status: number): 'secondary' | 'destructive' | 'outline' 
   return 'outline'
 }
 
+function PackRequestsTable(props: {
+  items: PackRequest[]
+  isAdmin: boolean
+  isLoading?: boolean
+  isFetching?: boolean
+  noteMap?: Record<number, string>
+  onNoteChange?: (id: number, value: string) => void
+  onReview?: (req: PackRequest, approve: boolean, note?: string) => Promise<void>
+}) {
+  const [status, setStatus] = useState(-1)
+  const [keyword, setKeyword] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const filtered = useMemo(
+    () =>
+      props.items.filter((item) => {
+        if (status !== -1 && item.status !== status) return false
+        if (!keyword.trim()) return true
+        const kw = keyword.trim().toLowerCase()
+        return (
+          (item.username ?? '').toLowerCase().includes(kw) ||
+          (item.reason ?? '').toLowerCase().includes(kw) ||
+          String(item.id).includes(kw)
+        )
+      }),
+    [props.items, status, keyword]
+  )
+
+  const columns = useMemo<ColumnDef<PackRequest>[]>(() => {
+    const base: ColumnDef<PackRequest>[] = [
+      ...(props.isAdmin
+        ? ([
+            {
+              id: 'select',
+              header: ({ table }) => (
+                <Checkbox
+                  checked={table.getIsAllPageRowsSelected()}
+                  indeterminate={table.getIsSomePageRowsSelected()}
+                  onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+                  aria-label='全选'
+                />
+              ),
+              cell: ({ row }) => (
+                <Checkbox
+                  checked={row.getIsSelected()}
+                  disabled={row.original.status !== 0}
+                  onCheckedChange={(value) => row.toggleSelected(!!value)}
+                  aria-label='选择行'
+                />
+              ),
+              size: 40,
+              enableSorting: false,
+              enableHiding: false,
+              enableResizing: false,
+            },
+          ] as ColumnDef<PackRequest>[])
+        : []),
+      {
+        accessorKey: 'id',
+        header: 'ID',
+        size: 70,
+        meta: { label: 'ID', mobileHidden: true },
+        cell: ({ row }) => <span className='text-muted-foreground font-mono text-xs'>#{row.original.id}</span>,
+      },
+      ...(props.isAdmin
+        ? ([
+            {
+              accessorKey: 'username',
+              header: '申请人',
+              size: 160,
+              meta: { label: '申请人', mobileTitle: true },
+              cell: ({ row }) => (
+                <span className='font-medium'>{row.original.username || `#${row.original.user_id}`}</span>
+              ),
+            },
+          ] as ColumnDef<PackRequest>[])
+        : []),
+      {
+        accessorKey: 'amount',
+        header: () => <span className='block text-right'>数量</span>,
+        size: 110,
+        meta: { label: '数量' },
+        cell: ({ row }) => (
+          <span className='block text-right tabular-nums'>{fmtTokens(row.original.amount)}</span>
+        ),
+      },
+      {
+        accessorKey: 'reason',
+        header: '理由',
+        size: 260,
+        meta: { label: '理由' },
+        cell: ({ row }) => <span className='whitespace-normal break-words'>{row.original.reason || '-'}</span>,
+      },
+      {
+        id: 'status',
+        accessorKey: 'status',
+        header: '状态',
+        size: 90,
+        meta: { label: '状态' },
+        cell: ({ row }) => (
+          <Badge variant={statusVariant(row.original.status)}>
+            {STATUS_LABEL[row.original.status] ?? row.original.status}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: 'review_note',
+        header: props.isAdmin ? '备注' : '审批备注',
+        size: 180,
+        meta: { label: props.isAdmin ? '备注' : '审批备注' },
+        cell: ({ row }) => <span>{row.original.review_note || '-'}</span>,
+      },
+      {
+        accessorKey: 'created_at',
+        header: '提交时间',
+        size: 170,
+        meta: { label: '提交时间' },
+        cell: ({ row }) => (
+          <span className='text-muted-foreground text-xs tabular-nums'>{fmtTime(row.original.created_at)}</span>
+        ),
+      },
+      ...(props.isAdmin
+        ? []
+        : ([
+            {
+              accessorKey: 'reviewed_at',
+              header: '审批时间',
+              size: 170,
+              meta: { label: '审批时间' },
+              cell: ({ row }) => (
+                <span className='text-muted-foreground text-xs tabular-nums'>
+                  {fmtTime(row.original.reviewed_at)}
+                </span>
+              ),
+            },
+          ] as ColumnDef<PackRequest>[])),
+      ...(props.isAdmin
+        ? ([
+            {
+              id: 'actions',
+              header: () => <span className='block text-right'>操作</span>,
+              size: 250,
+              enableSorting: false,
+              enableHiding: false,
+              meta: { label: '操作', mobileHidden: true },
+              cell: ({ row }) =>
+                row.original.status === 0 ? (
+                  <div className='flex items-center justify-end gap-1'>
+                    <input
+                      className='border-border bg-background h-8 w-24 rounded-md border px-2 text-xs'
+                      placeholder='备注'
+                      defaultValue={props.noteMap?.[row.original.id] ?? ''}
+                      onChange={(e) => props.onNoteChange?.(row.original.id, e.target.value)}
+                      aria-label='审批备注'
+                    />
+                    <Button
+                      size='sm'
+                      onClick={() => void props.onReview?.(row.original, true)}
+                      aria-label='通过'
+                    >
+                      通过
+                    </Button>
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={() => void props.onReview?.(row.original, false)}
+                      aria-label='拒绝'
+                    >
+                      拒绝
+                    </Button>
+                  </div>
+                ) : (
+                  <span className='text-muted-foreground block text-right text-xs'>-</span>
+                ),
+            },
+          ] as ColumnDef<PackRequest>[])
+        : []),
+    ]
+    return base
+  }, [props])
+
+  const { table } = useDataTable({
+    data: filtered,
+    columns,
+    getRowId: (row) => String(row.id),
+    enableRowSelection: props.isAdmin ? (row) => row.original.status === 0 : false,
+    enableColumnResizing: true,
+    columnVisibilityStorageKey: props.isAdmin ? 'pack-requests:admin:visibility' : 'pack-requests:mine:visibility',
+    columnSizingStorageKey: props.isAdmin ? 'pack-requests:admin:sizing' : 'pack-requests:mine:sizing',
+    initialPagination: { pageIndex: 0, pageSize: 20 },
+  })
+
+  const runBulk = async (approve: boolean) => {
+    const selected = table
+      .getSelectedRowModel()
+      .rows.map((row) => row.original)
+      .filter((row) => row.status === 0)
+    if (selected.length === 0 || !props.onReview) return
+    setBusy(true)
+    let ok = 0
+    const errors: string[] = []
+    try {
+      for (const req of selected) {
+        try {
+          await props.onReview(req, approve, props.noteMap?.[req.id] ?? '')
+          ok++
+        } catch (error) {
+          errors.push(`#${req.id}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      if (ok > 0) toast.success(approve ? `已批量通过 ${ok} 条申请` : `已批量拒绝 ${ok} 条申请`)
+      if (errors.length > 0) toast.error(errors[0])
+      table.resetRowSelection()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const toolbar = (
+    <div className='flex flex-wrap items-center gap-2'>
+      <div className='bg-muted/70 inline-flex rounded-lg p-0.5'>
+        {STATUS_TABS.map((item) => (
+          <button
+            key={item.value}
+            type='button'
+            onClick={() => setStatus(item.value)}
+            className={`rounded-md px-3 py-1 text-xs transition ${
+              status === item.value
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <input
+        className='border-border bg-background h-8 w-56 rounded-md border px-2 text-sm'
+        placeholder={props.isAdmin ? '搜索申请人 / 理由 / ID' : '搜索理由 / ID'}
+        value={keyword}
+        onChange={(e) => setKeyword(e.target.value)}
+        aria-label='搜索申请记录'
+      />
+      <span className='text-muted-foreground text-xs'>{filtered.length} 条记录</span>
+      <div className='ms-auto'>
+        <DataTableViewOptions table={table} />
+      </div>
+    </div>
+  )
+
+  return (
+    <DataTablePage
+      table={table}
+      columns={columns}
+      isLoading={props.isLoading}
+      isFetching={props.isFetching}
+      emptyTitle='暂无申请记录'
+      applyHeaderSize
+      fixedHeight={false}
+      paginationInFooter={false}
+      toolbar={toolbar}
+      bulkActions={
+        props.isAdmin ? (
+          <DataTableBulkActions table={table} entityName='pack-request'>
+            <Button size='sm' disabled={busy} onClick={() => void runBulk(true)}>
+              批量通过
+            </Button>
+            <Button size='sm' variant='destructive' disabled={busy} onClick={() => void runBulk(false)}>
+              批量拒绝
+            </Button>
+          </DataTableBulkActions>
+        ) : undefined
+      }
+    />
+  )
+}
+
 /** token 叠加包：用户申请 + 管理员审批 */
 export function PackRequestsPage() {
   const role = useAuthStore((s) => s.auth.user?.role ?? 0)
@@ -75,20 +359,18 @@ export function PackRequestsPage() {
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [noteMap, setNoteMap] = useState<Record<number, string>>({})
+  const noteRef = useRef<Record<number, string>>({})
 
   const { data: mine, isLoading } = useQuery<MyPackData>({
     queryKey: ['my-pack-requests'],
     enabled: !isAdmin,
     queryFn: async () => {
       const res = await api.get('/api/pack-request/my')
-      return (
-        res.data?.data ?? { items: [], pack_total: 0, pack_used: 0, remaining: 0 }
-      )
+      return res.data?.data ?? { items: [], pack_total: 0, pack_used: 0, remaining: 0 }
     },
   })
 
-  const { data: all } = useQuery<AllPackData>({
+  const { data: all, isFetching: allFetching } = useQuery<AllPackData>({
     queryKey: ['all-pack-requests'],
     enabled: isAdmin,
     queryFn: async () => {
@@ -122,65 +404,26 @@ export function PackRequestsPage() {
     }
   }
 
-  const review = async (req: PackRequest, approve: boolean) => {
-    try {
-      requireServerSuccess(
-        (
-          await api.post(
-            `/api/pack-request/${req.id}/${approve ? 'approve' : 'reject'}`,
-            { note: noteMap[req.id] ?? '' }
-          )
-        ).data
-      )
-      toast.success(approve ? '已通过' : '已拒绝')
+  const noteChange = useCallback((id: number, value: string) => {
+    noteRef.current[id] = value
+  }, [])
+
+  const review = useCallback(
+    async (req: PackRequest, approve: boolean, noteOverride?: string) => {
+      const note = noteOverride ?? noteRef.current[req.id] ?? ''
+      const res = (await api.post(`/api/pack-request/${req.id}/${approve ? 'approve' : 'reject'}`, { note })).data
+      requireServerSuccess(res)
+      if (noteOverride === undefined) toast.success(approve ? '已通过' : '已拒绝')
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['all-pack-requests'] }),
         queryClient.invalidateQueries({ queryKey: ['my-pack-requests'] }),
         queryClient.invalidateQueries({ queryKey: ['my-plan-status'] }),
       ])
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-    }
-  }
+    },
+    [queryClient]
+  )
 
-  const fieldClass =
-    'border-border bg-background h-8 rounded-md border px-2 text-sm'
-
-  const mineItems = mine?.items ?? []
-  let mineBody: ReactNode
-  if (isLoading) {
-    mineBody = (
-      <TableRow>
-        <TableCell colSpan={7} className='text-muted-foreground py-6 text-center text-sm'>
-          加载中…
-        </TableCell>
-      </TableRow>
-    )
-  } else if (mineItems.length === 0) {
-    mineBody = (
-      <TableRow>
-        <TableCell colSpan={7} className='text-muted-foreground py-6 text-center text-sm'>
-          暂无申请记录
-        </TableCell>
-      </TableRow>
-    )
-  } else {
-    mineBody = mineItems.map((r) => (
-      <TableRow key={r.id}>
-        <TableCell>{r.id}</TableCell>
-        <TableCell className='text-right tabular-nums'>{fmtTokens(r.amount)}</TableCell>
-        <TableCell>{r.reason || '-'}</TableCell>
-        <TableCell>
-          <Badge variant={statusVariant(r.status)}>
-            {STATUS_LABEL[r.status] ?? r.status}
-          </Badge>
-        </TableCell>
-        <TableCell>{r.review_note || '-'}</TableCell>
-        <TableCell>{fmtTime(r.created_at)}</TableCell>
-        <TableCell>{fmtTime(r.reviewed_at)}</TableCell>
-      </TableRow>
-    ))
-  }
+  const fieldClass = 'border-border bg-background h-8 rounded-md border px-2 text-sm'
 
   return (
     <SectionPageLayout>
@@ -188,142 +431,59 @@ export function PackRequestsPage() {
       <SectionPageLayout.Content>
         <div className='space-y-6'>
           {!isAdmin && (
-          <>
-          {/* 余额 */}
-          <div className='flex flex-wrap items-center gap-4 rounded-lg border p-4 text-sm'>
-            <span>
-              叠加包总额：<b className='tabular-nums'>{fmtTokens(mine?.pack_total ?? 0)}</b>
-            </span>
-            <span>
-              已用：<b className='tabular-nums'>{fmtTokens(mine?.pack_used ?? 0)}</b>
-            </span>
-            <span>
-              剩余：<b className='tabular-nums'>{fmtTokens(mine?.remaining ?? 0)}</b>
-            </span>
-          </div>
+            <>
+              <div className='flex flex-wrap items-center gap-4 rounded-lg border p-4 text-sm'>
+                <span>
+                  叠加包总额：<b className='tabular-nums'>{fmtTokens(mine?.pack_total ?? 0)}</b>
+                </span>
+                <span>
+                  已用：<b className='tabular-nums'>{fmtTokens(mine?.pack_used ?? 0)}</b>
+                </span>
+                <span>
+                  剩余：<b className='tabular-nums'>{fmtTokens(mine?.remaining ?? 0)}</b>
+                </span>
+              </div>
 
-          {/* 申请表单 */}
-          <div className='rounded-lg border p-4'>
-            <h3 className='mb-2 text-sm font-semibold'>申请叠加包</h3>
-            <div className='flex flex-wrap gap-2'>
-              <input
-                className={`${fieldClass} w-48`}
-                placeholder='申请数量（tokens）'
-                value={amount}
-                onChange={(e) => setAmount(e.target.value.replaceAll(/[^\d]/g, ''))}
-                inputMode='numeric'
-              />
-              <input
-                className={`${fieldClass} min-w-64 flex-1`}
-                placeholder='申请理由'
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-              <Button onClick={() => void submit()} disabled={submitting}>
-                {submitting ? '提交中…' : '提交申请'}
-              </Button>
-            </div>
-          </div>
+              <div className='rounded-lg border p-4'>
+                <h3 className='mb-2 text-sm font-semibold'>申请叠加包</h3>
+                <div className='flex flex-wrap gap-2'>
+                  <input
+                    className={`${fieldClass} w-48`}
+                    placeholder='申请数量（tokens）'
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value.replaceAll(/[^\d]/g, ''))}
+                    inputMode='numeric'
+                  />
+                  <input
+                    className={`${fieldClass} min-w-64 flex-1`}
+                    placeholder='申请理由'
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                  <Button onClick={() => void submit()} disabled={submitting}>
+                    {submitting ? '提交中…' : '提交申请'}
+                  </Button>
+                </div>
+              </div>
 
-          {/* 我的申请 */}
-          <div>
-            <h3 className='mb-2 text-sm font-semibold'>我的申请记录</h3>
-            <div className='overflow-x-auto rounded-lg border'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>#</TableHead>
-                    <TableHead className='text-right'>数量</TableHead>
-                    <TableHead>理由</TableHead>
-                    <TableHead>状态</TableHead>
-                    <TableHead>审批备注</TableHead>
-                    <TableHead>提交时间</TableHead>
-                    <TableHead>审批时间</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>{mineBody}</TableBody>
-              </Table>
-            </div>
-          </div>
-          </>
+              <div>
+                <h3 className='mb-2 text-sm font-semibold'>我的申请记录</h3>
+                <PackRequestsTable items={mine?.items ?? []} isAdmin={false} isLoading={isLoading} />
+              </div>
+            </>
           )}
 
-          {/* 管理员审批 */}
           {isAdmin && (
             <div>
               <h3 className='mb-2 text-sm font-semibold'>审批管理（全部申请）</h3>
-              <div className='overflow-x-auto rounded-lg border'>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>#</TableHead>
-                      <TableHead>申请人</TableHead>
-                      <TableHead className='text-right'>数量</TableHead>
-                      <TableHead>理由</TableHead>
-                      <TableHead>状态</TableHead>
-                      <TableHead>备注</TableHead>
-                      <TableHead>提交时间</TableHead>
-                      <TableHead className='text-right'>操作</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(all?.items ?? []).length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={8} className='text-muted-foreground py-6 text-center text-sm'>
-                          暂无申请
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      (all?.items ?? []).map((r) => (
-                        <TableRow key={r.id}>
-                          <TableCell>{r.id}</TableCell>
-                          <TableCell>{r.username || `#${r.user_id}`}</TableCell>
-                          <TableCell className='text-right tabular-nums'>
-                            {fmtTokens(r.amount)}
-                          </TableCell>
-                          <TableCell>{r.reason || '-'}</TableCell>
-                          <TableCell>
-                            <Badge variant={statusVariant(r.status)}>
-                              {STATUS_LABEL[r.status] ?? r.status}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>{r.review_note || '-'}</TableCell>
-                          <TableCell>{fmtTime(r.created_at)}</TableCell>
-                          <TableCell className='text-right'>
-                            {r.status === 0 ? (
-                              <div className='flex justify-end gap-1'>
-                                <input
-                                  className={`${fieldClass} w-28`}
-                                  placeholder='备注'
-                                  value={noteMap[r.id] ?? ''}
-                                  onChange={(e) =>
-                                    setNoteMap((prev) => ({
-                                      ...prev,
-                                      [r.id]: e.target.value,
-                                    }))
-                                  }
-                                />
-                                <Button size='sm' onClick={() => void review(r, true)}>
-                                  通过
-                                </Button>
-                                <Button
-                                  size='sm'
-                                  variant='outline'
-                                  onClick={() => void review(r, false)}
-                                >
-                                  拒绝
-                                </Button>
-                              </div>
-                            ) : (
-                              '-'
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+              <PackRequestsTable
+                items={all?.items ?? []}
+                isAdmin
+                isFetching={allFetching}
+                noteMap={noteRef.current}
+                onNoteChange={noteChange}
+                onReview={review}
+              />
             </div>
           )}
         </div>

@@ -1,19 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import dayjs from '@/lib/dayjs'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { DataTablePage, useDataTable } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { buildCurlSnippet } from '@/lib/channel-connection-info'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { getServerAddress } from '@/lib/server-address'
@@ -84,6 +78,106 @@ export function MyKeysCard() {
     }
   }
 
+  const columns = useMemo<ColumnDef<ApiKey>[]>(
+    () => [
+      {
+        accessorKey: 'name',
+        header: '名称',
+        size: 180,
+        meta: { label: '名称', mobileTitle: true },
+        cell: ({ row }) => <span className='font-medium'>{row.original.name || `#${row.original.id}`}</span>,
+      },
+      {
+        id: 'status',
+        accessorKey: 'status',
+        header: '状态',
+        size: 100,
+        meta: { label: '状态' },
+        cell: ({ row }) => {
+          const statusConfig = API_KEY_STATUSES[row.original.status]
+          return statusConfig ? (
+            <StatusBadge label={t(statusConfig.label)} variant={statusConfig.variant} copyable={false} />
+          ) : null
+        },
+      },
+      {
+        id: 'key',
+        header: '密钥',
+        size: 240,
+        meta: { label: '密钥' },
+        cell: ({ row }) => <ApiKeyCell apiKey={row.original} />,
+      },
+      {
+        id: 'plan',
+        header: '套餐',
+        size: 320,
+        meta: { label: '套餐' },
+        cell: ({ row }) => <ApiKeyPlanCell tokenId={row.original.id} />,
+      },
+      {
+        id: 'activity',
+        header: '时间',
+        size: 200,
+        meta: { label: '时间' },
+        cell: ({ row }) => <ApiKeyActivityCell apiKey={row.original} now={now} />,
+      },
+      {
+        id: 'expires',
+        header: '到期',
+        size: 170,
+        meta: { label: '到期' },
+        cell: ({ row }) => {
+          const k = row.original
+          return k.expired_time === -1 ? (
+            <StatusBadge label={t('Never')} variant='neutral' copyable={false} />
+          ) : (
+            <span
+              className={`font-mono text-xs whitespace-nowrap tabular-nums ${
+                k.expired_time * 1000 <= now ? 'text-destructive' : 'text-muted-foreground'
+              }`}
+            >
+              {dayjs(k.expired_time * 1000).format('YYYY-MM-DD HH:mm:ss')}
+            </span>
+          )
+        },
+      },
+      {
+        id: 'actions',
+        header: () => <span className='block text-right'>操作</span>,
+        size: 100,
+        enableSorting: false,
+        enableHiding: false,
+        meta: { label: '操作', mobileHidden: true },
+        cell: ({ row }) => (
+          <div className='flex justify-end'>
+            <Button
+              size='sm'
+              variant='outline'
+              disabled={copyingId === row.original.id}
+              onClick={() => void copyCurl(row.original)}
+              aria-label='复制 curl'
+            >
+              复制
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [copyingId, now, t]
+  )
+
+  const { table } = useDataTable({
+    data: keys,
+    columns,
+    getRowId: (key) => String(key.id),
+    enableRowSelection: false,
+    enableColumnResizing: true,
+    columnSizingStorageKey: 'my-keys:column-sizing',
+    columnVisibilityStorageKey: 'my-keys:column-visibility',
+    initialPagination: { pageIndex: 0, pageSize: 20 },
+  })
+
   if (isLoading) {
     return (
       <div className='text-muted-foreground rounded-lg border p-6 text-center text-sm'>
@@ -102,76 +196,16 @@ export function MyKeysCard() {
 
   return (
     <TokenBillingStatusContext value={billingStatuses}>
-      <div className='overflow-x-auto rounded-lg border'>
-        <Table withContainer={false}>
-          <TableHeader>
-            <TableRow>
-              <TableHead>名称</TableHead>
-              <TableHead>状态</TableHead>
-              <TableHead>密钥</TableHead>
-              <TableHead>套餐</TableHead>
-              <TableHead>时间</TableHead>
-              <TableHead>到期</TableHead>
-              <TableHead className='text-right'>操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {keys.map((k) => {
-              const statusConfig = API_KEY_STATUSES[k.status]
-              return (
-                <TableRow key={k.id}>
-                  <TableCell>
-                    <span className='font-medium'>{k.name || `#${k.id}`}</span>
-                  </TableCell>
-                  <TableCell>
-                    {statusConfig ? (
-                      <StatusBadge
-                        label={t(statusConfig.label)}
-                        variant={statusConfig.variant}
-                        copyable={false}
-                      />
-                    ) : null}
-                  </TableCell>
-                  <TableCell>
-                    <ApiKeyCell apiKey={k} />
-                  </TableCell>
-                  <TableCell>
-                    <ApiKeyPlanCell tokenId={k.id} />
-                  </TableCell>
-                  <TableCell>
-                    <ApiKeyActivityCell apiKey={k} now={now} />
-                  </TableCell>
-                  <TableCell>
-                    {k.expired_time === -1 ? (
-                      <StatusBadge label={t('Never')} variant='neutral' copyable={false} />
-                    ) : (
-                      <span
-                        className={`font-mono text-xs whitespace-nowrap tabular-nums ${
-                          k.expired_time * 1000 <= now
-                            ? 'text-destructive'
-                            : 'text-muted-foreground'
-                        }`}
-                      >
-                        {dayjs(k.expired_time * 1000).format('YYYY-MM-DD HH:mm:ss')}
-                      </span>
-                    )}
-                  </TableCell>
-                  <TableCell className='text-right'>
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      disabled={copyingId === k.id}
-                      onClick={() => void copyCurl(k)}
-                    >
-                      复制
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
-      </div>
+      <DataTablePage
+        table={table}
+        columns={columns}
+        isLoading={isLoading}
+        emptyTitle='暂无密钥，请联系管理员分配'
+        applyHeaderSize
+        fixedHeight={false}
+        paginationInFooter={false}
+        toolbarProps={{ searchPlaceholder: '搜索密钥名称…', searchKey: 'name' }}
+      />
     </TokenBillingStatusContext>
   )
 }
