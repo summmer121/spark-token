@@ -17,10 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { TFunction } from 'i18next'
-import { Box, CreditCard, Route, Shield, ShieldAlert, Wrench } from 'lucide-react'
+import { Box, Route, Shield, ShieldAlert, Wrench } from 'lucide-react'
 
 import { getAuthSectionNavItems } from '@/features/system-settings/auth/section-registry.tsx'
-import { getBillingSectionNavItems } from '@/features/system-settings/billing/section-registry.tsx'
 import { getModelsSectionNavItems } from '@/features/system-settings/models/section-registry.tsx'
 import { getOperationsSectionNavItems } from '@/features/system-settings/operations/section-registry.tsx'
 import { getPolicySectionNavItems } from '@/features/system-settings/request-policies/section-registry'
@@ -50,16 +49,9 @@ function getSystemSettingsNavGroups(
           items: getAuthSectionNavItems(t),
         },
         {
-          title: t('Billing & Payment'),
-          icon: CreditCard,
-          badge: badges.modelPricing,
-          items: getBillingSectionNavItems(t, {
-            'model-pricing': badges.modelPricing,
-          }),
-        },
-        {
           title: t('Models'),
           icon: Box,
+          badge: badges.modelPricing,
           items: getModelsSectionNavItems(t),
         },
         {
