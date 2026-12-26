@@ -3,9 +3,9 @@ package controller
 import (
 	"strconv"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/model"
-	"github.com/gin-gonic/gin"
 )
 
 // GetMyUsageSummary 普通用户用量监控：今天 / 最近 7 天 / 最近 30 天 token 用量 + 模型分布。
@@ -44,13 +44,13 @@ func GetMyPlanStatus(c *gin.Context) {
 		remaining = 0
 	}
 	common.ApiSuccess(c, gin.H{
-		"items":        items,
-		"pack_total":   user.PackTotal,
-		"pack_used":    user.PackUsed,
+		"items":          items,
+		"billing":        model.GetUserBillingStatus(userId),
+		"pack_total":     user.PackTotal,
+		"pack_used":      user.PackUsed,
 		"pack_remaining": remaining,
 	})
 }
-
 
 // GetMyUsageInsights 普通用户用量洞察（按天用量 / 上下文分布 / TTFT 延迟 / 模型维度）。
 func GetMyUsageInsights(c *gin.Context) {

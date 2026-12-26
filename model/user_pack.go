@@ -16,6 +16,9 @@ const (
 	PackRequestRejected = 2
 )
 
+// UserPackRequestUnit 叠加包固定申请单位：100M tokens。
+const UserPackRequestUnit int64 = 100_000_000
+
 type UserPackRequest struct {
 	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
 	UserId     int    `json:"user_id" gorm:"index"`
@@ -32,8 +35,8 @@ type UserPackRequest struct {
 
 // CreateUserPackRequest 用户提交叠加包申请。
 func CreateUserPackRequest(userId int, amount int64, reason string) (*UserPackRequest, error) {
-	if amount <= 0 {
-		return nil, errors.New("申请数量必须大于 0")
+	if amount <= 0 || amount%UserPackRequestUnit != 0 {
+		return nil, errors.New("Token 叠加包固定按 100M 申请：请输入 100M 的整数倍（1 = 100M，2 = 200M）")
 	}
 	reason = strings.TrimSpace(reason)
 	if len(reason) > 200 {

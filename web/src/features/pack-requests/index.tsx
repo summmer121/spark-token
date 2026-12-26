@@ -18,6 +18,8 @@ import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+const PACK_UNIT = 100_000_000
+
 type PackRequest = {
   id: number
   user_id: number
@@ -380,17 +382,22 @@ export function PackRequestsPage() {
   })
 
   const submit = async () => {
-    const value = Number(amount)
-    if (!Number.isFinite(value) || value <= 0) {
-      toast.error('请输入申请数量')
+    const units = Number(amount)
+    if (!Number.isSafeInteger(units) || units <= 0) {
+      toast.error('请输入正整数份数（1 = 100M）')
       return
     }
+    if (units > Math.floor(Number.MAX_SAFE_INTEGER / PACK_UNIT)) {
+      toast.error('申请份数过大')
+      return
+    }
+    const value = units * PACK_UNIT
     setSubmitting(true)
     try {
       requireServerSuccess(
         (await api.post('/api/pack-request/create', { amount: value, reason })).data
       )
-      toast.success('已提交申请，等待管理员审批')
+      toast.success(`已提交 ${fmtTokens(value)} 叠加包申请，等待管理员审批`)
       setAmount('')
       setReason('')
       await queryClient.invalidateQueries({ queryKey: ['my-pack-requests'] })
@@ -449,10 +456,11 @@ export function PackRequestsPage() {
                 <div className='flex flex-wrap gap-2'>
                   <input
                     className={`${fieldClass} w-48`}
-                    placeholder='申请数量（tokens）'
+                    placeholder='申请份数（1 = 100M）'
                     value={amount}
                     onChange={(e) => setAmount(e.target.value.replaceAll(/[^\d]/g, ''))}
                     inputMode='numeric'
+                    pattern='[0-9]*'
                   />
                   <input
                     className={`${fieldClass} min-w-64 flex-1`}
@@ -464,6 +472,14 @@ export function PackRequestsPage() {
                     {submitting ? '提交中…' : '提交申请'}
                   </Button>
                 </div>
+                <p className='text-muted-foreground mt-2 text-xs'>
+                  叠加包固定单位为 100M tokens，只需填写数字：1 = 100M，2 = 200M，3 = 300M……仅支持正整数。
+                  {Number(amount) > 0 ? (
+                    <span className='text-foreground ml-2 font-medium'>
+                      本次申请：{fmtTokens(Number(amount) * PACK_UNIT)}
+                    </span>
+                  ) : null}
+                </p>
               </div>
 
               <div>
