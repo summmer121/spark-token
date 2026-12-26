@@ -157,8 +157,9 @@ export function MyKeysCard() {
               disabled={copyingId === row.original.id}
               onClick={() => void copyCurl(row.original)}
               aria-label='复制 curl'
+              title='复制完整 curl'
             >
-              复制
+              复制 curl
             </Button>
           </div>
         ),
@@ -173,8 +174,7 @@ export function MyKeysCard() {
     columns,
     getRowId: (key) => String(key.id),
     enableRowSelection: false,
-    enableColumnResizing: true,
-    columnSizingStorageKey: 'my-keys:column-sizing',
+    enableColumnResizing: false,
     columnVisibilityStorageKey: 'my-keys:column-visibility',
     initialPagination: { pageIndex: 0, pageSize: 20 },
   })
@@ -202,7 +202,6 @@ export function MyKeysCard() {
         columns={columns}
         isLoading={isLoading}
         emptyTitle='暂无密钥，请联系管理员分配'
-        applyHeaderSize
         fixedHeight={false}
         paginationInFooter={false}
         toolbarProps={{ searchPlaceholder: '搜索密钥名称…', searchKey: 'name' }}
