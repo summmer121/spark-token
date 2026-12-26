@@ -43,12 +43,71 @@ export function DataTableViewOptions<TData>({
     () =>
       table
         .getAllColumns()
-        .filter(
-          (column) =>
-            typeof column.accessorFn !== 'undefined' && column.getCanHide()
-        ),
+        .filter((column) => column.getCanHide())
+        .filter((column) => column.id !== 'select' && column.id !== 'actions'),
     [table]
   )
+
+  const labelFor = (column: (typeof hideableColumns)[number]) => {
+    const header = column.columnDef.header
+    if (typeof header === 'string' && header.trim() !== '') return header
+    const metaLabel = column.columnDef.meta?.label
+    if (typeof metaLabel === 'string' && metaLabel.trim() !== '') {
+      return metaLabel
+    }
+    const fallbackKeys: Record<string, string> = {
+      token_name: 'Username',
+      model_name: 'Model',
+      channel: 'Channel',
+      models: 'Models',
+      model_limits: 'Models',
+      key: 'API Key',
+      name: 'Name',
+      status: 'Status',
+      group: 'Group',
+      model_limits_enabled: 'Model Restrictions',
+      allow_ips: 'IP Restriction',
+      activity_time: 'Time',
+      expired_time: 'Expires',
+      is_stream: 'Stream',
+      prompt_tokens: 'Tokens',
+      completion_tokens: 'Tokens',
+      total_tokens: 'Tokens',
+      tokens: 'Tokens',
+      quota: 'Cost',
+      use_time: 'Timing',
+      use_time_ms: 'Duration',
+      content: 'Billing Details',
+      call_kind: 'Call type',
+      request_detail: 'Details',
+      created_at: 'Created time',
+      updated_at: 'Updated time',
+      created_time: 'Created time',
+      updated_time: 'Updated time',
+      channel_name: 'Channel',
+      token_id: 'Token',
+      user_id: 'User',
+      user_name: 'User',
+      tier: 'Tier',
+      role: 'Role',
+      source: 'Source',
+      department: 'Department',
+      email: 'Email',
+      phone: 'Phone',
+      plan: 'Plan',
+      plan_title: 'Plan',
+      amount: 'Amount',
+      reason: 'Reason',
+      review_note: 'Review note',
+      priority: 'Priority',
+      weight: 'Weight',
+      tag: 'Tag',
+      id: 'ID',
+    }
+    const key = fallbackKeys[column.id]
+    if (key) return t(key)
+    return column.id
+  }
 
   return (
     <DropdownMenu modal={false}>
@@ -63,20 +122,17 @@ export function DataTableViewOptions<TData>({
       >
         {t('View')}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align='end' className='w-[150px]'>
+      <DropdownMenuContent align='end' className='min-w-[150px] w-auto max-w-[240px]'>
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t('Toggle columns')}</DropdownMenuLabel>
           {hideableColumns.map((column) => {
             return (
               <DropdownMenuCheckboxItem
                 key={column.id}
-                className='capitalize'
                 checked={column.getIsVisible()}
                 onCheckedChange={(value) => column.toggleVisibility(!!value)}
               >
-                {typeof column.columnDef.header === 'string'
-                  ? column.columnDef.header
-                  : (column.columnDef.meta?.label ?? column.id)}
+                {labelFor(column)}
               </DropdownMenuCheckboxItem>
             )
           })}

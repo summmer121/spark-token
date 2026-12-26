@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Columns3,
   Copy,
   Loader2,
   Lock,
@@ -27,6 +26,14 @@ import { Dialog } from '@/components/dialog'
 import { SectionPageLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Table,
   TableBody,
@@ -333,7 +340,6 @@ export function UsersPage() {
   const [bulkBusy, setBulkBusy] = useState(false)
 
   // 列显隐 / 列宽
-  const [showColumnMenu, setShowColumnMenu] = useState(false)
   const [hiddenColumns, setHiddenColumns] = useState<
     Partial<Record<ColumnId, boolean>>
   >(() => loadColumnVisibility())
@@ -1452,14 +1458,38 @@ export function UsersPage() {
               重置列宽
             </Button>
             <div className='ml-auto flex shrink-0 items-center gap-2'>
-              <Button
-                size='sm'
-                variant='outline'
-                onClick={() => setShowColumnMenu((v) => !v)}
-              >
-                <Columns3 className='mr-1 size-4' />
-                查看
-              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant='outline'
+                      className='shrink-0'
+                      aria-label='查看'
+                    />
+                  }
+                >
+                  查看
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align='end'
+                  className='min-w-[150px] w-auto max-w-[240px]'
+                >
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>切换列</DropdownMenuLabel>
+                    {COLUMN_DEFS.filter((c) => c.hideable !== false).map(
+                      (col) => (
+                        <DropdownMenuCheckboxItem
+                          key={col.id}
+                          checked={hiddenColumns[col.id] !== true}
+                          onCheckedChange={() => toggleColumn(col.id)}
+                        >
+                          {col.label}
+                        </DropdownMenuCheckboxItem>
+                      )
+                    )}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button
                 size='sm'
                 variant='outline'
@@ -1484,21 +1514,6 @@ export function UsersPage() {
               </Button>
             </div>
           </div>
-
-          {showColumnMenu && (
-            <div className='mb-3 flex flex-wrap gap-2 rounded-lg border p-2'>
-              {COLUMN_DEFS.filter((c) => c.hideable !== false).map((col) => (
-                <label key={col.id} className='flex items-center gap-1 text-xs'>
-                  <input
-                    type='checkbox'
-                    checked={hiddenColumns[col.id] !== true}
-                    onChange={() => toggleColumn(col.id)}
-                  />
-                  {col.label}
-                </label>
-              ))}
-            </div>
-          )}
 
           {selectedIds.size > 0 && (
             <div className='bg-muted/30 mb-3 flex flex-wrap items-center gap-2 rounded-lg border p-2 text-xs'>

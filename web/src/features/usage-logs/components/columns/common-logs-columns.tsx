@@ -567,6 +567,7 @@ export function useCommonLogsColumns(
           </span>
         )
       },
+      meta: { label: t('Username') },
       size: 96,
       minSize: 70,
     })
@@ -598,7 +599,7 @@ export function useCommonLogsColumns(
             </div>
           )
         },
-        meta: { mobileTitle: true },
+        meta: { label: t('Model'), mobileTitle: true },
         size: 176,
         minSize: 110,
       },
@@ -626,6 +627,7 @@ export function useCommonLogsColumns(
             </span>
           )
         },
+        meta: { label: t('Call type', { context: 'usage' }) },
         size: 124,
         minSize: 94,
       },
@@ -851,6 +853,7 @@ export function useCommonLogsColumns(
             {
               id: 'request_detail',
               header: t('Details'),
+              meta: { label: t('Details') },
               cell: ({ row }: { row: { original: UsageLog } }) => (
                 <RequestDetailCell
                   requestDetailId={row.original.request_detail_id}
