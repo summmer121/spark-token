@@ -166,7 +166,6 @@ describe('security page migration', () => {
       'Login & Authentication',
       'Sessions & Access',
       'Account Actions',
-      'Privacy',
     ])
     expect(
       within(login).getByRole('button', { name: 'Change Password' })
@@ -179,8 +178,8 @@ describe('security page migration', () => {
       await within(verification).findByText('Two-Factor Authentication')
     ).toBeVisible()
     expect(
-      within(verification).getByRole('switch', { name: 'Record IP Address' })
-    ).toBeVisible()
+      within(verification).queryByRole('switch', { name: 'Record IP Address' })
+    ).not.toBeInTheDocument()
     expect(verification).toHaveClass('xl:sticky', 'xl:top-0')
     expect(verification.parentElement).toHaveClass(
       'grid',
@@ -191,8 +190,8 @@ describe('security page migration', () => {
       await within(access).findByText('No active login sessions')
     ).toBeVisible()
     expect(
-      screen.getByRole('switch', { name: 'Record IP Address' })
-    ).toBeVisible()
+      screen.queryByText('Record IP Address')
+    ).not.toBeInTheDocument()
     expect(
       within(screen.getByRole('region', { name: 'Account Actions' })).getByRole(
         'button',

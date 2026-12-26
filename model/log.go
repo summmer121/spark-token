@@ -395,13 +395,8 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	otherStr := other.JSONString()
-	// 判断是否需要记录 IP
-	needRecordIp := false
-	if settingMap, err := GetUserSetting(userId, false); err == nil {
-		if settingMap.RecordIpLog {
-			needRecordIp = true
-		}
-	}
+	// 记录 IP 由管理员统一控制，默认全开；不再读取用户级开关
+	needRecordIp := true
 	log := &Log{
 		CreatedAt:        common.GetTimestamp(),
 		Type:             LogTypeError,
@@ -480,13 +475,8 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	other := params.Other
 	content := other.setContent(params.Content)
 	otherStr := other.JSONString()
-	// 判断是否需要记录 IP
-	needRecordIp := false
-	if settingMap, err := GetUserSetting(userId, false); err == nil {
-		if settingMap.RecordIpLog {
-			needRecordIp = true
-		}
-	}
+	// 记录 IP 由管理员统一控制，默认全开；不再读取用户级开关
+	needRecordIp := true
 	log := &Log{
 		CreatedAt:        createdAt,
 		Type:             LogTypeConsume,
