@@ -24,6 +24,7 @@ import {
 import { ApiKeyActivityCell } from './api-key-timestamp-cell'
 import { ApiKeyCell } from './api-keys-cells'
 import { useApiKeys } from './api-keys-provider'
+import { MyConnectionInfo } from './my-connection-info'
 
 /**
  * 普通用户的「我的密钥」列表：密钥由管理员分配，这里只读展示，
@@ -206,6 +207,7 @@ export function MyKeysCard() {
         paginationInFooter={false}
         toolbarProps={{ searchPlaceholder: '搜索密钥名称…', searchKey: 'name' }}
       />
+      <MyConnectionInfo keys={keys} />
     </TokenBillingStatusContext>
   )
 }
