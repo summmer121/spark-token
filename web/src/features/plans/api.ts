@@ -58,6 +58,15 @@ export async function fetchTokenPlanStatus(tokenIds: number[]) {
   return res.data.data ?? {}
 }
 
+export async function fetchUserPlanStatus(userIds: number[]) {
+  if (userIds.length === 0) return {} as Record<string, PlanStatus>
+  const res = await api.get<{ success: boolean; data: Record<string, PlanStatus> }>(
+    '/api/plan/user-status',
+    { params: { user_ids: userIds.join(',') } }
+  )
+  return res.data.data ?? {}
+}
+
 export async function fetchPlans() {
   const res = await api.get<{ success: boolean; data: Plan[] }>('/api/plan/plans')
   return res.data.data ?? []
@@ -74,7 +83,8 @@ export async function deletePlan(id: number) {
 }
 
 export async function assignPlan(payload: {
-  token_ids: number[]
+  token_ids?: number[]
+  user_ids?: number[]
   plan_id: number
   days: number
   note?: string
@@ -84,7 +94,8 @@ export async function assignPlan(payload: {
 }
 
 export async function assignBilling(payload: {
-  token_ids: number[]
+  token_ids?: number[]
+  user_ids?: number[]
   mode: BillingMode
   plan_id?: number
   days?: number

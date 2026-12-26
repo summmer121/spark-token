@@ -64,6 +64,8 @@ import {
   type AdminUserPayload,
   type ImportUserRow,
 } from './api'
+import { PlanBindDialog } from '@/features/keys/components/plan-bind-dialog'
+import { formatM } from '@/features/plans/format'
 
 const EMPTY_FORM: AdminUserPayload = {
   username: '',
@@ -313,6 +315,7 @@ export function UsersPage() {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false)
   const [bulkGroups, setBulkGroups] = useState<string[]>([])
+  const [bulkBillingOpen, setBulkBillingOpen] = useState(false)
   const [bulkPlanOpen, setBulkPlanOpen] = useState(false)
   const [bulkPlanId, setBulkPlanId] = useState(0)
   const [bulkPlanDays, setBulkPlanDays] = useState('30')
@@ -1136,9 +1139,27 @@ export function UsersPage() {
           </span>
         )
       case 'plan':
+        if (u.role >= 10) {
+          return <span className='truncate'>不限</span>
+        }
+        if (u.billing_mode === 'token_pack') {
+          const remaining = Math.max(0, Number(u.pack_total || 0) - Number(u.pack_used || 0))
+          return (
+            <span className='truncate' title='Token 包计费'>
+              Token包 剩余 {formatM(remaining)}
+            </span>
+          )
+        }
+        if (u.billing_mode === 'wallet') {
+          return (
+            <span className='truncate' title='钱包余额计费'>
+              钱包 ${Number(u.wallet_balance_usd || 0).toFixed(2)}
+            </span>
+          )
+        }
         return (
           <span className='truncate' title={u.plan_title || '-'}>
-            {u.role >= 10 ? '不限' : u.plan_title || '-'}
+            {u.plan_title || '-'}
           </span>
         )
       case 'plan_expires_at':
@@ -1498,6 +1519,14 @@ export function UsersPage() {
                 size='sm'
                 variant='outline'
                 disabled={bulkBusy}
+                onClick={() => setBulkBillingOpen(true)}
+              >
+                设置用户计费
+              </Button>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={bulkBusy}
                 onClick={() => {
                   setBulkPlanId(0)
                   setBulkPlanDays('30')
@@ -1687,6 +1716,13 @@ export function UsersPage() {
           </div>
         </SectionPageLayout.Content>
       </SectionPageLayout>
+
+      <PlanBindDialog
+        open={bulkBillingOpen}
+        onOpenChange={setBulkBillingOpen}
+        userIds={Array.from(selectedIds)}
+        userLabel='批量设置用户计费'
+      />
 
       {/* 批量分配分组 */}
       <Dialog

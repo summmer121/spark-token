@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { type Table } from '@tanstack/react-table'
-import { Copy, Trash2, Loader2, Package } from 'lucide-react'
+import { Copy, Trash2, Loader2 } from 'lucide-react'
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -33,7 +33,6 @@ import { copyToClipboard } from '@/lib/copy-to-clipboard'
 
 import { type ApiKey } from '../types'
 import { ApiKeysMultiDeleteDialog } from './api-keys-multi-delete-dialog'
-import { PlanBindDialog } from './plan-bind-dialog'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -51,7 +50,6 @@ export function DataTableBulkActions<TData>({
   const role = useAuthStore((state) => state.auth.user?.role)
   const isAdmin = Boolean(role && role >= ROLE.ADMIN)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const [showPlanDialog, setShowPlanDialog] = useState(false)
   const [isCopying, setIsCopying] = useState(false)
   const selectedRows = table.getFilteredSelectedRowModel().rows
 
@@ -114,27 +112,6 @@ export function DataTableBulkActions<TData>({
           </TooltipContent>
         </Tooltip>
 
-        {isAdmin && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant='outline'
-                size='icon'
-                className='size-8'
-                onClick={() => setShowPlanDialog(true)}
-                aria-label={t('设置计费模式')}
-              />
-            }
-          >
-            <Package className='size-4' />
-          </TooltipTrigger>
-          <TooltipContent>
-            <p>{t('设置计费模式')}</p>
-          </TooltipContent>
-        </Tooltip>
-
-        )}
 
         {isAdmin && (
         <Tooltip>
@@ -167,14 +144,6 @@ export function DataTableBulkActions<TData>({
         />
       )}
 
-      {isAdmin && (
-        <PlanBindDialog
-          open={showPlanDialog}
-          onOpenChange={setShowPlanDialog}
-          tokenIds={selectedRows.map((row) => (row.original as ApiKey).id)}
-          tokenLabel={t('Batch assign')}
-        />
-      )}
     </>
   )
 }

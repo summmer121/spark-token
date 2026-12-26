@@ -467,13 +467,13 @@ export function PlanUsageReportPage() {
               <div className='bg-muted/30 flex items-center justify-between px-3 py-2'>
                 <span className='text-xs font-semibold'>一次性 Token 包</span>
                 <span className='text-muted-foreground text-[11px]'>
-                  {filteredTokenPacks.length} {t('keys')}
+                  {filteredTokenPacks.length} 位用户
                 </span>
               </div>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{t('Key')}</TableHead>
+                    <TableHead>用户</TableHead>
                     <TableHead>{t('Status')}</TableHead>
                     <TableHead className='text-right'>总额</TableHead>
                     <TableHead className='text-right'>已用</TableHead>
@@ -485,7 +485,7 @@ export function PlanUsageReportPage() {
                   {filteredTokenPacks.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={6} className='text-muted-foreground py-5 text-center text-sm'>
-                        {quotaLoading ? t('Loading') : '暂无一次性 Token 包密钥'}
+                        {quotaLoading ? t('Loading') : '暂无一次性 Token 包用户'}
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -536,13 +536,13 @@ export function PlanUsageReportPage() {
               <div className='bg-muted/30 flex items-center justify-between px-3 py-2'>
                 <span className='text-xs font-semibold'>钱包余额</span>
                 <span className='text-muted-foreground text-[11px]'>
-                  {filteredWallets.length} {t('keys')}
+                  {filteredWallets.length} 位用户
                 </span>
               </div>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{t('Key')}</TableHead>
+                    <TableHead>用户</TableHead>
                     <TableHead>{t('Status')}</TableHead>
                     <TableHead className='text-right'>当前余额</TableHead>
                     <TableHead className='text-right'>约 USD</TableHead>
@@ -552,7 +552,7 @@ export function PlanUsageReportPage() {
                   {filteredWallets.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={4} className='text-muted-foreground py-5 text-center text-sm'>
-                        {quotaLoading ? t('Loading') : '暂无钱包余额密钥'}
+                        {quotaLoading ? t('Loading') : '暂无钱包余额用户'}
                       </TableCell>
                     </TableRow>
                   ) : (

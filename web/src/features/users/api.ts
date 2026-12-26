@@ -14,6 +14,9 @@ export type AdminUser = {
   source: string
   pack_total: number
   pack_used: number
+  billing_mode: 'plan' | 'token_pack' | 'wallet'
+  wallet_balance: number
+  wallet_balance_usd: number
   today_tokens: number
   created_at: number
   last_login_at: number

@@ -44,7 +44,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { ROLE } from '@/lib/roles'
-import { PlanBindDialog } from './plan-bind-dialog'
 import { resolveApiKeyModels } from '../lib/api-key-models'
 import { getServerAddress } from '@/lib/server-address'
 import { CopyConnectionDialog } from './dialogs/copy-connection-dialog'
@@ -67,7 +66,6 @@ export function DataTableRowActions<TData>({
   const { t } = useTranslation()
   const role = useAuthStore((state) => state.auth.user?.role)
   const isAdmin = Boolean(role && role >= ROLE.ADMIN)
-  const [planDialogOpen, setPlanDialogOpen] = useState(false)
   const [connectionDialogOpen, setConnectionDialogOpen] = useState(false)
   const [connectionKey, setConnectionKey] = useState('')
   const [connectionModels, setConnectionModels] = useState<string[]>([])
@@ -223,17 +221,6 @@ export function DataTableRowActions<TData>({
         {isAdmin && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => setPlanDialogOpen(true)}>
-              {t('设置计费模式')}
-              <DropdownMenuShortcut>
-                <Link size={16} />
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-          </>
-        )}
-        {isAdmin && (
-          <>
-            <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() => {
                 setCurrentRow(apiKey)
@@ -250,12 +237,6 @@ export function DataTableRowActions<TData>({
         )}
       </DataTableRowActionMenu>
 
-      <PlanBindDialog
-        open={planDialogOpen}
-        onOpenChange={setPlanDialogOpen}
-        tokenIds={[apiKey.id]}
-        tokenLabel={apiKey.name}
-      />
       <CopyConnectionDialog
         open={connectionDialogOpen}
         onOpenChange={setConnectionDialogOpen}

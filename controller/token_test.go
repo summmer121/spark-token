@@ -16,14 +16,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/summmer121/spark-token/common"
-	"github.com/summmer121/spark-token/middleware"
-	"github.com/summmer121/spark-token/model"
-	"github.com/summmer121/spark-token/service"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/middleware"
+	"github.com/summmer121/spark-token/model"
+	"github.com/summmer121/spark-token/service"
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -737,7 +737,7 @@ func verifyAPITokenAudit(t *testing.T) {
 		failWrite, rateLimit, usePAT     bool
 	}{
 		{name: "create", method: "POST", path: "/", body: `{"name":"created","plan_id":1,"expired_time":-1,"unlimited_quota":true}`, action: "token.create", success: true},
-		{name: "invalid create", method: "POST", path: "/", body: `{"name":"attempt","plan_id":999999}`, action: "token.create", params: `{}`},
+		{name: "invalid create", method: "POST", path: "/", body: `{"name":"` + strings.Repeat("x", 60) + `"}`, action: "token.create", params: `{}`},
 		{name: "malformed body", method: "POST", path: "/", body: `{"key":"raw-body-secret"`, action: "token.create", params: `{}`},
 		{name: "create storage failure", method: "POST", path: "/", body: `{"name":"attempt","plan_id":1,"unlimited_quota":true}`, action: "token.create", params: `{"name":"attempt"}`, failWrite: true},
 		{name: "normalized update", method: "PUT", path: "/", body: `{"id":$id,"name":"renamed","expired_time":-1,"group":"default","cross_group_retry":true,"allow_ips":""}`, action: "token.update", success: true, params: `{"id":$id,"name":"renamed","changed_fields":["name","group","cross_group_retry","auto_groups"]}`},

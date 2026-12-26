@@ -318,6 +318,9 @@ func LoadUserAccessForAI(userId int) (*User, bool, string, error) {
 	if user.Role >= common.RoleAdminUser {
 		return user, true, "", nil
 	}
+	if UserBillingMode(user) != BillingModePlan {
+		return user, true, "", nil
+	}
 	sub, plan, err := GetActiveSubscriptionByUser(userId)
 	if err != nil {
 		return user, false, "", err
@@ -331,10 +334,10 @@ func LoadUserAccessForAI(userId int) (*User, bool, string, error) {
 	return user, true, "", nil
 }
 
-// LoadUserAccessForTokenAI 按 API 密钥的计费模式做准入判定：
+// LoadUserAccessForTokenAI 按用户计费模式做准入判定（密钥不再单独设置计费）：
 // token_pack / wallet 不依赖套餐（额度/余额由后续 EnforcePlanQuota 校验）；
 // plan 模式仍要求用户有生效中的套餐。
-func LoadUserAccessForTokenAI(userId int, billingMode string) (*User, bool, string, error) {
+func LoadUserAccessForTokenAI(userId int, _ string) (*User, bool, string, error) {
 	user, ok, reason, err := loadUserBaseAccess(userId)
 	if err != nil || !ok {
 		return user, ok, reason, err
@@ -342,7 +345,7 @@ func LoadUserAccessForTokenAI(userId int, billingMode string) (*User, bool, stri
 	if user.Role >= common.RoleAdminUser {
 		return user, true, "", nil
 	}
-	if NormalizeBillingMode(billingMode) != BillingModePlan {
+	if UserBillingMode(user) != BillingModePlan {
 		return user, true, "", nil
 	}
 	sub, plan, err := GetActiveSubscriptionByUser(userId)
@@ -448,6 +451,10 @@ func assignSubscriptionTx(tx *gorm.DB, userId, planId int, days int, note string
 	if err := tx.Model(&Subscription{}).
 		Where("user_id = ? and status = ? and id <> ?", userId, SubscriptionActive, sub.Id).
 		Update("status", SubscriptionInactive).Error; err != nil {
+		return nil, err
+	}
+	// 分配/替换套餐后，用户计费模式回到套餐窗口模式。
+	if err := tx.Model(&User{}).Where("id = ?", userId).Update("billing_mode", BillingModePlan).Error; err != nil {
 		return nil, err
 	}
 	// 不再自动改密钥状态：撤销套餐已不禁用密钥；管理员手动禁用的 Key 也不能因重新分配套餐被悄悄恢复。

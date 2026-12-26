@@ -83,8 +83,8 @@ type User struct {
 	HasPassword          bool                       `json:"-" gorm:"-:all"`
 	OriginalPassword     string                     `json:"original_password" gorm:"-:all"` // this field is only for Password change verification, don't save it to database!
 	DisplayName          string                     `json:"display_name" gorm:"index" validate:"max=20"`
-	Role                 int                        `json:"role" gorm:"type:int;default:1"`   // admin, common
-	Status               int                        `json:"status" gorm:"type:int;default:1"` // enabled, disabled
+	Role                 int                        `json:"role" gorm:"type:int;default:1"`                            // admin, common
+	Status               int                        `json:"status" gorm:"type:int;default:1"`                          // enabled, disabled
 	LoginDisabled        bool                       `json:"login_disabled" gorm:"column:login_disabled;default:false"` // 是否禁止登录平台（不影响密钥调用）
 	Email                string                     `json:"email" gorm:"index" validate:"max=50"`
 	GitHubId             string                     `json:"github_id" gorm:"column:github_id;index"`
@@ -107,10 +107,13 @@ type User struct {
 	Remark               string                     `json:"remark,omitempty" gorm:"type:varchar(255)" validate:"max=255"`
 	Phone                string                     `json:"phone" gorm:"type:varchar(32);default:''"`
 	Department           string                     `json:"department" gorm:"type:varchar(128);default:''"`
-	AutoGroups           string                     `json:"auto_groups" gorm:"type:text"`                   // 逗号分隔：该用户可用的分组
-	Source               string                     `json:"source" gorm:"type:varchar(16);default:'local'"` // local/ldap/cas/import
-	PackTotal            int64                      `json:"pack_total" gorm:"bigint;default:0"`            // 用户级叠加包总额（token）
-	PackUsed             int64                      `json:"pack_used" gorm:"bigint;default:0"`             // 用户级叠加包已用（token）
+	AutoGroups           string                     `json:"auto_groups" gorm:"type:text"`                              // 逗号分隔：该用户可用的分组
+	Source               string                     `json:"source" gorm:"type:varchar(16);default:'local'"`            // local/ldap/cas/import
+	BillingMode          string                     `json:"billing_mode" gorm:"type:varchar(16);default:'plan';index"` // 用户级计费模式：plan/token_pack/wallet
+	TokenPackCacheRatio  float64                    `json:"token_pack_cache_ratio" gorm:"default:1"`                   // 用户级 Token 包缓存计入比例
+	WalletBalance        int64                      `json:"wallet_balance" gorm:"bigint;default:0"`                    // 用户级钱包余额（quota）
+	PackTotal            int64                      `json:"pack_total" gorm:"bigint;default:0"`                        // 用户级 Token 包总额（token，原叠加包字段统一）
+	PackUsed             int64                      `json:"pack_used" gorm:"bigint;default:0"`                         // 用户级 Token 包已用（token）
 	StripeCustomer       string                     `json:"stripe_customer" gorm:"type:varchar(64);column:stripe_customer;index"`
 	CreatedAt            int64                      `json:"created_at" gorm:"autoCreateTime;column:created_at"`
 	LastLoginAt          int64                      `json:"last_login_at" gorm:"default:0;column:last_login_at"`
@@ -120,16 +123,16 @@ type User struct {
 
 func (user *User) ToBaseUser() *UserBase {
 	cache := &UserBase{
-		Id:          user.Id,
-		Group:       user.Group,
+		Id:            user.Id,
+		Group:         user.Group,
 		Status:        user.Status,
 		LoginDisabled: user.LoginDisabled,
 		Role:          user.Role,
-		Username:    user.Username,
-		Setting:     user.Setting,
-		Email:       user.Email,
-		AuthVersion: user.AuthVersion,
-		CacheSchema: userCacheSchemaVersion,
+		Username:      user.Username,
+		Setting:       user.Setting,
+		Email:         user.Email,
+		AuthVersion:   user.AuthVersion,
+		CacheSchema:   userCacheSchemaVersion,
 	}
 	return cache
 }

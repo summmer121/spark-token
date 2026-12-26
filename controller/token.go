@@ -257,7 +257,10 @@ func GetTokenUsage(c *gin.Context) {
 		"expires_at":           expiredAt,
 	}
 	snapshot := model.GetTokenBillingStatus(token)
-	mode := model.NormalizeBillingMode(token.BillingMode)
+	mode := model.BillingModePlan
+	if snapshot != nil {
+		mode = model.NormalizeBillingMode(snapshot.BillingMode)
+	}
 	data["billing_mode"] = mode
 	data["blocked"] = snapshot.Blocked
 	switch mode {
@@ -307,39 +310,7 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	token := request.Token
-	billingMode := model.NormalizeBillingMode(token.BillingMode)
-	if billingMode == model.BillingModePlan {
-		// 套餐模式必须绑定套餐
-		if request.PlanId <= 0 {
-			common.ApiErrorT(c, "创建密钥必须先选择套餐")
-			return
-		}
-		plan, planErr := model.GetPlanById(request.PlanId)
-		if planErr != nil || plan == nil {
-			common.ApiErrorT(c, "套餐不存在或已删除")
-			return
-		}
-		if plan.Status != model.PlanStatusEnabled {
-			common.ApiErrorT(c, "套餐已停用，请选择其他套餐")
-			return
-		}
-		if request.PlanDays < 0 {
-			common.ApiErrorT(c, "有效天数不能为负数")
-			return
-		}
-	} else if billingMode == model.BillingModeTokenPack {
-		if token.TokenPackTotal <= 0 {
-			common.ApiErrorT(c, "Token 包额度必须大于 0")
-			return
-		}
-		if token.TokenPackCacheRatio < 0 || token.TokenPackCacheRatio > 1 {
-			common.ApiErrorT(c, "缓存计入比例必须在 0 到 1 之间")
-			return
-		}
-	} else if token.WalletBalance < 0 {
-		common.ApiErrorT(c, "钱包余额不能为负数")
-		return
-	}
+	// 计费按用户统一管理：创建密钥不再绑定套餐/Token包/钱包，全部继承用户账户。
 	if len(token.Name) > 50 {
 		common.ApiErrorT(c, "Token name is too long")
 		return
@@ -400,28 +371,14 @@ func AddToken(c *gin.Context) {
 		AllowIps:            token.AllowIps,
 		Group:               token.Group,
 		CrossGroupRetry:     token.CrossGroupRetry,
-		BillingMode:         billingMode,
-		TokenPackTotal:      token.TokenPackTotal,
-		TokenPackUsed:       0,
-		TokenPackCacheRatio: token.TokenPackCacheRatio,
-		WalletBalance:       token.WalletBalance,
+		BillingMode:         model.BillingModePlan,
+		TokenPackCacheRatio: 1,
 		AutoGroups:          token.AutoGroups,
 	}
 	err = cleanToken.Insert()
 	if err != nil {
 		common.ApiError(c, err)
 		return
-	}
-	// 套餐模式绑定套餐；Token包/钱包模式直接使用密钥上的计费配置。
-	// 管理员账号豁免套餐规则，不给管理员建订阅（否则会留下孤儿订阅并挡住套餐删除）。
-	if billingMode == model.BillingModePlan && request.PlanId > 0 && !model.IsAdmin(cleanToken.UserId) {
-		if _, subErr := model.AssignSubscription(cleanToken.UserId, request.PlanId, request.PlanDays, "创建密钥时绑定", c.GetInt("id")); subErr != nil {
-			_ = cleanToken.Delete()
-			common.ApiError(c, subErr)
-			return
-		}
-	} else if billingMode == model.BillingModeWallet && cleanToken.WalletBalance > 0 {
-		_ = model.RecordInitialWalletBalance(cleanToken.Id, cleanToken.WalletBalance, c.GetInt("id"))
 	}
 	params["id"] = cleanToken.Id
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)

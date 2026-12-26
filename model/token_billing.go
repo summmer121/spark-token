@@ -30,6 +30,7 @@ func NormalizeBillingMode(mode string) string {
 type TokenWalletTransaction struct {
 	Id           int    `json:"id" gorm:"primaryKey;autoIncrement"`
 	TokenId      int    `json:"token_id" gorm:"index"`
+	UserId       int    `json:"user_id" gorm:"index;default:0"`
 	Amount       int64  `json:"amount"`
 	BalanceAfter int64  `json:"balance_after"`
 	Type         string `json:"type" gorm:"size:32;default:''"`
@@ -75,24 +76,29 @@ func RecordTokenBillingUsageWithSubscription(tokenId int, modelName, group strin
 	if err != nil || token == nil {
 		return
 	}
-	switch NormalizeBillingMode(token.BillingMode) {
+	var user User
+	if err := DB.Select("id", "billing_mode", "pack_total", "pack_used", "token_pack_cache_ratio", "wallet_balance").
+		First(&user, token.UserId).Error; err != nil {
+		return
+	}
+	switch UserBillingMode(&user) {
 	case BillingModeTokenPack:
-		weighted := WeightedTokenUsage(promptTokens, completionTokens, cacheTokens, token.TokenPackCacheRatio)
+		weighted := WeightedTokenUsage(promptTokens, completionTokens, cacheTokens, user.TokenPackCacheRatio)
 		if weighted <= 0 {
 			return
 		}
-		if err := DB.Model(&Token{}).Where("id = ?", tokenId).
-			UpdateColumn("token_pack_used", gorm.Expr("token_pack_used + ?", weighted)).Error; err != nil {
-			common.SysError(common.LogText("failed to record token pack usage: %s", err.Error()))
+		if err := DB.Model(&User{}).Where("id = ?", user.Id).
+			UpdateColumn("pack_used", gorm.Expr("pack_used + ?", weighted)).Error; err != nil {
+			common.SysError(common.LogText("failed to record user token pack usage: %s", err.Error()))
 		}
 	case BillingModeWallet:
 		if quota <= 0 {
 			return
 		}
 		// 余额不足时最后一笔请求最多扣到 0，下一次请求由前置校验拒绝。
-		if err := DB.Model(&Token{}).Where("id = ?", tokenId).
+		if err := DB.Model(&User{}).Where("id = ?", user.Id).
 			UpdateColumn("wallet_balance", gorm.Expr("CASE WHEN wallet_balance > ? THEN wallet_balance - ? ELSE 0 END", quota, quota)).Error; err != nil {
-			common.SysError(common.LogText("failed to deduct wallet balance: %s", err.Error()))
+			common.SysError(common.LogText("failed to deduct user wallet balance: %s", err.Error()))
 		}
 	default:
 		if subscriptionId > 0 {
@@ -142,43 +148,51 @@ func GetBillingOverview() (*BillingOverview, error) {
 		Wallets:       make([]WalletOverviewRow, 0),
 	}
 
-	var packTokens []Token
-	if err := DB.Where("billing_mode = ?", BillingModeTokenPack).Order("id desc").Find(&packTokens).Error; err != nil {
+	var packUsers []User
+	if err := DB.Where("billing_mode = ?", BillingModeTokenPack).Order("id desc").Find(&packUsers).Error; err != nil {
 		return nil, err
 	}
-	for _, token := range packTokens {
-		remaining := token.TokenPackTotal - token.TokenPackUsed
+	for _, user := range packUsers {
+		remaining := user.PackTotal - user.PackUsed
 		if remaining < 0 {
 			remaining = 0
 		}
+		name := userDisplayLabel(&user)
+		if name == "" {
+			name = user.Username
+		}
 		overview.TokenPacks = append(overview.TokenPacks, TokenPackOverviewRow{
-			TokenId:    token.Id,
-			TokenName:  token.Name,
-			Total:      token.TokenPackTotal,
-			Used:       token.TokenPackUsed,
+			TokenId:    user.Id,
+			TokenName:  name,
+			Total:      user.PackTotal,
+			Used:       user.PackUsed,
 			Remaining:  remaining,
-			CacheRatio: token.TokenPackCacheRatio,
-			Blocked:    token.TokenPackTotal <= 0 || token.TokenPackUsed >= token.TokenPackTotal,
-			Enabled:    token.Status == common.TokenStatusEnabled,
+			CacheRatio: user.TokenPackCacheRatio,
+			Blocked:    user.PackTotal <= 0 || user.PackUsed >= user.PackTotal,
+			Enabled:    user.Status == common.UserStatusEnabled,
 		})
 	}
 
-	var walletTokens []Token
-	if err := DB.Where("billing_mode = ?", BillingModeWallet).Order("id desc").Find(&walletTokens).Error; err != nil {
+	var walletUsers []User
+	if err := DB.Where("billing_mode = ?", BillingModeWallet).Order("id desc").Find(&walletUsers).Error; err != nil {
 		return nil, err
 	}
-	for _, token := range walletTokens {
+	for _, user := range walletUsers {
 		usd := 0.0
 		if common.QuotaPerUnit > 0 {
-			usd = float64(token.WalletBalance) / common.QuotaPerUnit
+			usd = float64(user.WalletBalance) / common.QuotaPerUnit
+		}
+		name := userDisplayLabel(&user)
+		if name == "" {
+			name = user.Username
 		}
 		overview.Wallets = append(overview.Wallets, WalletOverviewRow{
-			TokenId:    token.Id,
-			TokenName:  token.Name,
-			Balance:    token.WalletBalance,
+			TokenId:    user.Id,
+			TokenName:  name,
+			Balance:    user.WalletBalance,
 			BalanceUSD: usd,
-			Blocked:    token.WalletBalance <= 0,
-			Enabled:    token.Status == common.TokenStatusEnabled,
+			Blocked:    user.WalletBalance <= 0,
+			Enabled:    user.Status == common.UserStatusEnabled,
 		})
 	}
 	return overview, nil
@@ -188,50 +202,11 @@ func GetTokenBillingStatus(token *Token) *PlanStatusSnapshot {
 	if token == nil {
 		return nil
 	}
-	mode := NormalizeBillingMode(token.BillingMode)
-	snap := &PlanStatusSnapshot{
-		BillingMode:         mode,
-		TokenPackTotal:      token.TokenPackTotal,
-		TokenPackUsed:       token.TokenPackUsed,
-		TokenPackCacheRatio: token.TokenPackCacheRatio,
-		WalletBalance:       token.WalletBalance,
-		Windows:             []PlanWindowStatus{},
+	user, err := GetUserById(token.UserId, false)
+	if err != nil || user == nil {
+		return nil
 	}
-	if common.QuotaPerUnit > 0 {
-		snap.WalletBalanceUSD = float64(token.WalletBalance) / common.QuotaPerUnit
-	}
-	switch mode {
-	case BillingModeTokenPack:
-		snap.Blocked = token.TokenPackTotal <= 0 || token.TokenPackUsed >= token.TokenPackTotal
-	case BillingModeWallet:
-		snap.Blocked = token.WalletBalance <= 0
-	default:
-		sub, plan, err := GetActiveSubscriptionByToken(token.Id)
-		if err == nil && sub != nil && plan != nil {
-			snap.SubscriptionId = sub.Id
-			snap.PlanId = plan.Id
-			snap.PlanTitle = plan.Title
-			snap.EndAt = sub.EndAt
-			snap.CacheRatio = plan.CacheRatio
-			if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
-				snap.BillingType = PlanBillingWallet
-				snap.WalletQuota = plan.WalletQuota
-				snap.WalletUsed = planWalletUsed(sub.Id)
-				if plan.WalletQuota > 0 && snap.WalletUsed >= plan.WalletQuota {
-					snap.Blocked = true
-				}
-			} else {
-				snap.BillingType = PlanBillingToken
-				snap.Windows = PlanUsageSummary(sub, plan)
-				for _, window := range snap.Windows {
-					if window.Limit > 0 && window.Used >= window.Limit {
-						snap.Blocked = true
-					}
-				}
-			}
-		}
-	}
-	return snap
+	return getUserBillingStatus(user)
 }
 
 func invalidateTokenCacheByTokens(tokens []Token) {

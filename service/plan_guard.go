@@ -137,6 +137,71 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 		return nil
 	}
 	estimateTokens := estimateRequestTokens(relayInfo)
+	billingMode := model.BillingModePlan
+	var billingUser *model.User
+	if u, uErr := model.GetUserById(relayInfo.UserId, false); uErr == nil && u != nil {
+		billingUser = u
+		billingMode = model.UserBillingMode(u)
+	}
+	// 用户级 Token 包 / 钱包余额模式：不依赖套餐，所有密钥共享用户余额
+	if billingMode == model.BillingModeTokenPack && billingUser != nil {
+		promptEst := int(relayInfo.GetEstimatePromptTokens())
+		outEst := int(estimateTokens) - promptEst
+		if outEst < 0 {
+			outEst = 0
+		}
+		estimate := model.WeightedTokenUsage(promptEst, outEst, 0, billingUser.TokenPackCacheRatio)
+		if estimate <= 0 {
+			estimate = estimateTokens
+		}
+		addRequestReservation(c, model.UserPackReserveKey(relayInfo.UserId), estimate)
+		reserved := model.ReservedBudget(model.UserPackReserveKey(relayInfo.UserId))
+		if billingUser.PackTotal > 0 && billingUser.PackUsed+reserved < billingUser.PackTotal {
+			return nil
+		}
+		ReleaseRequestBudget(c)
+		usedWithReserved := billingUser.PackUsed + reserved
+		tokenLabel := fmt.Sprintf("#%d", relayInfo.TokenId)
+		if token, tokenErr := model.GetTokenByIds(relayInfo.TokenId, relayInfo.UserId); tokenErr == nil && token != nil && token.Name != "" {
+			tokenLabel = token.Name
+		}
+		model.RecordPlanBlocked(relayInfo.TokenId)
+		model.RecordPlanBlockLog(relayInfo.TokenId, tokenLabel, "用户Token包", "token_pack", relayInfo.OriginModelName, usedWithReserved, billingUser.PackTotal)
+		message := fmt.Sprintf(
+			"Token包额度已用完（用户账户，密钥：%s）：已用 %s / %s；请联系管理员补充或切换计费模式",
+			tokenLabel,
+			humanTokens(usedWithReserved),
+			humanTokens(billingUser.PackTotal),
+		)
+		c.Header("X-Token-Pack-Used", fmt.Sprintf("%d", usedWithReserved))
+		c.Header("X-Token-Pack-Total", fmt.Sprintf("%d", billingUser.PackTotal))
+		return types.NewErrorWithStatusCode(errors.New(message), ErrorCodeInsufficientPlanQuota, http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
+	}
+	if billingMode == model.BillingModeWallet && billingUser != nil {
+		addRequestReservation(c, model.UserWalletReserveKey(relayInfo.UserId), estimateRequestQuota(relayInfo))
+		reserved := model.ReservedBudget(model.UserWalletReserveKey(relayInfo.UserId))
+		if billingUser.WalletBalance > reserved {
+			return nil
+		}
+		ReleaseRequestBudget(c)
+		available := billingUser.WalletBalance - reserved
+		if available < 0 {
+			available = 0
+		}
+		tokenLabel := fmt.Sprintf("#%d", relayInfo.TokenId)
+		if token, tokenErr := model.GetTokenByIds(relayInfo.TokenId, relayInfo.UserId); tokenErr == nil && token != nil && token.Name != "" {
+			tokenLabel = token.Name
+		}
+		model.RecordPlanBlocked(relayInfo.TokenId)
+		model.RecordPlanBlockLog(relayInfo.TokenId, tokenLabel, "用户钱包余额", "wallet", relayInfo.OriginModelName, 0, billingUser.WalletBalance)
+		message := fmt.Sprintf(
+			"钱包余额不足（用户账户，密钥：%s）：当前可用余额 %s，请联系管理员充值或切换计费模式",
+			tokenLabel,
+			humanWalletBalance(available),
+		)
+		c.Header("X-Wallet-Balance", fmt.Sprintf("%d", billingUser.WalletBalance))
+		return types.NewErrorWithStatusCode(errors.New(message), ErrorCodeInsufficientWallet, http.StatusPaymentRequired, types.ErrOptionWithSkipRetry())
+	}
 	// 会话测试使用临时 Key（Id=0），同样按用户当前生效订阅校验窗口与累计用量。
 	if relayInfo.IsPlayground {
 		group := relayInfo.UsingGroup
@@ -172,29 +237,6 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 	}
 	if relayInfo.TokenId <= 0 {
 		return nil
-	}
-	token, tokenErr := model.GetTokenById(relayInfo.TokenId)
-	if tokenErr == nil && token != nil {
-		switch model.NormalizeBillingMode(token.BillingMode) {
-		case model.BillingModeTokenPack:
-			estimate := model.WeightedTokenUsage(int(relayInfo.GetEstimatePromptTokens()), int(estimateTokens-int64(relayInfo.GetEstimatePromptTokens())), 0, token.TokenPackCacheRatio)
-			if estimate <= 0 {
-				estimate = estimateTokens
-			}
-			addRequestReservation(c, model.TokenPackReserveKey(token.Id), estimate)
-			if quotaErr := enforceTokenPackQuota(c, relayInfo, token); quotaErr != nil {
-				ReleaseRequestBudget(c)
-				return quotaErr
-			}
-			return nil
-		case model.BillingModeWallet:
-			addRequestReservation(c, model.TokenWalletReserveKey(token.Id), estimateRequestQuota(relayInfo))
-			if quotaErr := enforceWalletBalance(c, relayInfo, token); quotaErr != nil {
-				ReleaseRequestBudget(c)
-				return quotaErr
-			}
-			return nil
-		}
 	}
 	usingGroup := relayInfo.UsingGroup
 	if usingGroup == "auto" {

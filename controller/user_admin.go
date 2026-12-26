@@ -29,6 +29,9 @@ type adminUserDTO struct {
 	Source            string   `json:"source"`
 	PackTotal         int64    `json:"pack_total"`
 	PackUsed          int64    `json:"pack_used"`
+	BillingMode       string   `json:"billing_mode"`
+	WalletBalance     int64    `json:"wallet_balance"`
+	WalletBalanceUSD  float64  `json:"wallet_balance_usd"`
 	TodayTokens       int64    `json:"today_tokens"`
 	CreatedAt         int64    `json:"created_at"`
 	LastLoginAt       int64    `json:"last_login_at"`
@@ -62,10 +65,18 @@ func toAdminUserDTOWithUsage(user *model.User, tokenCount, todayTokens int64) ad
 		Source:        user.Source,
 		PackTotal:     user.PackTotal,
 		PackUsed:      user.PackUsed,
-		TodayTokens:   todayTokens,
-		CreatedAt:     user.CreatedAt,
-		LastLoginAt:   user.LastLoginAt,
-		TokenCount:    tokenCount,
+		BillingMode:   model.NormalizeBillingMode(user.BillingMode),
+		WalletBalance: user.WalletBalance,
+		WalletBalanceUSD: func() float64 {
+			if common.QuotaPerUnit > 0 {
+				return float64(user.WalletBalance) / common.QuotaPerUnit
+			}
+			return 0
+		}(),
+		TodayTokens: todayTokens,
+		CreatedAt:   user.CreatedAt,
+		LastLoginAt: user.LastLoginAt,
+		TokenCount:  tokenCount,
 	}
 }
 
@@ -168,10 +179,21 @@ func AdminListUsers(c *gin.Context) {
 			if len(dto.AutoGroups) == 0 {
 				reasons = append(reasons, "未绑定分组")
 			}
-			if !hasPi || !pi.hasPlan {
-				reasons = append(reasons, "未分配套餐")
-			} else if pi.expiresAt > 0 && pi.expiresAt <= now {
-				reasons = append(reasons, "套餐已到期")
+			switch model.NormalizeBillingMode(u.BillingMode) {
+			case model.BillingModeTokenPack:
+				if u.PackTotal <= 0 || u.PackUsed >= u.PackTotal {
+					reasons = append(reasons, "Token包已用完")
+				}
+			case model.BillingModeWallet:
+				if u.WalletBalance <= 0 {
+					reasons = append(reasons, "钱包余额不足")
+				}
+			default:
+				if !hasPi || !pi.hasPlan {
+					reasons = append(reasons, "未分配套餐")
+				} else if pi.expiresAt > 0 && pi.expiresAt <= now {
+					reasons = append(reasons, "套餐已到期")
+				}
 			}
 			dto.Available = len(reasons) == 0
 			dto.UnavailableReason = strings.Join(reasons, "、")
@@ -712,6 +734,15 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 			}
 		}
 	}
+	usersByID := make(map[int]model.User, len(userIds))
+	{
+		var users []model.User
+		if err := model.DB.Select("id", "billing_mode").Where("id IN ?", userIds).Find(&users).Error; err == nil {
+			for _, user := range users {
+				usersByID[user.Id] = user
+			}
+		}
+	}
 	for _, userId := range userIds {
 		tk, hasToken := firstToken[userId]
 		title := ""
@@ -724,28 +755,26 @@ func buildUserAdminTokenInfo(userIds []int) (map[int]adminUserTokenBrief, map[in
 		}
 		hasPlan := false
 		subscriptionId := 0
-		if sub, ok := subsByUser[userId]; ok {
-			subscriptionId = sub.Id
-			if planTitle, exists := planTitleByID[sub.PlanId]; exists {
-				title = planTitle
-				hasPlan = true
-				expiresAt = sub.EndAt
-				if expiresAt == 0 {
-					expiresAt = -1
+		mode := model.NormalizeBillingMode(usersByID[userId].BillingMode)
+		if mode == model.BillingModeTokenPack {
+			title = "Token 包"
+			expiresAt = -1
+		} else if mode == model.BillingModeWallet {
+			title = "钱包余额"
+			expiresAt = -1
+		} else {
+			if sub, ok := subsByUser[userId]; ok {
+				subscriptionId = sub.Id
+				if planTitle, exists := planTitleByID[sub.PlanId]; exists {
+					title = planTitle
+					hasPlan = true
+					expiresAt = sub.EndAt
+					if expiresAt == 0 {
+						expiresAt = -1
+					}
 				}
 			}
-		}
-		if title == "" {
-			if hasToken {
-				switch model.NormalizeBillingMode(tk.BillingMode) {
-				case model.BillingModeTokenPack:
-					title = "Token 包"
-				case model.BillingModeWallet:
-					title = "钱包余额"
-				default:
-					title = "未分配"
-				}
-			} else if !hasPlan {
+			if title == "" {
 				title = "未分配"
 			}
 		}

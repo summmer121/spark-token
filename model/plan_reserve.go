@@ -37,6 +37,10 @@ func TokenPackReserveKey(tokenId int) string {
 func TokenWalletReserveKey(tokenId int) string {
 	return "token_wallet:" + reserveItoa(tokenId)
 }
+func UserWalletReserveKey(userId int) string {
+	return "user_wallet:" + reserveItoa(userId)
+}
+
 func UserPackReserveKey(userId int) string {
 	return "user_pack:" + reserveItoa(userId)
 }

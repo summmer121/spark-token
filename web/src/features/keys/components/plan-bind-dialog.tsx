@@ -11,7 +11,7 @@ import {
   assignBilling,
   assignPlan,
   fetchPlans,
-  fetchTokenPlanStatus,
+  fetchUserPlanStatus,
   savePlan,
   type BillingMode,
 } from '@/features/plans/api'
@@ -21,8 +21,8 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  tokenIds: number[]
-  tokenLabel?: string
+  userIds: number[]
+  userLabel?: string
 }
 
 const MODES: Array<{ value: BillingMode; label: string; hint: string }> = [
@@ -31,7 +31,7 @@ const MODES: Array<{ value: BillingMode; label: string; hint: string }> = [
   { value: 'wallet', label: '钱包余额', hint: '按模型价格实时扣减余额' },
 ]
 
-/** 管理员设置密钥计费模式：套餐窗口 / 一次性 Token 包 / 钱包余额（同一密钥只能生效一种）。 */
+/** 管理员设置用户计费模式：套餐窗口 / 一次性 Token 包 / 钱包余额（用户名下所有密钥共享）。 */
 export function PlanBindDialog(props: Props) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -72,9 +72,9 @@ export function PlanBindDialog(props: Props) {
   })
 
   const { data: statusData } = useQuery({
-    queryKey: ['token-plan-status', props.tokenIds.join(',')],
-    queryFn: () => fetchTokenPlanStatus(props.tokenIds),
-    enabled: props.open && props.tokenIds.length > 0,
+    queryKey: ['user-plan-status', props.userIds.join(',')],
+    queryFn: () => fetchUserPlanStatus(props.userIds),
+    enabled: props.open && props.userIds.length > 0,
     staleTime: 0,
   })
 
@@ -132,7 +132,7 @@ export function PlanBindDialog(props: Props) {
           toast.error(t('Please choose a plan'))
           return
         }
-        const res = await assignPlan({ token_ids: props.tokenIds, plan_id: planId, days })
+        const res = await assignPlan({ user_ids: props.userIds, plan_id: planId, days })
         if (!res.success) {
           toast.error(res.message || '设置失败')
           return
@@ -144,7 +144,7 @@ export function PlanBindDialog(props: Props) {
           return
         }
         const res = await assignBilling({
-          token_ids: props.tokenIds,
+          user_ids: props.userIds,
           mode: 'token_pack',
           token_pack_total: total,
           token_pack_cache_ratio: Math.max(0, Math.min(1, packCacheRatio)),
@@ -160,7 +160,7 @@ export function PlanBindDialog(props: Props) {
           return
         }
         const res = await assignBilling({
-          token_ids: props.tokenIds,
+          user_ids: props.userIds,
           mode: 'wallet',
           wallet_balance: Math.round(usd * quotaPerUnit),
           note: '设置钱包余额',
@@ -173,6 +173,8 @@ export function PlanBindDialog(props: Props) {
       toast.success('计费模式已保存')
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['token-plan-status'] }),
+        queryClient.invalidateQueries({ queryKey: ['user-plan-status'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
         queryClient.invalidateQueries({ queryKey: ['keys'] }),
         queryClient.invalidateQueries({ queryKey: ['api-key'] }),
         queryClient.invalidateQueries({ queryKey: ['subscription-details'] }),
@@ -196,9 +198,9 @@ export function PlanBindDialog(props: Props) {
       onOpenChange={props.onOpenChange}
       title='设置计费模式'
       description={
-        props.tokenLabel
-          ? `${props.tokenLabel} · ${props.tokenIds.length} ${t('keys')}`
-          : undefined
+        props.userLabel
+          ? `${props.userLabel} · ${props.userIds.length} 位用户`
+          : `已选择 ${props.userIds.length} 位用户`
       }
       footer={
         <Button onClick={() => void submit()} disabled={saving}>
@@ -208,7 +210,7 @@ export function PlanBindDialog(props: Props) {
     >
       <div className='grid gap-3'>
         <p className='text-muted-foreground text-xs'>
-          每个密钥同一时间只能启用一种计费模式，保存后会替换当前生效模式。
+          计费模式按用户设置：用户名下所有密钥共享同一计费账户，保存后立即生效。
         </p>
         <div className='grid grid-cols-3 gap-2'>
           {MODES.map((item) => (

@@ -184,10 +184,12 @@ func AssignPlan(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": created, "skipped_admins": len(targets) - len(eligible)})
 }
 
-// AssignTokenBilling 设置密钥计费模式（plan / token_pack / wallet）。
-// 每个密钥同一时间只能启用一种模式，切换时会停用其他模式的生效状态。
+// AssignUserBilling 设置用户级计费模式（plan / token_pack / wallet）。
+// 用户名下全部密钥自动继承同一套计费账户，不再按密钥单独设置。
 func AssignTokenBilling(c *gin.Context) {
 	var payload struct {
+		UserIds             []int   `json:"user_ids"`
+		UserId              int     `json:"user_id"`
 		TokenIds            []int   `json:"token_ids"`
 		TokenId             int     `json:"token_id"`
 		Mode                string  `json:"mode"`
@@ -203,34 +205,39 @@ func AssignTokenBilling(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
 	}
+	userIds := payload.UserIds
+	if payload.UserId > 0 {
+		userIds = append(userIds, payload.UserId)
+	}
 	tokenIds := payload.TokenIds
 	if payload.TokenId > 0 {
 		tokenIds = append(tokenIds, payload.TokenId)
 	}
-	if len(tokenIds) == 0 {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择密钥"})
+	targets := resolveAssignUserIds(userIds, tokenIds)
+	if len(targets) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择用户"})
 		return
 	}
 	mode := model.NormalizeBillingMode(payload.Mode)
 	switch mode {
 	case model.BillingModeTokenPack:
-		if err := model.AssignTokenPack(tokenIds, payload.TokenPackTotal, payload.TokenPackCacheRatio, payload.Note, c.GetInt("id")); err != nil {
+		if err := model.AssignUserTokenPack(targets, payload.TokenPackTotal, payload.TokenPackCacheRatio, payload.Note, c.GetInt("id")); err != nil {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true})
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"users": len(targets)}})
 	case model.BillingModeWallet:
 		var err error
 		if payload.WalletDelta != 0 {
-			err = model.AdjustTokenWalletBalance(tokenIds, payload.WalletDelta, payload.Note, c.GetInt("id"))
+			err = model.AdjustUserWalletBalance(targets, payload.WalletDelta, payload.Note, c.GetInt("id"))
 		} else {
-			err = model.AssignTokenWallet(tokenIds, payload.WalletBalance, payload.Note, c.GetInt("id"))
+			err = model.AssignUserWalletBalance(targets, payload.WalletBalance, payload.Note, c.GetInt("id"))
 		}
 		if err != nil {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true})
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"users": len(targets)}})
 	default:
 		if payload.PlanId <= 0 {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择套餐"})
@@ -240,23 +247,20 @@ func AssignTokenBilling(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "有效天数不能为负数"})
 			return
 		}
-		userIds := resolveAssignUserIds(nil, tokenIds)
-		eligible := make([]int, 0, len(userIds))
-		if len(userIds) > 0 {
-			var adminIds []int
-			model.DB.Model(&model.User{}).Where("id IN ? AND role >= ?", userIds, common.RoleAdminUser).Pluck("id", &adminIds)
-			skip := make(map[int]bool, len(adminIds))
-			for _, id := range adminIds {
-				skip[id] = true
-			}
-			for _, id := range userIds {
-				if !skip[id] {
-					eligible = append(eligible, id)
-				}
+		eligible := make([]int, 0, len(targets))
+		var adminIds []int
+		model.DB.Model(&model.User{}).Where("id IN ? AND role >= ?", targets, common.RoleAdminUser).Pluck("id", &adminIds)
+		skip := make(map[int]bool, len(adminIds))
+		for _, id := range adminIds {
+			skip[id] = true
+		}
+		for _, id := range targets {
+			if !skip[id] {
+				eligible = append(eligible, id)
 			}
 		}
 		if len(eligible) == 0 {
-			c.JSON(http.StatusOK, gin.H{"success": false, "message": "所选密钥属于管理员账号，无需分配套餐"})
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "所选用户中没有可分配套餐的普通用户"})
 			return
 		}
 		created, err := model.BulkAssignSubscriptions(eligible, payload.PlanId, payload.Days, payload.Note, c.GetInt("id"))
@@ -264,8 +268,25 @@ func AssignTokenBilling(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true, "data": created, "skipped_admins": len(userIds) - len(eligible)})
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": created, "skipped_admins": len(targets) - len(eligible)})
 	}
+}
+
+// GetUserPlanStatus 管理端：返回若干用户的用户级计费状态（套餐/Tok包/钱包）。
+func GetUserPlanStatus(c *gin.Context) {
+	raw := c.Query("user_ids")
+	ids := make([]int, 0, 8)
+	for _, part := range strings.Split(raw, ",") {
+		if value, err := strconv.Atoi(strings.TrimSpace(part)); err == nil && value > 0 {
+			ids = append(ids, value)
+		}
+	}
+	if len(ids) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": map[int]any{}})
+		return
+	}
+	result := model.GetUserBillingStatuses(ids)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }
 
 // RevokePlanSubscriptions 批量撤销多个用户的当前生效套餐（用户管理批量操作）。

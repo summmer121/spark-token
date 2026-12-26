@@ -49,7 +49,7 @@ export function ApiKeyPlanCell(props: { tokenId: number }) {
     const cacheRatio = Number(status.token_pack_cache_ratio ?? 1)
     const remaining = Math.max(0, total - used)
     const tooltip = [
-      '一次性 Token 包（用完为止）',
+      '用户级一次性 Token 包（用户名下所有密钥共享）',
       `已用 ${compact(used)} / ${compact(total)}`,
       `剩余 ${compact(remaining)}`,
       `缓存按 ${Math.round(cacheRatio * 100)}% 计入`,
@@ -83,7 +83,7 @@ export function ApiKeyPlanCell(props: { tokenId: number }) {
     const balance = Number(status.wallet_balance ?? 0)
     const usd = Number(status.wallet_balance_usd ?? 0)
     const tooltip = [
-      '钱包余额计费',
+      '用户级钱包余额（用户名下所有密钥共享）',
       `当前余额 ${formatQuotaWithCurrency(balance)}`,
       `约 $${usd.toFixed(4)}`,
       '按模型输入/输出/缓存价格实时扣减',

@@ -402,6 +402,9 @@ func migrateDB() error {
 	if err := migrateSubscriptionUsers(); err != nil {
 		return fmt.Errorf("migrate subscription users: %w", err)
 	}
+	if err := MigrateTokenBillingToUser(); err != nil {
+		return fmt.Errorf("migrate token billing to user: %w", err)
+	}
 	if _, err := SeedModelGroupsFromChannels(); err != nil {
 		common.SysLog(common.LogText("seed model groups failed: %s", err.Error()))
 	}

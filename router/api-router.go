@@ -260,6 +260,7 @@ func SetApiRouter(router *gin.Engine) {
 
 		planRoute := apiRouter.Group("/plan", middleware.UserAuth())
 		planRoute.GET("/token-status", controller.GetTokenPlanStatus)
+		planRoute.GET("/user-status", middleware.AdminAuth(), controller.GetUserPlanStatus)
 		planRoute.GET("/my-status", controller.GetMyPlanStatus)
 		planRoute.GET("/plans", middleware.AdminAuth(), controller.ListPlans)
 		planRoute.POST("/plans", middleware.AdminAuth(), controller.SavePlan)
