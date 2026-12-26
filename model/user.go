@@ -531,6 +531,8 @@ func GetSelfUserById(id int) (*User, error) {
 	}
 	err := DB.Model(&User{}).Select([]string{
 		"id", "username", "display_name", "role", "status", "email",
+		"phone", "department", "auto_groups", "source",
+		"created_at", "last_login_at",
 		"github_id", "discord_id", "oidc_id", "wechat_id", "telegram_id",
 		"group", "aff_code", "aff_count",
 		"aff_quota", "aff_history", "inviter_id", "linux_do_id", "setting",
