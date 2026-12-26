@@ -744,17 +744,20 @@ func UpdateUserSetting(c *gin.Context) {
 	settings := user.GetSetting()
 	settings.NotifyType = req.QuotaWarningType
 	settings.QuotaWarningThreshold = req.QuotaWarningThreshold
-	settings.AcceptUnsetRatioModel = req.AcceptUnsetModelRatioModel
 	if req.QuotaWarningEnabled != nil {
 		settings.QuotaWarningEnabled = req.QuotaWarningEnabled
 	}
 	if user.Role >= common.RoleAdminUser {
+		settings.AcceptUnsetRatioModel = req.AcceptUnsetModelRatioModel
 		if req.UpstreamModelUpdateNotifyEnabled != nil {
 			settings.UpstreamModelUpdateNotifyEnabled = *req.UpstreamModelUpdateNotifyEnabled
 		}
 		if req.ChannelNotifyEnabled != nil {
 			settings.ChannelNotifyEnabled = req.ChannelNotifyEnabled
 		}
+	} else {
+		// 普通用户不允许开启「接受未定价模型」，由管理员统一控制。
+		settings.AcceptUnsetRatioModel = false
 	}
 
 	// 只保留所选通知方式的配置，其他方式的配置清空

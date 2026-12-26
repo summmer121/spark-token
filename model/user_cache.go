@@ -42,7 +42,11 @@ func (user *UserBase) WriteContext(c *gin.Context) {
 	common.SetContextKey(c, constant.ContextKeyUserStatus, user.Status)
 	common.SetContextKey(c, constant.ContextKeyUserEmail, user.Email)
 	common.SetContextKey(c, constant.ContextKeyUserName, user.Username)
-	common.SetContextKey(c, constant.ContextKeyUserSetting, user.GetSetting())
+	setting := user.GetSetting()
+	if user.Role < common.RoleAdminUser {
+		setting.AcceptUnsetRatioModel = false
+	}
+	common.SetContextKey(c, constant.ContextKeyUserSetting, setting)
 }
 
 func (user *UserBase) GetSetting() dto.UserSetting {
