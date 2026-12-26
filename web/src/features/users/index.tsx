@@ -864,7 +864,7 @@ export function UsersPage() {
     if (!editingPlanInfo?.subscription_id) return
     if (
       !window.confirm(
-        `确认取消用户 ${editing?.username ?? ''} 的套餐「${editingPlanInfo.title || ''}」？取消后其套餐模式密钥将被停用。`
+        `确认取消用户 ${editing?.username ?? ''} 的套餐「${editingPlanInfo.title || ''}」？取消后该用户将无可用套餐，调用会被拒绝。`
       )
     )
       return
@@ -888,7 +888,7 @@ export function UsersPage() {
     }
     if (
       !window.confirm(
-        `确认取消所选 ${selectedIds.size} 位用户的套餐？取消后其套餐模式密钥将被停用。`
+        `确认取消所选 ${selectedIds.size} 位用户的套餐？取消后该用户将无可用套餐，调用会被拒绝。`
       )
     )
       return

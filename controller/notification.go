@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/model"
 	"github.com/summmer121/spark-token/setting/console_setting"
-	"github.com/gin-gonic/gin"
 )
 
 // ListNotifications 当前用户的站内通知（叠加包申请/审批结果等）。
@@ -54,9 +54,40 @@ func MarkNotificationRead(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": ""})
 }
 
+// announcementIDString 把公告 ID 统一转成字符串，避免 UnixNano 超过 JS Number 安全整数范围后精度丢失。
+func announcementIDString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x)
+	case json.Number:
+		return x.String()
+	case float64:
+		return strconv.FormatFloat(x, 'f', 0, 64)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case int:
+		return strconv.Itoa(x)
+	default:
+		return strings.TrimSpace(fmt.Sprintf("%v", x))
+	}
+}
+
+func normalizeAnnouncementIDs(list []map[string]any) []map[string]any {
+	out := make([]map[string]any, 0, len(list))
+	for _, item := range list {
+		cloned := make(map[string]any, len(item))
+		for k, v := range item {
+			cloned[k] = v
+		}
+		cloned["id"] = announcementIDString(item["id"])
+		out = append(out, cloned)
+	}
+	return out
+}
+
 // ListAnnouncements 平台通告时间线（所有登录用户可见）。
 func ListAnnouncements(c *gin.Context) {
-	list := console_setting.GetAnnouncements()
+	list := normalizeAnnouncementIDs(console_setting.GetAnnouncements())
 	if list == nil {
 		list = []map[string]any{}
 	}
@@ -87,7 +118,7 @@ func SaveAnnouncement(c *gin.Context) {
 	}
 	now := time.Now()
 	item := map[string]any{
-		"id":          now.UnixNano(),
+		"id":          strconv.FormatInt(now.UnixMicro(), 10),
 		"type":        annType,
 		"content":     content,
 		"extra":       strings.TrimSpace(payload.Extra),
@@ -96,7 +127,10 @@ func SaveAnnouncement(c *gin.Context) {
 	list := console_setting.GetAnnouncements()
 	next := make([]map[string]any, 0, len(list)+1)
 	next = append(next, item)
-	next = append(next, list...)
+	for _, old := range list {
+		old["id"] = announcementIDString(old["id"])
+		next = append(next, old)
+	}
 	encoded, err := json.Marshal(next)
 	if err != nil {
 		common.ApiError(c, err)
@@ -117,21 +151,21 @@ func SaveAnnouncement(c *gin.Context) {
 // DeleteAnnouncement 按 id 删除一条平台通告。
 func DeleteAnnouncement(c *gin.Context) {
 	var payload struct {
-		Id json.Number `json:"id"`
+		Id any `json:"id"`
 	}
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	target := strings.TrimSpace(payload.Id.String())
-	if target == "" {
+	target := announcementIDString(payload.Id)
+	if target == "" || target == "<nil>" {
 		common.ApiErrorT(c, "缺少公告 ID")
 		return
 	}
 	list := console_setting.GetAnnouncements()
 	next := make([]map[string]any, 0, len(list))
 	for _, item := range list {
-		if fmt.Sprintf("%v", item["id"]) == target {
+		if announcementIDString(item["id"]) == target {
 			continue
 		}
 		next = append(next, item)

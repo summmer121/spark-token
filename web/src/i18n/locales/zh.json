@@ -8029,6 +8029,22 @@
     "Internal test": "平台测试",
     "My Keys": "我的密钥",
     "Model Management": "模型管理",
-    "Benchmarks": "性能测试"
+    "Benchmarks": "性能测试",
+    "Announcement deleted": "公告已删除",
+    "Announcement published": "公告已发布",
+    "Delete this announcement?": "确认删除这条公告？",
+    "Extra note (optional)": "备注（可选）",
+    "Mark all as read": "全部标为已读",
+    "New": "新",
+    "Normal": "普通",
+    "Ongoing": "进行中",
+    "Platform Notifications": "平台通知",
+    "Please enter announcement content": "请输入公告内容",
+    "Publish": "发布",
+    "Publish announcement": "发布公告",
+    "Publish platform announcement": "发布平台公告",
+    "Published announcements appear on the timeline for all users": "发布的公告会显示在所有用户的时间线中",
+    "Publishing...": "发布中…",
+    "Write the announcement content...": "输入公告内容…"
   }
 }
