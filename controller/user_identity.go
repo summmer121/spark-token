@@ -663,17 +663,20 @@ func runLDAPSync() (LDAPSyncResult, error) {
 		result.Created++
 	}
 	// 目录中已不存在的 LDAP 用户：停用账号与密钥、撤销订阅与会话，避免离职/移除后仍可调用。
-	var staleUsers []model.User
-	if err := model.DB.Select("id", "username").Where("source = ? AND status = ?", "ldap", common.UserStatusEnabled).Find(&staleUsers).Error; err == nil {
-		for _, u := range staleUsers {
-			if _, ok := presentUsers[u.Username]; ok {
-				continue
+	// 仅在本次目录确实返回了用户时执行，避免 baseDN/过滤器误配返回 0 条时误停用全部账号。
+	if len(presentUsers) > 0 {
+		var staleUsers []model.User
+		if err := model.DB.Select("id", "username").Where("source = ? AND status = ?", "ldap", common.UserStatusEnabled).Find(&staleUsers).Error; err == nil {
+			for _, u := range staleUsers {
+				if _, ok := presentUsers[u.Username]; ok {
+					continue
+				}
+				if err := model.DisableUserByExternalSync(u.Id, "ldap_user_removed"); err != nil {
+					result.Failed = append(result.Failed, u.Username+": "+err.Error())
+					continue
+				}
+				result.Disabled++
 			}
-			if err := model.DisableUserByExternalSync(u.Id, "ldap_user_removed"); err != nil {
-				result.Failed = append(result.Failed, u.Username+": "+err.Error())
-				continue
-			}
-			result.Disabled++
 		}
 	}
 	saveLDAPSyncState(result)
