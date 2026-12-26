@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/setting/identity_setting"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -280,8 +281,8 @@ func CheckUserAvailableForAI(userId int) (bool, string, error) {
 	return available, reason, err
 }
 
-// LoadUserAccessForAI 一次加载用户并返回准入判定结果，供鉴权中间件复用，避免重复查库。
-func LoadUserAccessForAI(userId int) (*User, bool, string, error) {
+// loadUserBaseAccess 完成账号/来源/分组等基础准入判断（不含套餐要求）。
+func loadUserBaseAccess(userId int) (*User, bool, string, error) {
 	if userId <= 0 {
 		return nil, false, "用户不存在", nil
 	}
@@ -295,11 +296,54 @@ func LoadUserAccessForAI(userId int) (*User, bool, string, error) {
 	if user.Status != common.UserStatusEnabled {
 		return user, false, "账号已禁用", nil
 	}
+	if user.Source == "ldap" && !identity_setting.GetIdentitySetting().LDAPEnabled {
+		return user, false, "LDAP 已关闭", nil
+	}
 	if user.Role >= common.RoleAdminUser {
 		return user, true, "", nil
 	}
 	if len(user.AutoGroupList()) == 0 {
 		return user, false, "未绑定分组", nil
+	}
+	return user, true, "", nil
+}
+
+// LoadUserAccessForAI 一次加载用户并返回准入判定结果，供会话/管理端复用。
+// 口径：管理员豁免；普通用户必须账号启用、已绑定分组且有生效中的套餐。
+func LoadUserAccessForAI(userId int) (*User, bool, string, error) {
+	user, ok, reason, err := loadUserBaseAccess(userId)
+	if err != nil || !ok {
+		return user, ok, reason, err
+	}
+	if user.Role >= common.RoleAdminUser {
+		return user, true, "", nil
+	}
+	sub, plan, err := GetActiveSubscriptionByUser(userId)
+	if err != nil {
+		return user, false, "", err
+	}
+	if sub == nil || plan == nil {
+		return user, false, "未分配套餐", nil
+	}
+	if sub.EndAt > 0 && sub.EndAt <= common.GetTimestamp() {
+		return user, false, "套餐已到期", nil
+	}
+	return user, true, "", nil
+}
+
+// LoadUserAccessForTokenAI 按 API 密钥的计费模式做准入判定：
+// token_pack / wallet 不依赖套餐（额度/余额由后续 EnforcePlanQuota 校验）；
+// plan 模式仍要求用户有生效中的套餐。
+func LoadUserAccessForTokenAI(userId int, billingMode string) (*User, bool, string, error) {
+	user, ok, reason, err := loadUserBaseAccess(userId)
+	if err != nil || !ok {
+		return user, ok, reason, err
+	}
+	if user.Role >= common.RoleAdminUser {
+		return user, true, "", nil
+	}
+	if NormalizeBillingMode(billingMode) != BillingModePlan {
+		return user, true, "", nil
 	}
 	sub, plan, err := GetActiveSubscriptionByUser(userId)
 	if err != nil {
@@ -504,17 +548,34 @@ func CheckPlanQuotaForUser(userId int, modelName, group string) *PlanQuotaError 
 	return checkPlanQuotaForSub(sub, plan, modelName, group)
 }
 
-func checkPlanQuotaForSub(sub *Subscription, plan *Plan, modelName, group string) *PlanQuotaError {
-	_ = modelName
+func planScopeError(plan *Plan, modelName, group string) *PlanQuotaError {
 	if !plan.matchesGroup(group) {
-		return nil
+		return &PlanQuotaError{
+			Window:    PlanScopeGroup,
+			PlanTitle: plan.Title,
+			ResetHint: "当前分组不在该套餐适用范围内，请联系管理员调整套餐或分组",
+		}
+	}
+	if !plan.matchesModel(modelName) {
+		return &PlanQuotaError{
+			Window:    PlanScopeModel,
+			PlanTitle: plan.Title,
+			ResetHint: "当前模型不在该套餐适用范围内，请联系管理员调整套餐",
+		}
+	}
+	return nil
+}
+
+func checkPlanQuotaForSub(sub *Subscription, plan *Plan, modelName, group string) *PlanQuotaError {
+	if scopeErr := planScopeError(plan, modelName, group); scopeErr != nil {
+		return scopeErr
 	}
 	now := common.GetTimestamp()
 	if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
 		used := planWalletUsed(sub.Id)
 		limit := plan.WalletQuota
-		if limit > 0 && used >= limit {
-			return &PlanQuotaError{Window: "wallet", PlanTitle: plan.Title, Used: used, Limit: limit, ResetHint: "充值或联系管理员调整套餐"}
+		if limit > 0 && used+ReservedBudget(PlanWalletReserveKey(sub.Id)) >= limit {
+			return &PlanQuotaError{Window: "wallet", PlanTitle: plan.Title, Used: used + ReservedBudget(PlanWalletReserveKey(sub.Id)), Limit: limit, ResetHint: "充值或联系管理员调整套餐"}
 		}
 		return nil
 	}
@@ -528,8 +589,9 @@ func checkPlanQuotaForSub(sub *Subscription, plan *Plan, modelName, group string
 		DB.Model(&PlanUsage{}).
 			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planBucketStart(windowEnd)).
 			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
-		if used >= limit {
-			return &PlanQuotaError{Window: kind, PlanTitle: plan.Title, Used: used, Limit: limit, ResetHint: time.Unix(windowEnd, 0).Format("01-02 15:04")}
+		effectiveUsed := used + ReservedBudget(PlanTokensReserveKey(sub.Id))
+		if effectiveUsed >= limit {
+			return &PlanQuotaError{Window: kind, PlanTitle: plan.Title, Used: effectiveUsed, Limit: limit, ResetHint: time.Unix(windowEnd, 0).Format("01-02 15:04")}
 		}
 	}
 	return nil
@@ -548,10 +610,9 @@ func RecordPlanUsageForUser(userId int, modelName, group string, promptTokens, c
 }
 
 func recordPlanUsageForSub(sub *Subscription, plan *Plan, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int) {
-	if !plan.matchesGroup(group) {
+	if !plan.matchesGroup(group) || !plan.matchesModel(modelName) {
 		return
 	}
-	_ = modelName
 	cache := int64(cacheTokens)
 	if cache > int64(promptTokens) {
 		cache = int64(promptTokens)
@@ -577,6 +638,22 @@ func RecordPlanUsageWithQuota(tokenId int, modelName, group string, promptTokens
 		return
 	}
 	recordPlanUsageForSub(sub, plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+}
+
+// RecordPlanUsageForSubscription 按准入时固定的订阅 ID 记账（避免请求期间套餐被撤销/重分配导致漏记或记错）。
+func RecordPlanUsageForSubscription(subId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int) {
+	if subId <= 0 {
+		return
+	}
+	var sub Subscription
+	if err := DB.First(&sub, subId).Error; err != nil {
+		return
+	}
+	var plan Plan
+	if err := DB.First(&plan, sub.PlanId).Error; err != nil {
+		return
+	}
+	recordPlanUsageForSub(&sub, &plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
 }
 
 // RecordPlanBlocked 记录一次「套餐超限被拒」，用于报表统计。
@@ -606,21 +683,20 @@ func CheckPlanQuota(tokenId int, modelName, group string) *PlanQuotaError {
 	if err != nil || sub == nil || plan == nil {
 		return nil
 	}
-	// 套餐对所有模型生效（不再按模型范围过滤）
-	_ = modelName
-	if !plan.matchesGroup(group) {
-		return nil
+	if scopeErr := planScopeError(plan, modelName, group); scopeErr != nil {
+		return scopeErr
 	}
 	now := common.GetTimestamp()
 	// 钱包余额套餐：订阅有效期内累计额度用尽即拒绝
 	if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
 		used := planWalletUsed(sub.Id)
 		limit := plan.WalletQuota
-		if limit > 0 && used >= limit {
+		reserved := ReservedBudget(PlanWalletReserveKey(sub.Id))
+		if limit > 0 && used+reserved >= limit {
 			return &PlanQuotaError{
 				Window:    "wallet",
 				PlanTitle: plan.Title,
-				Used:      used,
+				Used:      used + reserved,
 				Limit:     limit,
 				ResetHint: "充值或联系管理员调整套餐",
 			}
@@ -638,11 +714,12 @@ func CheckPlanQuota(tokenId int, modelName, group string) *PlanQuotaError {
 		DB.Model(&PlanUsage{}).
 			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planBucketStart(windowEnd)).
 			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
-		if used >= limit {
+		effectiveUsed := used + ReservedBudget(PlanTokensReserveKey(sub.Id))
+		if effectiveUsed >= limit {
 			return &PlanQuotaError{
 				Window:    kind,
 				PlanTitle: plan.Title,
-				Used:      used,
+				Used:      effectiveUsed,
 				Limit:     limit,
 				ResetHint: time.Unix(windowEnd, 0).Format("01-02 15:04"),
 			}
@@ -652,12 +729,18 @@ func CheckPlanQuota(tokenId int, modelName, group string) *PlanQuotaError {
 }
 
 // PlanQuotaError 描述哪个窗口超限。
+const (
+	PlanScopeGroup = "group_scope"
+	PlanScopeModel = "model_scope"
+)
+
 type PlanQuotaError struct {
-	Window    string
-	PlanTitle string
-	Used      int64
-	Limit     int64
-	ResetHint string
+	Window         string
+	PlanTitle      string
+	Used           int64
+	Limit          int64
+	ResetHint      string
+	SubscriptionId int
 }
 
 func (e *PlanQuotaError) Error() string {

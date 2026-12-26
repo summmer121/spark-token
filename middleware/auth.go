@@ -651,7 +651,7 @@ func TokenAuth() func(c *gin.Context) {
 			return
 		}
 
-		accessUser, available, reason, checkErr := model.LoadUserAccessForAI(token.UserId)
+		accessUser, available, reason, checkErr := model.LoadUserAccessForTokenAI(token.UserId, token.BillingMode)
 		if checkErr != nil {
 			common.SysLog(common.LogText("TokenAuth LoadUserAccessForAI database error: %s", checkErr.Error()))
 			abortWithOpenAiMessage(c, http.StatusInternalServerError,

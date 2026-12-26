@@ -74,7 +74,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	var (
 		gatewayError *types.GatewayError
-		ws          *websocket.Conn
+		ws           *websocket.Conn
 	)
 
 	if relayFormat == types.RelayFormatOpenAIRealtime {
@@ -176,12 +176,6 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		defer stopKeepAlive()
 	}
 
-	// 套餐窗口校验：超限直接拒绝，提示套餐余额不足
-	if planErr := service.EnforcePlanQuota(c, relayInfo); planErr != nil {
-		gatewayError = planErr
-		return
-	}
-
 	// 分组模型权限校验：模型必须属于用户所在分组的模型清单
 	if accessErr := service.EnforceGroupModelAccess(c, relayInfo); accessErr != nil {
 		gatewayError = accessErr
@@ -194,6 +188,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	defer func() {
 		gatewayError = relay.RefundFailedRequestBilling(c, relayInfo, gatewayError)
 	}()
+	// 套餐窗口/Token包/钱包校验放在 PrepareRequestBilling 之后，拿到 prompt/max_tokens 估算用于并发预占。
+	defer service.ReleaseRequestBudget(c)
+	if planErr := service.EnforcePlanQuota(c, relayInfo); planErr != nil {
+		gatewayError = planErr
+		return
+	}
 
 	retryParam := &service.RetryParam{
 		Ctx:         c,

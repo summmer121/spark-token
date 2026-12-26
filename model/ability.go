@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/dto"
@@ -290,7 +291,7 @@ func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 }
 
 func (channel *Channel) DeleteAbilities() error {
-	return DB.Where("channel_id = ?", channel.Id).Delete(&Ability{}).Error
+	return DB.Where("channel_id = ? AND route_id = 0 AND alias_id = 0", channel.Id).Delete(&Ability{}).Error
 }
 
 // UpdateAbilities updates abilities of this channel.
@@ -311,8 +312,21 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 		}()
 	}
 
-	// First delete all abilities of this channel
-	err := tx.Where("channel_id = ?", channel.Id).Delete(&Ability{}).Error
+	// Route/alias ability rows are owned by their route/alias; only touch this
+	// channel's own abilities so editing a channel never wipes published routes.
+	var oldAbilityRows []Ability
+	if err := tx.Select("model").Where("channel_id = ? AND route_id = 0 AND alias_id = 0", channel.Id).Find(&oldAbilityRows).Error; err != nil {
+		if isNewTx {
+			tx.Rollback()
+		}
+		return err
+	}
+	oldModels := make(map[string]struct{}, len(oldAbilityRows))
+	for _, row := range oldAbilityRows {
+		oldModels[row.Model] = struct{}{}
+	}
+	// First delete all own abilities of this channel
+	err := tx.Where("channel_id = ? AND route_id = 0 AND alias_id = 0", channel.Id).Delete(&Ability{}).Error
 	if err != nil {
 		if isNewTx {
 			tx.Rollback()
@@ -357,20 +371,83 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 		}
 	}
 
+	if err == nil {
+		// 渠道新增的模型自动合并进已存在的分组管理记录，避免新模型被 model_groups 白名单隐藏。
+		if mergeErr := mergeNewChannelModelsIntoModelGroups(tx, channel, oldModels); mergeErr != nil {
+			err = mergeErr
+		}
+	}
 	// 如果是新创建的事务，需要提交
-	if isNewTx {
+	if isNewTx && err == nil {
 		return tx.Commit().Error
 	}
+	if err != nil && isNewTx {
+		tx.Rollback()
+	}
+	return err
+}
 
+// mergeNewChannelModelsIntoModelGroups 将渠道本次新增的模型合并到该渠道所属分组的已有 ModelGroup。
+func mergeNewChannelModelsIntoModelGroups(tx *gorm.DB, channel *Channel, oldModels map[string]struct{}) error {
+	if channel == nil || tx == nil {
+		return nil
+	}
+	added := make([]string, 0)
+	for _, m := range channel.GetModels() {
+		m = strings.TrimSpace(m)
+		if m == "" {
+			continue
+		}
+		if _, ok := oldModels[m]; !ok {
+			added = append(added, m)
+		}
+	}
+	if len(added) == 0 {
+		return nil
+	}
+	for _, groupName := range channel.GetGroups() {
+		groupName = strings.TrimSpace(groupName)
+		if groupName == "" || groupName == "auto" {
+			continue
+		}
+		var group ModelGroup
+		if err := tx.Where("name = ?", groupName).First(&group).Error; err != nil {
+			continue
+		}
+		list := parseModelGroupList(group.Models)
+		seen := make(map[string]struct{}, len(list)+len(added))
+		for _, m := range list {
+			seen[m] = struct{}{}
+		}
+		changed := false
+		for _, m := range added {
+			if _, ok := seen[m]; ok {
+				continue
+			}
+			seen[m] = struct{}{}
+			list = append(list, m)
+			changed = true
+		}
+		if !changed {
+			continue
+		}
+		now := time.Now().Unix()
+		if err := tx.Model(&ModelGroup{}).Where("id = ?", group.Id).Updates(map[string]any{
+			"models":     strings.Join(list, ","),
+			"updated_at": now,
+		}).Error; err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 func UpdateAbilityStatus(channelId int, status bool) error {
-	return DB.Model(&Ability{}).Where("channel_id = ?", channelId).Select("enabled").Update("enabled", status).Error
+	return DB.Model(&Ability{}).Where("channel_id = ? AND route_id = 0 AND alias_id = 0", channelId).Select("enabled").Update("enabled", status).Error
 }
 
 func UpdateAbilityStatusByTag(tag string, status bool) error {
-	return DB.Model(&Ability{}).Where("tag = ?", tag).Select("enabled").Update("enabled", status).Error
+	return DB.Model(&Ability{}).Where("tag = ? AND route_id = 0 AND alias_id = 0", tag).Select("enabled").Update("enabled", status).Error
 }
 
 func UpdateAbilityByTag(tag string, newTag *string, priority *int64, weight *uint) error {
@@ -398,13 +475,13 @@ func FixAbility() (int, int, error) {
 
 	// truncate abilities table
 	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
-		err := DB.Exec("DELETE FROM abilities").Error
+		err := DB.Exec("DELETE FROM abilities WHERE route_id = 0 AND alias_id = 0").Error
 		if err != nil {
 			common.SysLog(common.LogText("Delete abilities failed: %s", err.Error()))
 			return 0, 0, err
 		}
 	} else {
-		err := DB.Exec("TRUNCATE TABLE abilities").Error
+		err := DB.Exec("DELETE FROM abilities WHERE route_id = 0 AND alias_id = 0").Error
 		if err != nil {
 			common.SysLog(common.LogText("Truncate abilities failed: %s", err.Error()))
 			return 0, 0, err
@@ -424,7 +501,7 @@ func FixAbility() (int, int, error) {
 	for _, chunk := range lo.Chunk(channels, 50) {
 		ids := lo.Map(chunk, func(c *Channel, _ int) int { return c.Id })
 		// Delete all abilities of this channel
-		err = DB.Where("channel_id IN ?", ids).Delete(&Ability{}).Error
+		err = DB.Where("channel_id IN ? AND route_id = 0 AND alias_id = 0", ids).Delete(&Ability{}).Error
 		if err != nil {
 			common.SysLog(common.LogText("Delete abilities failed: %s", err.Error()))
 			failCount += len(chunk)

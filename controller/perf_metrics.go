@@ -3,6 +3,7 @@ package controller
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/constant"
@@ -15,6 +16,26 @@ import (
 )
 
 func usablePerfMetricGroups(c *gin.Context) []string {
+	// 普通用户优先按绑定分组计算可见性能指标；管理员/匿名走旧可用分组口径。
+	if bound := boundGroupsForRequest(c); bound != nil {
+		groups := make([]string, 0, len(bound))
+		seen := make(map[string]struct{}, len(bound))
+		for _, group := range bound {
+			group = strings.TrimSpace(group)
+			if group == "" || group == "auto" {
+				continue
+			}
+			if !service.IsUsableGroupName(group) {
+				continue
+			}
+			if _, ok := seen[group]; ok {
+				continue
+			}
+			seen[group] = struct{}{}
+			groups = append(groups, group)
+		}
+		return groups
+	}
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroups := service.GetUserUsableGroups(userGroup)
 	// A non-nil empty list restricts the metrics query to zero groups.

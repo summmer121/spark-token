@@ -664,3 +664,37 @@ func BulkSetUsersAutoGroups(ids []int, groups []string) (int, error) {
 	}
 	return len(targets), nil
 }
+
+// DisableUserByExternalSync 目录同步发现用户已不存在时，彻底停用其访问：
+// 账号状态禁用+禁止登录、名下密钥停用并清缓存、生效订阅停用、登录会话踢出。
+func DisableUserByExternalSync(userId int, reason string) error {
+	if userId <= 0 {
+		return errors.New("无效的用户 ID")
+	}
+	var tokens []Token
+	if err := DB.Select("id", "key").Where("user_id = ?", userId).Find(&tokens).Error; err == nil {
+		for _, token := range tokens {
+			if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
+				common.SysLog(common.LogText("failed to invalidate token cache %d: %v", token.Id, cacheErr))
+			}
+		}
+	}
+	if err := DB.Model(&Token{}).Where("user_id = ?", userId).Update("status", common.TokenStatusDisabled).Error; err != nil {
+		return err
+	}
+	if err := DB.Model(&Subscription{}).Where("user_id = ? AND status = ?", userId, SubscriptionActive).Update("status", SubscriptionInactive).Error; err != nil {
+		return err
+	}
+	if err := DB.Model(&User{}).Where("id = ?", userId).Updates(map[string]any{
+		"status":         common.UserStatusDisabled,
+		"login_disabled": true,
+	}).Error; err != nil {
+		return err
+	}
+	if _, err := IncrementUserAuthVersionWithTx(DB, userId); err != nil {
+		return err
+	}
+	_ = invalidateUserCache(userId)
+	_, _ = RevokeAllUserSessions(userId, reason)
+	return nil
+}

@@ -553,7 +553,7 @@ func BatchDeleteChannels(ids []int) (int64, error) {
 			return 0, result.Error
 		}
 		deletedCount += result.RowsAffected
-		if err := tx.Where("channel_id in (?)", chunk).Delete(&Ability{}).Error; err != nil {
+		if err := tx.Where("channel_id in (?) AND route_id = 0 AND alias_id = 0", chunk).Delete(&Ability{}).Error; err != nil {
 			tx.Rollback()
 			return 0, err
 		}

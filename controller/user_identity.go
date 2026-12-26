@@ -497,11 +497,12 @@ func LoginCASCallback(c *gin.Context) {
 
 // LDAPSyncResult LDAP 用户同步结果。
 type LDAPSyncResult struct {
-	Total   int      `json:"total"`
-	Created int      `json:"created"`
-	Updated int      `json:"updated"`
-	Skipped int      `json:"skipped"`
-	Failed  []string `json:"failed"`
+	Total    int      `json:"total"`
+	Created  int      `json:"created"`
+	Updated  int      `json:"updated"`
+	Disabled int      `json:"disabled"`
+	Skipped  int      `json:"skipped"`
+	Failed   []string `json:"failed"`
 }
 
 var ldapSyncMu sync.Mutex
@@ -594,12 +595,14 @@ func runLDAPSync() (LDAPSyncResult, error) {
 		return ""
 	}
 	defaultGroups := strings.TrimSpace(cfg.DefaultGroups)
+	presentUsers := make(map[string]struct{}, len(sr.Entries))
 	for _, entry := range sr.Entries {
 		username := attrVal(entry, "uid", "sAMAccountName", "cn")
 		if username == "" {
 			result.Skipped++
 			continue
 		}
+		presentUsers[username] = struct{}{}
 		displayName := attrVal(entry, cfg.LDAPNameAttr, "cn")
 		email := attrVal(entry, cfg.LDAPEmailAttr, "mail")
 		phone := attrVal(entry, cfg.LDAPPhoneAttr, "telephoneNumber")
@@ -658,6 +661,20 @@ func runLDAPSync() (LDAPSyncResult, error) {
 		}
 		assignDefaultPlanToNewUser(nu.Id)
 		result.Created++
+	}
+	// 目录中已不存在的 LDAP 用户：停用账号与密钥、撤销订阅与会话，避免离职/移除后仍可调用。
+	var staleUsers []model.User
+	if err := model.DB.Select("id", "username").Where("source = ? AND status = ?", "ldap", common.UserStatusEnabled).Find(&staleUsers).Error; err == nil {
+		for _, u := range staleUsers {
+			if _, ok := presentUsers[u.Username]; ok {
+				continue
+			}
+			if err := model.DisableUserByExternalSync(u.Id, "ldap_user_removed"); err != nil {
+				result.Failed = append(result.Failed, u.Username+": "+err.Error())
+				continue
+			}
+			result.Disabled++
+		}
 	}
 	saveLDAPSyncState(result)
 	return result, nil

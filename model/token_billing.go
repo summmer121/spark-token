@@ -66,6 +66,11 @@ func WeightedTokenUsage(promptTokens, completionTokens, cacheTokens int, cacheRa
 
 // RecordTokenBillingUsage 根据密钥当前计费模式记账或扣费。
 func RecordTokenBillingUsage(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int) {
+	RecordTokenBillingUsageWithSubscription(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, 0)
+}
+
+// RecordTokenBillingUsageWithSubscription 同 RecordTokenBillingUsage，but plan 模式优先使用准入时固定的订阅 ID。
+func RecordTokenBillingUsageWithSubscription(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota, subscriptionId int) {
 	token, err := GetTokenById(tokenId)
 	if err != nil || token == nil {
 		return
@@ -90,7 +95,11 @@ func RecordTokenBillingUsage(tokenId int, modelName, group string, promptTokens,
 			common.SysError(common.LogText("failed to deduct wallet balance: %s", err.Error()))
 		}
 	default:
-		RecordPlanUsageWithQuota(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+		if subscriptionId > 0 {
+			RecordPlanUsageForSubscription(subscriptionId, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+		} else {
+			RecordPlanUsageWithQuota(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+		}
 	}
 }
 

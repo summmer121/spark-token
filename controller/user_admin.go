@@ -518,6 +518,13 @@ func AdminImportUsers(c *gin.Context) {
 			DisplayName: cell(row, "displayName"),
 		}
 		password := common.GetRandomString(12)
+		role := parseRoleCell(cell(row, "role"))
+		if !canManageTargetRole(c.GetInt("role"), role) {
+			item.Error = "无权导入同级或更高级别角色"
+			failCount++
+			results = append(results, item)
+			continue
+		}
 		user := &model.User{
 			Username:    username,
 			DisplayName: item.DisplayName,
@@ -525,7 +532,7 @@ func AdminImportUsers(c *gin.Context) {
 			Phone:       cell(row, "phone"),
 			Department:  cell(row, "department"),
 			AutoGroups:  model.JoinGroupNames(model.SplitGroupNames(cell(row, "groups"))),
-			Role:        parseRoleCell(cell(row, "role")),
+			Role:        role,
 			Source:      "import",
 		}
 		token, createErr := model.CreateUserForAdmin(user, password)

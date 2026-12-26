@@ -1,10 +1,13 @@
 package controller
 
 import (
+	"strings"
+
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/constant"
 	"github.com/summmer121/spark-token/model"
 	"github.com/summmer121/spark-token/service"
+	"github.com/summmer121/spark-token/setting"
 	"github.com/summmer121/spark-token/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
@@ -38,13 +41,24 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 func GetPricing(c *gin.Context) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	usableGroup := service.GetUserUsableGroups(userGroup)
-	// 普通用户只暴露其绑定分组可见的模型定价，避免全量模型 id 泄露。
+	// 普通用户只暴露其绑定分组可见的模型定价，口径以用户绑定的 auto_groups 为准
+	// （不再和旧 UserUsableGroups 取交集，避免 svip 等新分组被旧配置裁掉）。
 	if bound := boundGroupsForRequest(c); bound != nil {
-		filtered := make(map[string]string, len(usableGroup))
-		for name, desc := range usableGroup {
-			if groupInList(bound, name) {
-				filtered[name] = desc
+		base := usableGroup
+		filtered := make(map[string]string, len(bound))
+		for _, name := range bound {
+			name = strings.TrimSpace(name)
+			if name == "" || name == "auto" {
+				continue
 			}
+			if !service.IsUsableGroupName(name) {
+				continue
+			}
+			desc := setting.GetUsableGroupDescription(name)
+			if d, ok := base[name]; ok && d != "" {
+				desc = d
+			}
+			filtered[name] = desc
 		}
 		usableGroup = filtered
 	}

@@ -219,6 +219,14 @@ func GetModelsByGroupNames(names []string) ([]string, bool) {
 			add(m)
 		}
 	}
+	// 模型路由 / 别名的对外名通过 abilities 发布，必须并入分组模型集合，
+	// 否则 model_groups 白名单会把它拦截（/v1/models 不显示、调用 403）。
+	var routeAbilities []Ability
+	if err := DB.Select("model").Where(commonGroupCol+" IN ? AND enabled = ? AND (route_id > 0 OR alias_id > 0)", clean, true).Find(&routeAbilities).Error; err == nil {
+		for _, ab := range routeAbilities {
+			add(ab.Model)
+		}
+	}
 	return out, true
 }
 
