@@ -1,5 +1,5 @@
 import { Check, Copy, Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import { Button } from '@/components/ui/button'
@@ -79,16 +79,8 @@ function CopyRow({
 
 /** 普通用户密钥页下方的接入信息：URL / 可用模型清单 / 密钥逐行展示，每行可单独复制。 */
 export function MyConnectionInfo({ keys }: { keys: ApiKey[] }) {
-  const { resolveRealKeysBatch, resolveRealKey, resolvedKeys } = useApiKeys()
+  const { resolveRealKey } = useApiKeys()
   const idsKey = keys.map((k) => k.id).join(',')
-  const ids = useMemo(() => keys.map((k) => k.id), [idsKey])
-  const requestedRef = useRef('')
-
-  useEffect(() => {
-    if (!idsKey || requestedRef.current === idsKey) return
-    requestedRef.current = idsKey
-    void resolveRealKeysBatch(ids)
-  }, [idsKey, ids, resolveRealKeysBatch])
 
   const { data: models = [], isLoading: modelsLoading } = useQuery({
     queryKey: ['my-connection-models', idsKey],
@@ -108,7 +100,7 @@ export function MyConnectionInfo({ keys }: { keys: ApiKey[] }) {
       <div className='border-b px-4 py-3'>
         <h3 className='text-sm font-semibold'>接入信息</h3>
         <p className='text-muted-foreground mt-1 text-xs'>
-          复制以下 URL、模型清单和密钥到本地客户端即可接入；每一行右侧均可单独复制。
+          复制以下 URL、模型清单和密钥到本地客户端即可接入；每一行右侧均可单独复制（密钥已脱敏，点击复制会复制完整 Key）。
         </p>
       </div>
 
@@ -145,18 +137,14 @@ export function MyConnectionInfo({ keys }: { keys: ApiKey[] }) {
             Key{keys.length > 0 ? `（${keys.length}）` : ''}
           </div>
           <div className='divide-y rounded-md border'>
-            {keys.map((k) => {
-              const fullKey = resolvedKeys[k.id]
-              return (
-                <CopyRow
-                  key={k.id}
-                  label={k.name || `#${k.id}`}
-                  value={fullKey || ''}
-                  loading={!fullKey}
-                  onCopy={async () => fullKey || (await resolveRealKey(k.id))}
-                />
-              )
-            })}
+            {keys.map((k) => (
+              <CopyRow
+                key={k.id}
+                label={k.name || `#${k.id}`}
+                value={`sk-${k.key}`}
+                onCopy={() => resolveRealKey(k.id)}
+              />
+            ))}
           </div>
         </div>
       </div>
