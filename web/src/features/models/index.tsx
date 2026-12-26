@@ -25,7 +25,6 @@ import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-import { ModelOnboardingGuide } from './components/model-onboarding-guide'
 import { ModelsDialogs } from './components/models-dialogs'
 import { ModelsProvider, useModels } from './components/models-provider'
 import { ModelsTable } from './components/models-table'
@@ -122,11 +121,6 @@ function ModelsContent() {
         <SectionPageLayout.Actions>{actions}</SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           <div className='flex h-full min-h-0 flex-col gap-4'>
-            <ModelOnboardingGuide
-              activeSection={activeSection}
-              onOpenSection={(section) => handleSectionChange(section)}
-            />
-            <div id='models-section-content' className='flex min-h-0 flex-1 flex-col gap-4'>
             <Tabs value={activeSection} onValueChange={handleSectionChange}>
               <TabsList className='max-w-full flex-wrap justify-start gap-1 p-1.5 group-data-horizontal/tabs:h-auto'>
                 {MODELS_SECTION_IDS.map((section) => (
@@ -141,7 +135,6 @@ function ModelsContent() {
               </TabsList>
             </Tabs>
             <div className='min-h-0 flex-1'>{content}</div>
-            </div>
           </div>
         </SectionPageLayout.Content>
       </SectionPageLayout>

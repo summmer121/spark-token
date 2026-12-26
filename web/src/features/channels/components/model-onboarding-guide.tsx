@@ -24,17 +24,18 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { getChannels } from '@/features/channels/api'
 import { useCanEditModelPricing } from '@/features/model-pricing/api'
 import { fetchModelGroups } from '@/features/model-groups/api'
+import { getModels } from '@/features/models/api'
+import { useModels } from '@/features/models/components/models-provider'
+import type { Model } from '@/features/models/types'
 import { fetchAdminUsers } from '@/features/users/api'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
-import { getModels } from '../api'
-import type { Model } from '../types'
-import type { ModelsSectionId } from '../section-registry'
-import { useModels } from './models-provider'
+import { getChannels } from '../api'
+import { channelsQueryKeys } from '../lib'
+import { useChannels } from './channels-provider'
 
 const COLLAPSED_STORAGE_KEY = 'models-onboarding-guide-collapsed'
 
@@ -52,19 +53,20 @@ type GuideStep = {
   actionDisabled?: boolean
 }
 
-export function ModelOnboardingGuide(props: {
-  activeSection: ModelsSectionId
-  onOpenSection: (section: ModelsSectionId) => void
-}) {
+export function ModelOnboardingGuide() {
   const navigate = useNavigate()
   const canPrice = useCanEditModelPricing()
-  const { setCurrentRow, setOpen } = useModels()
+  const {
+    setCurrentRow: setCurrentChannel,
+    setOpen: setChannelOpen,
+  } = useChannels()
+  const { setCurrentRow: setModelRow, setOpen: setModelOpen } = useModels()
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1'
   )
 
   const channelsQuery = useQuery({
-    queryKey: ['models-onboarding', 'channels'],
+    queryKey: [...channelsQueryKeys.lists(), 'onboarding-guide'],
     retry: false,
     refetchInterval: 20000,
     queryFn: async () => {
@@ -93,7 +95,7 @@ export function ModelOnboardingGuide(props: {
   })
 
   const modelsQuery = useQuery({
-    queryKey: ['models-onboarding', 'models'],
+    queryKey: ['models', 'onboarding-guide'],
     retry: false,
     refetchInterval: 20000,
     queryFn: async () => {
@@ -113,7 +115,7 @@ export function ModelOnboardingGuide(props: {
   })
 
   const groupsQuery = useQuery({
-    queryKey: ['models-onboarding', 'groups'],
+    queryKey: ['model-groups', 'onboarding-guide'],
     retry: false,
     refetchInterval: 20000,
     queryFn: async () => {
@@ -126,7 +128,7 @@ export function ModelOnboardingGuide(props: {
   })
 
   const usersQuery = useQuery({
-    queryKey: ['models-onboarding', 'users'],
+    queryKey: ['admin-users', 'onboarding-guide'],
     retry: false,
     refetchInterval: 20000,
     queryFn: async () => {
@@ -221,7 +223,7 @@ export function ModelOnboardingGuide(props: {
       id: 'access',
       title: '接入模型',
       description:
-        '先在「渠道管理」添加并启用一个可用渠道，勾选需要对外提供的模型。只有渠道里已启用的模型，才能进入后续的定价和分组。',
+        '就在本页下方的渠道列表新增并启用一个可用渠道，勾选需要对外提供的模型。只有渠道里已启用的模型，才能进入后续的定价和分组。',
       summary:
         channelsTotal === 0
           ? '还没有接入任何渠道'
@@ -234,8 +236,17 @@ export function ModelOnboardingGuide(props: {
         channelsTotal > 0 && enabledChannels > 0 && channelModelCount > 0,
       active: false,
       statusLabel: '',
-      actionLabel: '去渠道管理',
-      onAction: () => void navigate({ to: '/channels' }),
+      actionLabel: channelsTotal === 0 ? '新建渠道' : '查看渠道配置',
+      onAction: () => {
+        if (channelsTotal === 0) {
+          setCurrentChannel(null)
+          setChannelOpen('create-channel')
+          return
+        }
+        document
+          .getElementById('channels-section-content')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      },
     },
     {
       id: 'pricing',
@@ -257,12 +268,12 @@ export function ModelOnboardingGuide(props: {
         : undefined,
       actionHint:
         canPrice && firstUnpriced
-          ? '也可以直接在下方模型列表点击「定价」逐个修改。'
+          ? '打开后保存定价，进度会自动刷新并进入下一步。'
           : undefined,
       onAction: firstUnpriced
         ? () => {
-            setCurrentRow(firstUnpriced)
-            setOpen('price-model')
+            setModelRow(firstUnpriced)
+            setModelOpen('price-model')
           }
         : undefined,
       actionDisabled: !canPrice,
@@ -281,17 +292,12 @@ export function ModelOnboardingGuide(props: {
       complete: configuredGroups.length > 0,
       active: false,
       statusLabel: '',
-      actionLabel:
-        props.activeSection === 'groups' ? '在下方编辑分组' : '去设置分组',
-      onAction: () => {
-        if (props.activeSection === 'groups') {
-          document
-            .getElementById('models-section-content')
-            ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          return
-        }
-        props.onOpenSection('groups')
-      },
+      actionLabel: '去设置分组',
+      onAction: () =>
+        void navigate({
+          to: '/models/$section',
+          params: { section: 'groups' },
+        }),
     },
     {
       id: 'users',

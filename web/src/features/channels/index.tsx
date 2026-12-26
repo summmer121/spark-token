@@ -34,9 +34,29 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { getChannelOps } from './api'
 import { ChannelsDialogs } from './components/channels-dialogs'
+import { ModelOnboardingGuide } from './components/model-onboarding-guide'
 import { ChannelsPrimaryButtons } from './components/channels-primary-buttons'
 import { ChannelsProvider } from './components/channels-provider'
 import { ChannelsTable } from './components/channels-table'
+import { ModelMutateDrawer } from '@/features/models/components/drawers/model-mutate-drawer'
+import {
+  ModelsProvider,
+  useModels,
+} from '@/features/models/components/models-provider'
+
+function ChannelsPricingDrawerHost() {
+  const { open, setOpen, currentRow } = useModels()
+  return (
+    <ModelMutateDrawer
+      open={open === 'price-model'}
+      initialSection='pricing'
+      onOpenChange={(value) => {
+        if (!value) setOpen(null)
+      }}
+      currentRow={currentRow}
+    />
+  )
+}
 
 export function Channels() {
   const { t } = useTranslation()
@@ -87,22 +107,33 @@ export function Channels() {
 
   return (
     <ChannelsProvider>
-      <SectionPageLayout fixedContent>
-        <SectionPageLayout.Title>
-          <span className='flex min-w-0 items-center gap-2'>
-            <span className='truncate'>{t('Channels')}</span>
-            {retryBadge}
-          </span>
-        </SectionPageLayout.Title>
-        <SectionPageLayout.Actions>
-          <ChannelsPrimaryButtons />
-        </SectionPageLayout.Actions>
-        <SectionPageLayout.Content>
-          <ChannelsTable />
-        </SectionPageLayout.Content>
-      </SectionPageLayout>
+      <ModelsProvider>
+        <SectionPageLayout fixedContent>
+          <SectionPageLayout.Title>
+            <span className='flex min-w-0 items-center gap-2'>
+              <span className='truncate'>{t('Channels')}</span>
+              {retryBadge}
+            </span>
+          </SectionPageLayout.Title>
+          <SectionPageLayout.Actions>
+            <ChannelsPrimaryButtons />
+          </SectionPageLayout.Actions>
+          <SectionPageLayout.Content>
+            <div className='flex h-full min-h-0 flex-col gap-3'>
+              <ModelOnboardingGuide />
+              <div
+                id='channels-section-content'
+                className='min-h-0 flex-1'
+              >
+                <ChannelsTable />
+              </div>
+            </div>
+          </SectionPageLayout.Content>
+        </SectionPageLayout>
 
-      <ChannelsDialogs />
+        <ChannelsDialogs />
+        <ChannelsPricingDrawerHost />
+      </ModelsProvider>
     </ChannelsProvider>
   )
 }
