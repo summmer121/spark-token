@@ -26,6 +26,8 @@ func GetMyPlanStatus(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	// 用户级计费状态下所有密钥共享同一份快照，避免逐密钥重复查库。
+	billingSnapshot := model.GetUserBillingStatus(userId)
 	items := make([]gin.H, 0, len(tokens))
 	for i := range tokens {
 		token := tokens[i]
@@ -34,18 +36,18 @@ func GetMyPlanStatus(c *gin.Context) {
 			"token_name":   token.Name,
 			"token_status": token.Status,
 			"group":        token.Group,
-			"snapshot":     model.GetTokenBillingStatus(&token),
+			"snapshot":     billingSnapshot,
 		})
 	}
 	var user model.User
-	_ = model.DB.Select("id", "pack_total", "pack_used").First(&user, userId).Error
+	_ = model.DB.Select("id", "billing_mode", "pack_total", "pack_used").First(&user, userId).Error
 	remaining := user.PackTotal - user.PackUsed
 	if remaining < 0 {
 		remaining = 0
 	}
 	common.ApiSuccess(c, gin.H{
 		"items":          items,
-		"billing":        model.GetUserBillingStatus(userId),
+		"billing":        billingSnapshot,
 		"pack_total":     user.PackTotal,
 		"pack_used":      user.PackUsed,
 		"pack_remaining": remaining,

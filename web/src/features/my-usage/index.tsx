@@ -200,16 +200,19 @@ function PlanUsageReminder({
     billing?.wallet_balance_usd ??
     (billing ? billing.wallet_balance / 500000 : 0)
   const hasPlan = Boolean(billing?.plan_title && billing.subscription_id > 0)
+  const planExhausted = windows.some((w) => w.used >= w.limit)
+  const planUsingPack = mode === 'plan' && hasPlan && planExhausted && packRemaining > 0
   let tone: 'ok' | 'warn' | 'danger' = 'ok'
   if (
     !billing ||
     billing.blocked ||
-    (mode === 'plan' && (!hasPlan || windows.some((w) => w.used >= w.limit))) ||
+    (mode === 'plan' && (!hasPlan || (planExhausted && packRemaining <= 0))) ||
     (mode === 'token_pack' && packPct >= 1) ||
     (mode === 'wallet' && billing.wallet_balance <= 0)
   ) {
     tone = 'danger'
   } else if (
+    planUsingPack ||
     (mode === 'plan' && maxWindowPct >= 0.8) ||
     (mode === 'token_pack' && packPct >= 0.8) ||
     (mode === 'wallet' && walletUsd <= 1)
@@ -233,9 +236,11 @@ function PlanUsageReminder({
   const headline =
     tone === 'danger'
       ? '额度已用尽或被拦截，调用会被拒绝！'
-      : tone === 'warn'
-        ? '额度即将用尽，请及时申请或联系管理员'
-        : '当前额度充足，请留意剩余用量'
+      : planUsingPack
+        ? `套餐窗口已用尽，当前正在消耗 Token 叠加包（剩余 ${fmtTokens(packRemaining)}）`
+        : tone === 'warn'
+          ? '额度即将用尽，请及时申请或联系管理员'
+          : '当前额度充足，请留意剩余用量'
 
   return (
     <section className={`rounded-xl border-2 p-4 ${boxClass}`}>
@@ -246,7 +251,7 @@ function PlanUsageReminder({
             <div className='flex flex-wrap items-center gap-2'>
               <span className='font-semibold'>套餐使用提醒</span>
               <Badge variant={tone === 'danger' ? 'destructive' : 'outline'}>
-                {tone === 'danger' ? '已用尽' : tone === 'warn' ? '即将用尽' : '正常'}
+                {tone === 'danger' ? '已用尽' : planUsingPack ? '使用叠加包中' : tone === 'warn' ? '即将用尽' : '正常'}
               </Badge>
               <Badge variant='outline'>
                 {mode === 'token_pack'

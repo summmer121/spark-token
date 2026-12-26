@@ -257,10 +257,11 @@ func GetTokenUsage(c *gin.Context) {
 		"expires_at":           expiredAt,
 	}
 	snapshot := model.GetTokenBillingStatus(token)
-	mode := model.BillingModePlan
-	if snapshot != nil {
-		mode = model.NormalizeBillingMode(snapshot.BillingMode)
+	if snapshot == nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "无法获取密钥计费状态，请确认所属用户状态"})
+		return
 	}
+	mode := model.NormalizeBillingMode(snapshot.BillingMode)
 	data["billing_mode"] = mode
 	data["blocked"] = snapshot.Blocked
 	switch mode {

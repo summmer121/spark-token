@@ -255,6 +255,7 @@ function fmtTime(ts: number): string {
 
 function fmtPlanExpiry(ts: number, planTitle: string): string {
   if (!planTitle || planTitle === '未分配') return '-'
+  if (planTitle === 'Token 包' || planTitle === '钱包余额') return '-'
   if (!ts || ts < 0) return '永久'
   return new Date(ts * 1000).toLocaleString()
 }

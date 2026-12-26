@@ -33,6 +33,7 @@ type PackRequest = {
 }
 
 type MyPackData = {
+  billing_mode?: string
   items: PackRequest[]
   pack_total: number
   pack_used: number
@@ -368,7 +369,7 @@ export function PackRequestsPage() {
     enabled: !isAdmin,
     queryFn: async () => {
       const res = await api.get('/api/pack-request/my')
-      return res.data?.data ?? { items: [], pack_total: 0, pack_used: 0, remaining: 0 }
+      return res.data?.data ?? { billing_mode: 'plan', items: [], pack_total: 0, pack_used: 0, remaining: 0 }
     },
   })
 
@@ -439,6 +440,12 @@ export function PackRequestsPage() {
         <div className='space-y-6'>
           {!isAdmin && (
             <>
+              {mine?.billing_mode === 'wallet' ? (
+                <div className='rounded-lg border border-amber-500/60 bg-amber-50/60 p-4 text-sm dark:bg-amber-950/20'>
+                  当前账户为<b>钱包余额模式</b>，按余额实时扣费，无需申请 Token 叠加包；如需补充额度请联系管理员充值余额。
+                </div>
+              ) : (
+              <>
               <div className='flex flex-wrap items-center gap-4 rounded-lg border p-4 text-sm'>
                 <span>
                   叠加包总额：<b className='tabular-nums'>{fmtTokens(mine?.pack_total ?? 0)}</b>
@@ -481,6 +488,8 @@ export function PackRequestsPage() {
                   ) : null}
                 </p>
               </div>
+              </>
+              )}
 
               <div>
                 <h3 className='mb-2 text-sm font-semibold'>我的申请记录</h3>

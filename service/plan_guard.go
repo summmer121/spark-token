@@ -143,6 +143,10 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 		billingUser = u
 		billingMode = model.UserBillingMode(u)
 	}
+	if c != nil && relayInfo.UserId > 0 {
+		// 冻结准入时的计费模式，结算时即使管理员切换模式也不会记错账户。
+		common.SetContextKey(c, constant.ContextKeyBillingMode, billingMode)
+	}
 	// 用户级 Token 包 / 钱包余额模式：不依赖套餐，所有密钥共享用户余额
 	if billingMode == model.BillingModeTokenPack && billingUser != nil {
 		promptEst := int(relayInfo.GetEstimatePromptTokens())
@@ -175,7 +179,7 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 		)
 		c.Header("X-Token-Pack-Used", fmt.Sprintf("%d", usedWithReserved))
 		c.Header("X-Token-Pack-Total", fmt.Sprintf("%d", billingUser.PackTotal))
-		return types.NewErrorWithStatusCode(errors.New(message), ErrorCodeInsufficientPlanQuota, http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
+		return types.NewErrorWithStatusCode(errors.New(message), ErrorCodeInsufficientTokenPack, http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
 	}
 	if billingMode == model.BillingModeWallet && billingUser != nil {
 		addRequestReservation(c, model.UserWalletReserveKey(relayInfo.UserId), estimateRequestQuota(relayInfo))
@@ -221,6 +225,16 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 			if isPlanScopeWindow(quotaErr.Window) {
 				ReleaseRequestBudget(c)
 				return planScopeGatewayError(quotaErr)
+			}
+			// 套餐窗口/余额耗尽但用户还有叠加包时，与会话外请求一致走叠加包兜底。
+			if model.UserPackRemaining(relayInfo.UserId) > 0 {
+				ReleaseRequestBudget(c)
+				remaining := model.UserPackRemaining(relayInfo.UserId) - model.ReservedBudget(model.UserPackReserveKey(relayInfo.UserId))
+				if remaining > 0 {
+					addRequestReservation(c, model.UserPackReserveKey(relayInfo.UserId), min(estimateTokens, remaining))
+					common.SetContextKey(c, constant.ContextKeyUserPackPaid, true)
+					return nil
+				}
 			}
 			ReleaseRequestBudget(c)
 			var message string
@@ -324,63 +338,6 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 	c.Header("X-Plan-Blocked-Window", quotaErr.Window)
 	c.Header("X-Plan-Window-Used", fmt.Sprintf("%d", quotaErr.Used))
 	c.Header("X-Plan-Window-Limit", fmt.Sprintf("%d", quotaErr.Limit))
-	return apiErr
-}
-
-func enforceTokenPackQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo, token *model.Token) *types.GatewayError {
-	reserved := model.ReservedBudget(model.TokenPackReserveKey(token.Id))
-	if token.TokenPackTotal > 0 && token.TokenPackUsed+reserved < token.TokenPackTotal {
-		return nil
-	}
-	tokenLabel := fmt.Sprintf("#%d", token.Id)
-	if token.Name != "" {
-		tokenLabel = token.Name
-	}
-	usedWithReserved := token.TokenPackUsed + reserved
-	model.RecordPlanBlockLog(token.Id, tokenLabel, "一次性Token包", "token_pack", relayInfo.OriginModelName, usedWithReserved, token.TokenPackTotal)
-	message := fmt.Sprintf(
-		"一次性Token包已用完（密钥：%s）：已用 %s / %s；请联系管理员补充或切换计费模式",
-		tokenLabel,
-		humanTokens(usedWithReserved),
-		humanTokens(token.TokenPackTotal),
-	)
-	apiErr := types.NewErrorWithStatusCode(
-		errors.New(message),
-		ErrorCodeInsufficientTokenPack,
-		http.StatusTooManyRequests,
-		types.ErrOptionWithSkipRetry(),
-	)
-	c.Header("X-Token-Pack-Used", fmt.Sprintf("%d", usedWithReserved))
-	c.Header("X-Token-Pack-Limit", fmt.Sprintf("%d", token.TokenPackTotal))
-	return apiErr
-}
-
-func enforceWalletBalance(c *gin.Context, relayInfo *relaycommon.RelayInfo, token *model.Token) *types.GatewayError {
-	reserved := model.ReservedBudget(model.TokenWalletReserveKey(token.Id))
-	if token.WalletBalance > reserved {
-		return nil
-	}
-	tokenLabel := fmt.Sprintf("#%d", token.Id)
-	if token.Name != "" {
-		tokenLabel = token.Name
-	}
-	available := token.WalletBalance - reserved
-	if available < 0 {
-		available = 0
-	}
-	model.RecordPlanBlockLog(token.Id, tokenLabel, "钱包余额", "wallet", relayInfo.OriginModelName, 0, token.WalletBalance)
-	message := fmt.Sprintf(
-		"钱包余额不足（密钥：%s）：当前可用余额 %s，请联系管理员充值或切换计费模式",
-		tokenLabel,
-		humanWalletBalance(available),
-	)
-	apiErr := types.NewErrorWithStatusCode(
-		errors.New(message),
-		ErrorCodeInsufficientWallet,
-		http.StatusPaymentRequired,
-		types.ErrOptionWithSkipRetry(),
-	)
-	c.Header("X-Wallet-Balance", fmt.Sprintf("%d", token.WalletBalance))
 	return apiErr
 }
 

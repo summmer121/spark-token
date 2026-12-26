@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/model"
-	"github.com/gin-gonic/gin"
 )
 
 // ---- 用户端：申请 token 叠加包 ----
@@ -44,7 +44,7 @@ func ListMyPackRequests(c *gin.Context) {
 		return
 	}
 	var user model.User
-	_ = model.DB.Select("id", "pack_total", "pack_used").First(&user, userId).Error
+	_ = model.DB.Select("id", "billing_mode", "pack_total", "pack_used").First(&user, userId).Error
 	remaining := user.PackTotal - user.PackUsed
 	if remaining < 0 {
 		remaining = 0
@@ -53,10 +53,11 @@ func ListMyPackRequests(c *gin.Context) {
 		"success": true,
 		"message": "",
 		"data": gin.H{
-			"items":     list,
-			"pack_total": user.PackTotal,
-			"pack_used":  user.PackUsed,
-			"remaining":  remaining,
+			"billing_mode": model.UserBillingMode(&user),
+			"items":        list,
+			"pack_total":   user.PackTotal,
+			"pack_used":    user.PackUsed,
+			"remaining":    remaining,
 		},
 	})
 }

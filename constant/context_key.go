@@ -53,15 +53,15 @@ const (
 	ContextKeyAutoGroupRetryIndex ContextKey = "auto_group_retry_index"
 
 	/* user related keys */
-	ContextKeyUserId      ContextKey = "id"
-	ContextKeyUserSetting ContextKey = "user_setting"
-	ContextKeyUserQuota   ContextKey = "user_quota"
-	ContextKeyUserStatus  ContextKey = "user_status"
+	ContextKeyUserId         ContextKey = "id"
+	ContextKeyUserSetting    ContextKey = "user_setting"
+	ContextKeyUserQuota      ContextKey = "user_quota"
+	ContextKeyUserStatus     ContextKey = "user_status"
 	ContextKeyUserAutoGroups ContextKey = "user_auto_groups"
-	ContextKeyUserEmail   ContextKey = "user_email"
-	ContextKeyUserGroup   ContextKey = "user_group"
-	ContextKeyUsingGroup  ContextKey = "group"
-	ContextKeyUserName    ContextKey = "username"
+	ContextKeyUserEmail      ContextKey = "user_email"
+	ContextKeyUserGroup      ContextKey = "user_group"
+	ContextKeyUsingGroup     ContextKey = "group"
+	ContextKeyUserName       ContextKey = "username"
 
 	ContextKeyLocalCountTokens ContextKey = "local_count_tokens"
 
@@ -95,4 +95,6 @@ const (
 
 	// ContextKeyUserPackPaid 标记本次请求由「用户级叠加包」额度兜底放行。
 	ContextKeyUserPackPaid ContextKey = "user_pack_paid"
+	// ContextKeyBillingMode 冻结请求准入时用户的计费模式，避免结算前管理员切换模式导致记账错位。
+	ContextKeyBillingMode ContextKey = "billing_mode"
 )

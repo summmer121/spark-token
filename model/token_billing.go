@@ -72,18 +72,39 @@ func RecordTokenBillingUsage(tokenId int, modelName, group string, promptTokens,
 
 // RecordTokenBillingUsageWithSubscription 同 RecordTokenBillingUsage，but plan 模式优先使用准入时固定的订阅 ID。
 func RecordTokenBillingUsageWithSubscription(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota, subscriptionId int) {
+	RecordTokenBillingUsageWithBillingMode(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, "", subscriptionId)
+}
+
+// RecordTokenBillingUsageWithBillingMode 使用准入时冻结的计费模式记账；billingMode 为空时回退读取用户当前模式。
+func RecordTokenBillingUsageWithBillingMode(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int, billingMode string, subscriptionId int) {
 	token, err := GetTokenById(tokenId)
 	if err != nil || token == nil {
 		return
 	}
 	var user User
-	if err := DB.Select("id", "billing_mode", "pack_total", "pack_used", "token_pack_cache_ratio", "wallet_balance").
+	if err := DB.Select("id", "role", "billing_mode", "pack_total", "pack_used", "token_pack_cache_ratio", "wallet_balance").
 		First(&user, token.UserId).Error; err != nil {
 		return
 	}
-	switch UserBillingMode(&user) {
+	applyUserBillingUsage(&user, billingMode, tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, subscriptionId)
+}
+
+// applyUserBillingUsage 按计费模式扣减用户级 Token 包 / 钱包或记录套餐用量。
+// Token 包按加权 token 计费；固定价/按次/生图等无 token 用量的请求按 quota 折算为等量 token，避免 0 扣费。
+func applyUserBillingUsage(user *User, billingMode string, tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota, subscriptionId int) {
+	if user == nil {
+		return
+	}
+	mode := NormalizeBillingMode(billingMode)
+	if billingMode == "" {
+		mode = UserBillingMode(user)
+	}
+	switch mode {
 	case BillingModeTokenPack:
 		weighted := WeightedTokenUsage(promptTokens, completionTokens, cacheTokens, user.TokenPackCacheRatio)
+		if weighted <= 0 && quota > 0 {
+			weighted = int64(quota)
+		}
 		if weighted <= 0 {
 			return
 		}
@@ -103,8 +124,10 @@ func RecordTokenBillingUsageWithSubscription(tokenId int, modelName, group strin
 	default:
 		if subscriptionId > 0 {
 			RecordPlanUsageForSubscription(subscriptionId, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
-		} else {
+		} else if tokenId > 0 {
 			RecordPlanUsageWithQuota(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+		} else {
+			RecordPlanUsageForUser(user.Id, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
 		}
 	}
 }

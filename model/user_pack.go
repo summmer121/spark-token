@@ -38,6 +38,13 @@ func CreateUserPackRequest(userId int, amount int64, reason string) (*UserPackRe
 	if amount <= 0 || amount%UserPackRequestUnit != 0 {
 		return nil, errors.New("Token 叠加包固定按 100M 申请：请输入 100M 的整数倍（1 = 100M，2 = 200M）")
 	}
+	var account User
+	if err := DB.Select("id", "billing_mode").First(&account, userId).Error; err != nil {
+		return nil, errors.New("用户不存在")
+	}
+	if UserBillingMode(&account) == BillingModeWallet {
+		return nil, errors.New("当前为钱包余额模式，按余额实时扣费，无需申请 Token 叠加包；请联系管理员充值余额")
+	}
 	reason = strings.TrimSpace(reason)
 	if len(reason) > 200 {
 		return nil, errors.New("申请理由过长")
@@ -147,6 +154,13 @@ func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*
 			return errors.New("该申请已处理")
 		}
 		if approve {
+			var account User
+			if err := tx.Select("id", "billing_mode").First(&account, req.UserId).Error; err != nil {
+				return err
+			}
+			if UserBillingMode(&account) == BillingModeWallet {
+				return errors.New("该用户当前为钱包余额模式，叠加包不会生效；请先切换计费模式或改为充值余额")
+			}
 			if err := tx.Model(&User{}).Where("id = ?", req.UserId).
 				UpdateColumn("pack_total", gorm.Expr("pack_total + ?", req.Amount)).Error; err != nil {
 				return err
@@ -211,12 +225,15 @@ func ConsumeUserPack(userId int, tokens int64) {
 
 // RecordUserPackUsage 把一次请求的 token 消耗记到用户级叠加包上。
 // 直接使用调用方已知的 userId，避免每次请求再查一次密钥表。
-func RecordUserPackUsage(userId, promptTokens, completionTokens, cacheTokens int) {
+func RecordUserPackUsage(userId, promptTokens, completionTokens, cacheTokens, quota int) {
 	if userId <= 0 {
 		return
 	}
-	// 叠加包按注入/输出 100% 计，缓存读取不计（简单口径，后续可按需调整）。
+	// 叠加包按输入/输出 100% 计，缓存读取不计；无 token 用量的固定价/按次请求按 quota 折算。
 	weighted := WeightedTokenUsage(promptTokens, completionTokens, cacheTokens, 0)
+	if weighted <= 0 && quota > 0 {
+		weighted = int64(quota)
+	}
 	if weighted <= 0 {
 		return
 	}

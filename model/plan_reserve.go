@@ -31,12 +31,6 @@ func PlanTokensReserveKey(subscriptionId int) string {
 func PlanWalletReserveKey(subscriptionId int) string {
 	return "plan_wallet:" + reserveItoa(subscriptionId)
 }
-func TokenPackReserveKey(tokenId int) string {
-	return "token_pack:" + reserveItoa(tokenId)
-}
-func TokenWalletReserveKey(tokenId int) string {
-	return "token_wallet:" + reserveItoa(tokenId)
-}
 func UserWalletReserveKey(userId int) string {
 	return "user_wallet:" + reserveItoa(userId)
 }

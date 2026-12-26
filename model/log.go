@@ -455,14 +455,20 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		if params.Other != nil {
 			cacheTokens = int(numericFromOther(params.Other.public["cache_tokens"]))
 		}
+		billingMode := ""
+		subscriptionId := 0
+		if c != nil {
+			billingMode = common.GetContextKeyString(c, constant.ContextKeyBillingMode)
+			subscriptionId = c.GetInt("plan_subscription_id")
+		}
 		if c != nil && common.GetContextKeyBool(c, constant.ContextKeyUserPackPaid) {
 			// 本次请求由用户级叠加包兜底：消耗记到用户的共享额度池。
-			RecordUserPackUsage(userId, params.PromptTokens, params.CompletionTokens, cacheTokens)
+			RecordUserPackUsage(userId, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota)
 		} else if params.TokenId > 0 {
-			RecordTokenBillingUsageWithSubscription(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota, c.GetInt("plan_subscription_id"))
+			RecordTokenBillingUsageWithBillingMode(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota, billingMode, subscriptionId)
 		} else if isPlayground {
-			// 会话测试临时 Key Id=0：按用户当前订阅计量，避免会话测试绕过套餐窗口。
-			RecordPlanUsageForUser(userId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota)
+			// 会话测试临时 Key Id=0：按用户计费模式（冻结于准入时）计入 Token 包 / 钱包 / 套餐。
+			RecordUserBillingUsage(userId, billingMode, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota, subscriptionId)
 		}
 	}
 	if !common.LogConsumeEnabled {

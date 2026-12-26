@@ -53,18 +53,21 @@ func getUserBillingStatus(user *User) *PlanStatusSnapshot {
 			snap.PlanTitle = plan.Title
 			snap.EndAt = sub.EndAt
 			snap.CacheRatio = plan.CacheRatio
+			// 套餐窗口/余额耗尽但仍有用户级叠加包时，请求会被放行并消耗叠加包，
+			// 因此不能标记为 blocked，避免状态与真实可调用结果不一致。
+			hasPack := user.PackTotal > user.PackUsed
 			if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
 				snap.BillingType = PlanBillingWallet
 				snap.WalletQuota = plan.WalletQuota
 				snap.WalletUsed = planWalletUsed(sub.Id)
-				if plan.WalletQuota > 0 && snap.WalletUsed >= plan.WalletQuota {
+				if plan.WalletQuota > 0 && snap.WalletUsed >= plan.WalletQuota && !hasPack {
 					snap.Blocked = true
 				}
 			} else {
 				snap.BillingType = PlanBillingToken
 				snap.Windows = PlanUsageSummary(sub, plan)
 				for _, window := range snap.Windows {
-					if window.Limit > 0 && window.Used >= window.Limit {
+					if window.Limit > 0 && window.Used >= window.Limit && !hasPack {
 						snap.Blocked = true
 					}
 				}
@@ -386,4 +389,17 @@ func MigrateTokenBillingToUser() error {
 	invalidateUserBillingCaches(userIds)
 	common.SysLog(common.LogText("migrated token-level billing to user-level for %d users", len(userIds)))
 	return nil
+}
+
+// RecordUserBillingUsage 按指定/当前用户计费模式记一次请求消费（用于 playground 等 TokenId=0 场景）。
+func RecordUserBillingUsage(userId int, billingMode, modelName, group string, promptTokens, completionTokens, cacheTokens, quota, subscriptionId int) {
+	if userId <= 0 {
+		return
+	}
+	var user User
+	if err := DB.Select("id", "role", "billing_mode", "pack_total", "pack_used", "token_pack_cache_ratio", "wallet_balance").
+		First(&user, userId).Error; err != nil {
+		return
+	}
+	applyUserBillingUsage(&user, billingMode, 0, modelName, group, promptTokens, completionTokens, cacheTokens, quota, subscriptionId)
 }
