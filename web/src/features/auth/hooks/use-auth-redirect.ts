@@ -28,6 +28,7 @@ import { applyAuthBundle, isAuthBundle } from '@/lib/api'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { useAuthStore, type AuthBundle } from '@/stores/auth-store'
 
+import { useSecureVerification } from '../secure-verification'
 import { isLoginChallenge } from '../secure-verification/api'
 
 /**
@@ -37,6 +38,7 @@ export function useAuthRedirect() {
   const navigate = useNavigate()
   const sessionID = useAuthStore((state) => state.auth.session?.sid)
   const mounted = useRef(true)
+  const verification = useSecureVerification()
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -95,14 +97,19 @@ export function useAuthRedirect() {
           'Login flow expired. Please sign in again.'
         )
       }
-      // This build ships no second-factor page: a challenge cannot be completed
-      // here, so fail loudly instead of navigating to a route that is not there.
-      useAuthStore.getState().auth.setPendingLoginVerification(null)
-      throw new AuthOperationError(
-        'This gateway has no two-factor page. Sign in without verification.'
-      )
+      // A password/LDAP/CAS login may return a 2FA challenge instead of a
+      // session. Keep the dialog open until the server issues the bundle.
+      const bundle = await verification.requestLoginVerification(result)
+      if (!bundle) return false
+      await handleLoginSuccess(bundle, redirectTo)
+      return true
     },
-    [handleLoginSuccess, navigate, sessionID]
+    [
+      handleLoginSuccess,
+      navigate,
+      sessionID,
+      verification,
+    ]
   )
 
   /**
@@ -123,6 +130,7 @@ export function useAuthRedirect() {
   return {
     handleLoginSuccess,
     handleLoginResult,
+    loginVerificationDialogProps: verification.dialogProps,
     redirectToLogin,
     redirectToRegister,
   }

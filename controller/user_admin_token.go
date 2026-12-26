@@ -54,8 +54,13 @@ func AdminListUserTokens(c *gin.Context) {
 		common.ApiErrorT(c, "无效的用户 ID")
 		return
 	}
-	if _, err := model.GetUserForAdmin(userId); err != nil {
+	target, err := model.GetUserForAdmin(userId)
+	if err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	if !canManageTargetRole(c.GetInt("role"), target.Role) {
+		common.ApiErrorT(c, "无权查看同级或更高级别账号的密钥")
 		return
 	}
 	tokens, err := model.ListUserTokensForAdmin(userId)
@@ -99,6 +104,10 @@ func AdminCreateUserToken(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if !canManageTargetRole(c.GetInt("role"), user.Role) {
+		common.ApiErrorT(c, "无权为同级或更高级别账号创建密钥")
+		return
+	}
 	name := strings.TrimSpace(payload.Name)
 	if name == "" {
 		name = "默认密钥"
@@ -131,6 +140,15 @@ func AdminUpdateUserToken(c *gin.Context) {
 	token, err := model.GetTokenForAdmin(payload.Id)
 	if err != nil {
 		common.ApiError(c, err)
+		return
+	}
+	target, err := model.GetUserForAdmin(token.UserId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !canManageTargetRole(c.GetInt("role"), target.Role) {
+		common.ApiErrorT(c, "无权修改同级或更高级别账号的密钥")
 		return
 	}
 	updates := map[string]any{}
@@ -176,6 +194,20 @@ func AdminDeleteUserToken(c *gin.Context) {
 	tokenId, err := strconv.Atoi(c.Param("id"))
 	if err != nil || tokenId <= 0 {
 		common.ApiErrorT(c, "无效的密钥 ID")
+		return
+	}
+	token, err := model.GetTokenForAdmin(tokenId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	target, err := model.GetUserForAdmin(token.UserId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !canManageTargetRole(c.GetInt("role"), target.Role) {
+		common.ApiErrorT(c, "无权删除同级或更高级别账号的密钥")
 		return
 	}
 	if err := model.DeleteTokenForAdmin(tokenId); err != nil {

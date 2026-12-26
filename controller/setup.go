@@ -3,11 +3,11 @@ package controller
 import (
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/constant"
 	"github.com/summmer121/spark-token/model"
 	"github.com/summmer121/spark-token/setting/operation_setting"
-	"github.com/gin-gonic/gin"
 )
 
 type Setup struct {
@@ -52,6 +52,11 @@ func PostSetup(c *gin.Context) {
 
 	// Check if root user already exists
 	rootExists := model.RootUserExists()
+	if rootExists {
+		// 已有 root 时绝不能让匿名请求改动运行模式并伪造初始化完成状态。
+		common.ApiErrorT(c, "The system is already initialized")
+		return
+	}
 
 	var req SetupRequest
 	err := c.ShouldBindJSON(&req)

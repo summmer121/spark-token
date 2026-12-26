@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/summmer121/spark-token/model"
 	"github.com/gin-gonic/gin"
+	"github.com/summmer121/spark-token/model"
 )
 
 // GetPlanUsageReport 套餐用量报表：区间内每个 key 的套餐消耗 + 按天趋势。
@@ -113,6 +113,13 @@ func ResetPlanSubscription(c *gin.Context) {
 	if err != nil || !exists {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "订阅不存在"})
 		return
+	}
+	var sub model.Subscription
+	if err := model.DB.First(&sub, payload.Id).Error; err == nil && sub.UserId > 0 {
+		if target, uerr := model.GetUserForAdmin(sub.UserId); uerr == nil && !canManageTargetRole(c.GetInt("role"), target.Role) {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "无权重置同级或更高级别账号的套餐用量"})
+			return
+		}
 	}
 	if err := model.ResetSubscriptionUsage(payload.Id); err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})

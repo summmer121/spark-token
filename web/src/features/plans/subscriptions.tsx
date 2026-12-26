@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { formatM } from './format'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -104,8 +105,12 @@ export function SubscriptionsContent() {
   }
 
   const revoke = async (row: Row) => {
+    if (!window.confirm(`确认撤销用户「${row.user_name || `#${row.user_id}`}」的当前生效套餐？撤销后该用户将无可用套餐。`)) {
+      return
+    }
     try {
-      await api.post('/api/plan/revoke', { id: row.id })
+      const res = await api.post('/api/plan/revoke', { id: row.id })
+      requireServerSuccess(res.data)
       toast.success(t('Revoked'))
       await invalidate()
     } catch (error) {
@@ -114,8 +119,12 @@ export function SubscriptionsContent() {
   }
 
   const resetUsage = async (row: Row) => {
+    if (!window.confirm(`确认重置用户「${row.user_name || `#${row.user_id}`}」当前周期的套餐用量？`)) {
+      return
+    }
     try {
-      await api.post('/api/plan/reset', { id: row.id })
+      const res = await api.post('/api/plan/reset', { id: row.id })
+      requireServerSuccess(res.data)
       toast.success(t('Traffic reset'))
       await invalidate()
     } catch (error) {
@@ -365,13 +374,16 @@ export function SubscriptionsContent() {
     try {
       for (const row of selected) {
         try {
-          await api.post(action === 'reset' ? '/api/plan/reset' : '/api/plan/revoke', { id: row.id })
+          const res = await api.post(action === 'reset' ? '/api/plan/reset' : '/api/plan/revoke', { id: row.id })
+          requireServerSuccess(res.data)
           ok++
         } catch (error) {
           errors.push(`${row.user_name || `#${row.user_id}`}: ${error instanceof Error ? error.message : String(error)}`)
         }
       }
-      toast.success(action === 'reset' ? `已重置 ${ok} 份套餐流量` : `已撤销 ${ok} 份套餐`)
+      if (ok > 0) {
+        toast.success(action === 'reset' ? `已重置 ${ok} 份套餐流量` : `已撤销 ${ok} 份套餐`)
+      }
       if (errors.length > 0) toast.error(errors[0])
       table.resetRowSelection()
       await invalidate()

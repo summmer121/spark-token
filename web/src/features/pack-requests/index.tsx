@@ -89,6 +89,19 @@ function PackRequestsTable(props: {
   const [status, setStatus] = useState(-1)
   const [keyword, setKeyword] = useState('')
   const [busy, setBusy] = useState(false)
+  const [reviewingId, setReviewingId] = useState<number | null>(null)
+
+  const handleSingleReview = async (req: PackRequest, approve: boolean) => {
+    if (!props.onReview || reviewingId !== null) return
+    setReviewingId(req.id)
+    try {
+      await props.onReview(req, approve, props.noteMap?.[req.id] ?? '')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setReviewingId(null)
+    }
+  }
 
   const filtered = useMemo(
     () =>
@@ -234,7 +247,8 @@ function PackRequestsTable(props: {
                     />
                     <Button
                       size='sm'
-                      onClick={() => void props.onReview?.(row.original, true)}
+                      disabled={reviewingId !== null}
+                      onClick={() => void handleSingleReview(row.original, true)}
                       aria-label='通过'
                     >
                       通过
@@ -242,7 +256,8 @@ function PackRequestsTable(props: {
                     <Button
                       size='sm'
                       variant='outline'
-                      onClick={() => void props.onReview?.(row.original, false)}
+                      disabled={reviewingId !== null}
+                      onClick={() => void handleSingleReview(row.original, false)}
                       aria-label='拒绝'
                     >
                       拒绝

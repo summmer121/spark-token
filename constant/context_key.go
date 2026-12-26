@@ -97,4 +97,6 @@ const (
 	ContextKeyUserPackPaid ContextKey = "user_pack_paid"
 	// ContextKeyBillingMode 冻结请求准入时用户的计费模式，避免结算前管理员切换模式导致记账错位。
 	ContextKeyBillingMode ContextKey = "billing_mode"
+	// ContextKeyFixedPriceBilling 标记本次请求按固定价/按次计费（无 token 用量时也要按 quota 入账）。
+	ContextKeyFixedPriceBilling ContextKey = "fixed_price_billing"
 )

@@ -230,8 +230,8 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 			if model.UserPackRemaining(relayInfo.UserId) > 0 {
 				ReleaseRequestBudget(c)
 				remaining := model.UserPackRemaining(relayInfo.UserId) - model.ReservedBudget(model.UserPackReserveKey(relayInfo.UserId))
-				if remaining > 0 {
-					addRequestReservation(c, model.UserPackReserveKey(relayInfo.UserId), min(estimateTokens, remaining))
+				if remaining > 0 && estimateTokens > 0 && estimateTokens <= remaining {
+					addRequestReservation(c, model.UserPackReserveKey(relayInfo.UserId), estimateTokens)
 					common.SetContextKey(c, constant.ContextKeyUserPackPaid, true)
 					return nil
 				}
@@ -286,8 +286,8 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 	if quotaErr.Window != model.PlanScopeGroup && quotaErr.Window != model.PlanScopeModel && model.UserPackRemaining(relayInfo.UserId) > 0 {
 		ReleaseRequestBudget(c)
 		remaining := model.UserPackRemaining(relayInfo.UserId) - model.ReservedBudget(model.UserPackReserveKey(relayInfo.UserId))
-		if remaining > 0 {
-			addRequestReservation(c, model.UserPackReserveKey(relayInfo.UserId), min(estimateTokens, remaining))
+		if remaining > 0 && estimateTokens > 0 && estimateTokens <= remaining {
+			addRequestReservation(c, model.UserPackReserveKey(relayInfo.UserId), estimateTokens)
 			common.SetContextKey(c, constant.ContextKeyUserPackPaid, true)
 			return nil
 		}

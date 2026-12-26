@@ -481,6 +481,28 @@ func LoginCASCallback(c *gin.Context) {
 		return
 	}
 	c.Set("login_method", "cas")
+	if enabled, twoFAErr := model.IsTwoFAEnabled(user.Id); twoFAErr != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "校验二次验证状态失败"})
+		return
+	} else if enabled {
+		flowToken, flow, flowErr := issueSecondFactorLoginFlow(user, user.AuthVersion)
+		if flowErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "创建二次验证流程失败"})
+			return
+		}
+		target := cfg.CASFrontendURL
+		if strings.TrimSpace(target) == "" {
+			target = "/"
+		}
+		if strings.Contains(target, "#") {
+			target = strings.SplitN(target, "#", 2)[0]
+		}
+		// 使用 URL fragment 传递一次性流程令牌，避免进入服务端访问日志。
+		redirect := target + "#login_challenge=" + url.QueryEscape(flowToken) +
+			"&login_expires_at=" + strconv.FormatInt(flow.ExpiresAt.Unix(), 10)
+		c.Redirect(http.StatusFound, redirect)
+		return
+	}
 	bundle, err := service.CreateLoginSession(user.Id, "cas", c.ClientIP(), c.Request.UserAgent())
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "创建登录会话失败"})

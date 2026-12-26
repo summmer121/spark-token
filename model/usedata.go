@@ -657,6 +657,24 @@ func contextBucketLabel(min, max int64) string {
 	return short(min) + "-" + short(max)
 }
 
+// resolveLogBillingModelName returns the actual billing model for a consume
+// log. Route/alias requests record the public route name in model_name and put
+// the real billing model under other.admin_info.billing_model; dashboards group
+// by the billing model, so filtered queries must apply the same normalization.
+func resolveLogBillingModelName(modelName, other string) string {
+	if other != "" {
+		var decoded struct {
+			AdminInfo struct {
+				BillingModel string `json:"billing_model"`
+			} `json:"admin_info"`
+		}
+		if err := json.Unmarshal([]byte(other), &decoded); err == nil && decoded.AdminInfo.BillingModel != "" {
+			return decoded.AdminInfo.BillingModel
+		}
+	}
+	return modelName
+}
+
 // GetContextDistribution counts calls per input-context bucket so the dashboard
 // can show where the traffic actually sits.
 func GetContextDistribution(startTime, endTime int64, modelFilter string) ([]ContextBucket, error) {
@@ -669,7 +687,42 @@ func GetContextDistribution(startTime, endTime int64, modelFilter string) ([]Con
 		base = base.Where("created_at <= ?", endTime)
 	}
 	if modelFilter != "" {
-		base = base.Where("model_name = ?", modelFilter)
+		// Logs of routed/aliased requests carry the public route name in
+		// model_name; the dashboard model dimension uses billing_model from
+		// other.admin_info. Filter in Go after resolving the billing model so
+		// routed traffic matches the selected model.
+		var rows []struct {
+			ModelName    string
+			Other        string
+			PromptTokens int64
+		}
+		if err := base.Select("COALESCE(model_name, '') AS model_name, COALESCE(other, '') AS other, COALESCE(prompt_tokens, 0) AS prompt_tokens").Scan(&rows).Error; err != nil {
+			return nil, err
+		}
+		counts := make([]int64, len(contextBucketBounds))
+		tokens := make([]int64, len(contextBucketBounds))
+		for _, row := range rows {
+			if resolveLogBillingModelName(row.ModelName, row.Other) != modelFilter {
+				continue
+			}
+			for i, bound := range contextBucketBounds {
+				if row.PromptTokens >= bound[0] && (bound[1] < 0 || row.PromptTokens < bound[1]) {
+					counts[i]++
+					tokens[i] += row.PromptTokens
+					break
+				}
+			}
+		}
+		for i, bound := range contextBucketBounds {
+			buckets = append(buckets, ContextBucket{
+				Label:  contextBucketLabel(bound[0], bound[1]),
+				Min:    bound[0],
+				Max:    bound[1],
+				Count:  counts[i],
+				Tokens: tokens[i],
+			})
+		}
+		return buckets, nil
 	}
 	for _, bound := range contextBucketBounds {
 		var row struct {

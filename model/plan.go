@@ -489,6 +489,16 @@ func planBucketStart(ts int64) int64 {
 	return ts - ts%planUsageBucketSeconds
 }
 
+// planUsageBucketUpper 返回当前窗口用量查询的桶时间上界（不含）。
+// 窗口尚未结束时必须包含“当前正在累计的桶”，否则窗口最后不足 10 分钟的
+// 用量会暂时不被计入限额（可在窗口末尾突发绕过）。
+func planUsageBucketUpper(windowEnd, now int64) int64 {
+	if now < windowEnd {
+		return planBucketStart(windowEnd-1) + planUsageBucketSeconds
+	}
+	return planBucketStart(windowEnd)
+}
+
 // planWindowRange 返回订阅在某个窗口下的「当前周期」区间 [start, end)。
 // 方案 B：所有窗口都从订阅时刻起算，按 span 整数倍向前推进，
 // 例如 13:07 订阅 → 5h 周期为 13:07-18:07、18:07-23:07……
@@ -523,7 +533,7 @@ func PlanUsageSummary(sub *Subscription, plan *Plan) []PlanWindowStatus {
 		windowStart, windowEnd := planWindowRange(sub, kind, now)
 		var used int64
 		DB.Model(&PlanUsage{}).
-			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planBucketStart(windowEnd)).
+			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planUsageBucketUpper(windowEnd, now)).
 			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
 		windows = append(windows, PlanWindowStatus{
 			Kind:    kind,
@@ -594,7 +604,7 @@ func checkPlanQuotaForSub(sub *Subscription, plan *Plan, modelName, group string
 		windowStart, windowEnd := planWindowRange(sub, kind, now)
 		var used int64
 		DB.Model(&PlanUsage{}).
-			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planBucketStart(windowEnd)).
+			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planUsageBucketUpper(windowEnd, now)).
 			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
 		effectiveUsed := used + ReservedBudget(PlanTokensReserveKey(sub.Id))
 		if effectiveUsed >= limit {
@@ -606,6 +616,10 @@ func checkPlanQuotaForSub(sub *Subscription, plan *Plan, modelName, group string
 
 // RecordPlanUsageForUser 按用户当前生效订阅记录会话测试用量。
 func RecordPlanUsageForUser(userId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int) {
+	RecordPlanUsageForUserWithFixedPrice(userId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, false)
+}
+
+func RecordPlanUsageForUserWithFixedPrice(userId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int, fixedPrice bool) {
 	if userId <= 0 || IsAdmin(userId) {
 		return
 	}
@@ -613,10 +627,10 @@ func RecordPlanUsageForUser(userId int, modelName, group string, promptTokens, c
 	if err != nil || sub == nil || plan == nil {
 		return
 	}
-	recordPlanUsageForSub(sub, plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+	recordPlanUsageForSub(sub, plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota, fixedPrice)
 }
 
-func recordPlanUsageForSub(sub *Subscription, plan *Plan, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int) {
+func recordPlanUsageForSub(sub *Subscription, plan *Plan, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int, fixedPrice bool) {
 	if !plan.matchesGroup(group) || !plan.matchesModel(modelName) {
 		return
 	}
@@ -627,6 +641,9 @@ func recordPlanUsageForSub(sub *Subscription, plan *Plan, modelName, group strin
 	tokens := int64(promptTokens+completionTokens) - cache + int64(math.Round(float64(cache)*plan.CacheRatio))
 	if NormalizePlanBillingType(plan.BillingType) == PlanBillingWallet {
 		tokens = 0
+	} else if (fixedPrice || tokens <= 0) && quota > 0 {
+		// 固定价/按次/生图请求统一按 quota 折算为等量 token 记入套餐窗口。
+		tokens = int64(quota)
 	}
 	if tokens <= 0 && quota <= 0 {
 		return
@@ -640,15 +657,23 @@ func recordPlanUsageForSub(sub *Subscription, plan *Plan, modelName, group strin
 
 // RecordPlanUsageWithQuota 记录一次成功请求的用量；钱包余额套餐同时累计实际扣费额度 quota。
 func RecordPlanUsageWithQuota(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens int, quota int) {
+	RecordPlanUsageWithQuotaAndFixedPrice(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, false)
+}
+
+func RecordPlanUsageWithQuotaAndFixedPrice(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens int, quota int, fixedPrice bool) {
 	sub, plan, err := GetActiveSubscriptionByToken(tokenId)
 	if err != nil || sub == nil || plan == nil {
 		return
 	}
-	recordPlanUsageForSub(sub, plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+	recordPlanUsageForSub(sub, plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota, fixedPrice)
 }
 
 // RecordPlanUsageForSubscription 按准入时固定的订阅 ID 记账（避免请求期间套餐被撤销/重分配导致漏记或记错）。
 func RecordPlanUsageForSubscription(subId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int) {
+	RecordPlanUsageForSubscriptionWithFixedPrice(subId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, false)
+}
+
+func RecordPlanUsageForSubscriptionWithFixedPrice(subId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int, fixedPrice bool) {
 	if subId <= 0 {
 		return
 	}
@@ -660,7 +685,7 @@ func RecordPlanUsageForSubscription(subId int, modelName, group string, promptTo
 	if err := DB.First(&plan, sub.PlanId).Error; err != nil {
 		return
 	}
-	recordPlanUsageForSub(&sub, &plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+	recordPlanUsageForSub(&sub, &plan, modelName, group, promptTokens, completionTokens, cacheTokens, quota, fixedPrice)
 }
 
 // RecordPlanBlocked 记录一次「套餐超限被拒」，用于报表统计。
@@ -719,7 +744,7 @@ func CheckPlanQuota(tokenId int, modelName, group string) *PlanQuotaError {
 		windowStart, windowEnd := planWindowRange(sub, kind, now)
 		var used int64
 		DB.Model(&PlanUsage{}).
-			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planBucketStart(windowEnd)).
+			Where("subscription_id = ? and bucket_ts >= ? and bucket_ts < ?", sub.Id, planBucketStart(windowStart), planUsageBucketUpper(windowEnd, now)).
 			Select("COALESCE(SUM(tokens), 0)").Scan(&used)
 		effectiveUsed := used + ReservedBudget(PlanTokensReserveKey(sub.Id))
 		if effectiveUsed >= limit {

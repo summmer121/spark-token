@@ -226,12 +226,21 @@ func ConsumeUserPack(userId int, tokens int64) {
 // RecordUserPackUsage 把一次请求的 token 消耗记到用户级叠加包上。
 // 直接使用调用方已知的 userId，避免每次请求再查一次密钥表。
 func RecordUserPackUsage(userId, promptTokens, completionTokens, cacheTokens, quota int) {
+	RecordUserPackUsageWithFixedPrice(userId, promptTokens, completionTokens, cacheTokens, quota, false)
+}
+
+func RecordUserPackUsageWithFixedPrice(userId, promptTokens, completionTokens, cacheTokens, quota int, fixedPrice bool) {
 	if userId <= 0 {
 		return
 	}
-	// 叠加包按输入/输出 100% 计，缓存读取不计；无 token 用量的固定价/按次请求按 quota 折算。
-	weighted := WeightedTokenUsage(promptTokens, completionTokens, cacheTokens, 0)
-	if weighted <= 0 && quota > 0 {
+	// 套餐超额兜底与 token_pack 模式共用用户级 Token 包，缓存计入比例必须一致。
+	cacheRatio := 1.0
+	var account User
+	if err := DB.Select("id", "token_pack_cache_ratio").First(&account, userId).Error; err == nil {
+		cacheRatio = account.TokenPackCacheRatio
+	}
+	weighted := WeightedTokenUsage(promptTokens, completionTokens, cacheTokens, cacheRatio)
+	if (fixedPrice || weighted <= 0) && quota > 0 {
 		weighted = int64(quota)
 	}
 	if weighted <= 0 {

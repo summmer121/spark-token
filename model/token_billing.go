@@ -77,6 +77,10 @@ func RecordTokenBillingUsageWithSubscription(tokenId int, modelName, group strin
 
 // RecordTokenBillingUsageWithBillingMode 使用准入时冻结的计费模式记账；billingMode 为空时回退读取用户当前模式。
 func RecordTokenBillingUsageWithBillingMode(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int, billingMode string, subscriptionId int) {
+	RecordTokenBillingUsageWithBillingModeAndFixedPrice(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, billingMode, subscriptionId, false)
+}
+
+func RecordTokenBillingUsageWithBillingModeAndFixedPrice(tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota int, billingMode string, subscriptionId int, fixedPrice bool) {
 	token, err := GetTokenById(tokenId)
 	if err != nil || token == nil {
 		return
@@ -86,13 +90,17 @@ func RecordTokenBillingUsageWithBillingMode(tokenId int, modelName, group string
 		First(&user, token.UserId).Error; err != nil {
 		return
 	}
-	applyUserBillingUsage(&user, billingMode, tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, subscriptionId)
+	applyUserBillingUsage(&user, billingMode, tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, subscriptionId, fixedPrice)
 }
 
 // applyUserBillingUsage 按计费模式扣减用户级 Token 包 / 钱包或记录套餐用量。
 // Token 包按加权 token 计费；固定价/按次/生图等无 token 用量的请求按 quota 折算为等量 token，避免 0 扣费。
-func applyUserBillingUsage(user *User, billingMode string, tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota, subscriptionId int) {
+func applyUserBillingUsage(user *User, billingMode string, tokenId int, modelName, group string, promptTokens, completionTokens, cacheTokens, quota, subscriptionId int, fixedPrice bool) {
 	if user == nil {
+		return
+	}
+	// 管理员旁路计费：不扣钱包/Token 包，也不写套餐用量，避免准入放行与结算扣费口径矛盾。
+	if user.Role >= common.RoleAdminUser {
 		return
 	}
 	mode := NormalizeBillingMode(billingMode)
@@ -102,7 +110,7 @@ func applyUserBillingUsage(user *User, billingMode string, tokenId int, modelNam
 	switch mode {
 	case BillingModeTokenPack:
 		weighted := WeightedTokenUsage(promptTokens, completionTokens, cacheTokens, user.TokenPackCacheRatio)
-		if weighted <= 0 && quota > 0 {
+		if (fixedPrice || weighted <= 0) && quota > 0 {
 			weighted = int64(quota)
 		}
 		if weighted <= 0 {
@@ -123,11 +131,11 @@ func applyUserBillingUsage(user *User, billingMode string, tokenId int, modelNam
 		}
 	default:
 		if subscriptionId > 0 {
-			RecordPlanUsageForSubscription(subscriptionId, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+			RecordPlanUsageForSubscriptionWithFixedPrice(subscriptionId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, fixedPrice)
 		} else if tokenId > 0 {
-			RecordPlanUsageWithQuota(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+			RecordPlanUsageWithQuotaAndFixedPrice(tokenId, modelName, group, promptTokens, completionTokens, cacheTokens, quota, fixedPrice)
 		} else {
-			RecordPlanUsageForUser(user.Id, modelName, group, promptTokens, completionTokens, cacheTokens, quota)
+			RecordPlanUsageForUserWithFixedPrice(user.Id, modelName, group, promptTokens, completionTokens, cacheTokens, quota, fixedPrice)
 		}
 	}
 }

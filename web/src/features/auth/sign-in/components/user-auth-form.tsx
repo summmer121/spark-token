@@ -48,6 +48,7 @@ import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
 import { loginFormSchema } from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
+import { SecureVerificationDialog } from '@/features/auth/secure-verification'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
 import { beginPasskeyLogin, finishPasskeyLogin } from '@/features/auth/passkey'
 import {
@@ -120,7 +121,39 @@ export function UserAuthForm({
     setTurnstileToken,
     validateTurnstile,
   } = useTurnstile()
-  const { handleLoginResult } = useAuthRedirect()
+  const { handleLoginResult, loginVerificationDialogProps } = useAuthRedirect()
+  const casChallengeHandled = useRef(false)
+
+  useEffect(() => {
+    if (casChallengeHandled.current) return
+    const rawHash = window.location.hash.replace(/^#/, '')
+    if (!rawHash) return
+    const params = new URLSearchParams(rawHash)
+    const flowToken = params.get('login_challenge')
+    const expiresAt = Number(params.get('login_expires_at'))
+    if (!flowToken || !Number.isFinite(expiresAt) || expiresAt <= 0) return
+    casChallengeHandled.current = true
+    window.history.replaceState(
+      null,
+      '',
+      window.location.pathname + window.location.search
+    )
+    void handleLoginResult(
+      {
+        require_verification: true,
+        flow_token: flowToken,
+        expires_at: expiresAt,
+        methods: [{ method: '2fa' as const, available: true }],
+      },
+      redirectTo
+    )
+      .then((ok) => {
+        if (ok) toast.success(t('Welcome back!'))
+      })
+      .catch((error: unknown) => {
+        handleServerError(AuthOperationError.from(error, loginFailedMessage))
+      })
+  }, [handleLoginResult, loginFailedMessage, redirectTo, t])
 
   const hasUserAgreement = Boolean(status?.user_agreement_enabled)
   const hasPrivacyPolicy = Boolean(status?.privacy_policy_enabled)
@@ -541,6 +574,8 @@ export function UserAuthForm({
           </div>
         </Dialog>
       )}
+
+      <SecureVerificationDialog {...loginVerificationDialogProps} />
     </Form>
   )
 }

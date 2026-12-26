@@ -5,6 +5,7 @@ import (
 
 	"github.com/summmer121/spark-token/common"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // UserBillingMode 返回用户当前生效的计费模式（默认 plan）。
@@ -72,7 +73,14 @@ func getUserBillingStatus(user *User) *PlanStatusSnapshot {
 					}
 				}
 			}
+		} else {
+			// plan 模式没有生效订阅时，实际转发会被拒绝，快照不能显示为可用。
+			snap.Blocked = true
 		}
+	}
+	if user.Role >= common.RoleAdminUser {
+		// 管理员旁路所有计费限制，状态也要与真实调用结果一致。
+		snap.Blocked = false
 	}
 	return snap
 }
@@ -178,7 +186,7 @@ func AssignUserWalletBalance(userIds []int, balance int64, note string, operator
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		for _, userId := range userIds {
 			var user User
-			if err := tx.First(&user, userId).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&user, userId).Error; err != nil {
 				return err
 			}
 			oldMode := UserBillingMode(&user)
@@ -234,13 +242,24 @@ func AdjustUserWalletBalance(userIds []int, delta int64, note string, operatorId
 			if UserBillingMode(&user) != BillingModeWallet {
 				return errors.New("仅钱包余额模式支持充值或调整余额")
 			}
-			newBalance := user.WalletBalance + delta
-			if newBalance < 0 {
-				return errors.New("调整后余额不能为负数")
+			// 使用原子表达式避免读改写覆盖并发请求刚扣掉的余额。
+			result := tx.Model(&User{}).
+				Where("id = ? AND billing_mode = ?", userId, BillingModeWallet).
+				UpdateColumn("wallet_balance", gorm.Expr("wallet_balance + ?", delta))
+			if result.Error != nil {
+				return result.Error
 			}
-			if err := tx.Model(&User{}).Where("id = ?", userId).UpdateColumn("wallet_balance", newBalance).Error; err != nil {
+			if result.RowsAffected == 0 {
+				return errors.New("仅钱包余额模式支持充值或调整余额")
+			}
+			var updated User
+			if err := tx.Select("id", "wallet_balance").First(&updated, userId).Error; err != nil {
 				return err
 			}
+			if updated.WalletBalance < 0 {
+				return errors.New("调整后余额不能为负数")
+			}
+			newBalance := updated.WalletBalance
 			txType := "adjust"
 			if delta > 0 {
 				txType = "topup"
@@ -393,6 +412,10 @@ func MigrateTokenBillingToUser() error {
 
 // RecordUserBillingUsage 按指定/当前用户计费模式记一次请求消费（用于 playground 等 TokenId=0 场景）。
 func RecordUserBillingUsage(userId int, billingMode, modelName, group string, promptTokens, completionTokens, cacheTokens, quota, subscriptionId int) {
+	RecordUserBillingUsageWithFixedPrice(userId, billingMode, modelName, group, promptTokens, completionTokens, cacheTokens, quota, subscriptionId, false)
+}
+
+func RecordUserBillingUsageWithFixedPrice(userId int, billingMode, modelName, group string, promptTokens, completionTokens, cacheTokens, quota, subscriptionId int, fixedPrice bool) {
 	if userId <= 0 {
 		return
 	}
@@ -401,5 +424,5 @@ func RecordUserBillingUsage(userId int, billingMode, modelName, group string, pr
 		First(&user, userId).Error; err != nil {
 		return
 	}
-	applyUserBillingUsage(&user, billingMode, 0, modelName, group, promptTokens, completionTokens, cacheTokens, quota, subscriptionId)
+	applyUserBillingUsage(&user, billingMode, 0, modelName, group, promptTokens, completionTokens, cacheTokens, quota, subscriptionId, fixedPrice)
 }

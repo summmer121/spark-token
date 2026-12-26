@@ -378,6 +378,11 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 		noteQuotaClamp(relayInfo, clamp)
 	}
 
+	// 按次/固定价模型（UsePrice）即使没有 token 用量也必须保留已算出的价格，
+	// 避免上游返回空 usage 时把固定价请求误判为 0 收费。
+	if relayInfo.PriceData.UsePrice {
+		summary.FixedPriceBilling = true
+	}
 	if !summary.hasBillableUsage() {
 		summary.Quota = 0
 	} else if !ratio.IsZero() && summary.Quota == 0 {
@@ -545,6 +550,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 
 	attachQuotaSaturation(ctx, relayInfo, other)
 
+	common.SetContextKey(ctx, constant.ContextKeyFixedPriceBilling, summary.FixedPriceBilling)
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
 		ChannelId:        relayInfo.ChannelId,
 		PromptTokens:     summary.PromptTokens,

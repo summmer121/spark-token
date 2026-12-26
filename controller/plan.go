@@ -218,6 +218,28 @@ func AssignTokenBilling(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择用户"})
 		return
 	}
+	// 平台管理员不受计费规则约束，批量设置计费模式时统一跳过（与套餐分配一致）。
+	adminSkip := make(map[int]bool)
+	var adminIds []int
+	if err := model.DB.Model(&model.User{}).Where("id IN ? AND role >= ?", targets, common.RoleAdminUser).Pluck("id", &adminIds).Error; err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	for _, id := range adminIds {
+		adminSkip[id] = true
+	}
+	eligibleTargets := make([]int, 0, len(targets))
+	for _, id := range targets {
+		if !adminSkip[id] {
+			eligibleTargets = append(eligibleTargets, id)
+		}
+	}
+	skippedAdmins := len(targets) - len(eligibleTargets)
+	if len(eligibleTargets) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "所选用户中没有可设置计费的普通用户"})
+		return
+	}
+	targets = eligibleTargets
 	mode := model.NormalizeBillingMode(payload.Mode)
 	switch mode {
 	case model.BillingModeTokenPack:
@@ -225,7 +247,7 @@ func AssignTokenBilling(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"users": len(targets)}})
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"users": len(targets), "skipped_admins": skippedAdmins}})
 	case model.BillingModeWallet:
 		var err error
 		if payload.WalletDelta != 0 {
@@ -268,7 +290,7 @@ func AssignTokenBilling(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true, "data": created, "skipped_admins": len(targets) - len(eligible)})
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": created, "skipped_admins": skippedAdmins + len(targets) - len(eligible)})
 	}
 }
 

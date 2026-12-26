@@ -220,6 +220,14 @@ export function Dashboard() {
     return stamps.length > 0 ? Math.min(...stamps) : 0
   }, [modelData, modelFilters.start_timestamp])
 
+  const modelWindowEnd = useMemo(() => {
+    const fromFilter = modelFilters.end_timestamp
+    if (fromFilter instanceof Date && !Number.isNaN(fromFilter.getTime())) {
+      return Math.floor(fromFilter.getTime() / 1000)
+    }
+    return 0
+  }, [modelFilters.end_timestamp])
+
   const handleFilterChange = useCallback((filters: DashboardFilters) => {
     setModelFilters(filters)
     setSelectedDay(null)
@@ -423,7 +431,7 @@ export function Dashboard() {
                   />
                   <ContextDistribution
                     startTimestamp={selectedDay?.start ?? modelWindowStart}
-                    endTimestamp={selectedDay?.end ?? 0}
+                    endTimestamp={selectedDay?.end ?? modelWindowEnd}
                     modelName={selectedModel ?? undefined}
                   />
                 </div>
@@ -432,7 +440,7 @@ export function Dashboard() {
                 <div className='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2'>
                   <UserUsageCombo
                     startTimestamp={selectedDay?.start ?? modelWindowStart}
-                    endTimestamp={selectedDay?.end ?? 0}
+                    endTimestamp={selectedDay?.end ?? modelWindowEnd}
                     modelName={selectedModel ?? undefined}
                     metric={modelMetric}
                   />
@@ -448,7 +456,7 @@ export function Dashboard() {
                 <div className='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2'>
                   <ModelPerformanceTrend
                     startTimestamp={selectedDay?.start ?? modelWindowStart}
-                    endTimestamp={selectedDay?.end ?? 0}
+                    endTimestamp={selectedDay?.end ?? modelWindowEnd}
                     modelName={selectedModel ?? undefined}
                   />
                   <ModelShareDonut

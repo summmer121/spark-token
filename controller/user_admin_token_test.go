@@ -17,8 +17,11 @@ import (
 
 func TestAdminUpdateUserTokenDisableTakesEffect(t *testing.T) {
 	db := setupTokenControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.User{}))
 	gin.SetMode(gin.TestMode)
-	tok := &model.Token{UserId: 9, Name: "k", Key: "ut-disable-key-0000000000000000000000000001", Status: common.TokenStatusEnabled, UnlimitedQuota: true, Group: "default", BillingMode: model.BillingModePlan}
+	target := &model.User{Username: "token-owner", Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(target).Error)
+	tok := &model.Token{UserId: target.Id, Name: "k", Key: "ut-disable-key-0000000000000000000000000001", Status: common.TokenStatusEnabled, UnlimitedQuota: true, Group: "default", BillingMode: model.BillingModePlan}
 	require.NoError(t, db.Create(tok).Error)
 
 	body, _ := json.Marshal(map[string]any{"id": tok.Id, "status": common.TokenStatusDisabled})
@@ -26,6 +29,8 @@ func TestAdminUpdateUserTokenDisableTakesEffect(t *testing.T) {
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPut, "/api/user/admin/token", bytes.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("role", common.RoleAdminUser)
+	c.Set("id", 999)
 	AdminUpdateUserToken(c)
 	require.Equal(t, http.StatusOK, rec.Code)
 

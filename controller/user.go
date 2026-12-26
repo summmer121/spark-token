@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/i18n"
@@ -136,6 +137,59 @@ func recordLoginAudit(user *model.User, c *gin.Context) {
 	model.RecordLoginLog(user.Id, user.Role, user.Username, content, ip, "login", params, extra, c)
 }
 
+const loginSecondFactorTTL = 5 * time.Minute
+
+func issueSecondFactorLoginFlow(user *model.User, authVersion int64) (string, *model.AuthFlow, error) {
+	if authVersion <= 0 {
+		authVersion = user.AuthVersion
+	}
+	return model.CreateAuthFlow(model.AuthFlowCreate{
+		Purpose:   model.AuthFlowPurposeTwoFALogin,
+		UserId:    user.Id,
+		Payload:   strconv.FormatInt(authVersion, 10),
+		ExpiresAt: time.Now().Add(loginSecondFactorTTL),
+	})
+}
+
+func respondSecondFactorChallenge(c *gin.Context, flowToken string, flow *model.AuthFlow) {
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"require_verification": true,
+			"flow_token":           flowToken,
+			"expires_at":           flow.ExpiresAt.Unix(),
+			"methods": []gin.H{
+				{"method": service.VerificationMethodTwoFA, "available": true},
+			},
+		},
+	})
+}
+
+// beginSecondFactorLogin returns true when a 2FA challenge was issued instead
+// of a session. Database errors are reported as failures and must not fall
+// through to session creation.
+func beginSecondFactorLogin(user *model.User, authVersion int64, c *gin.Context) bool {
+	if user == nil || user.Id <= 0 {
+		return false
+	}
+	enabled, err := model.IsTwoFAEnabled(user.Id)
+	if err != nil {
+		common.ApiError(c, err)
+		return true
+	}
+	if !enabled {
+		return false
+	}
+	flowToken, flow, err := issueSecondFactorLoginFlow(user, authVersion)
+	if err != nil {
+		common.ApiError(c, err)
+		return true
+	}
+	respondSecondFactorChallenge(c, flowToken, flow)
+	return true
+}
+
 // setupLogin issues the session after primary authentication.
 func setupLogin(user *model.User, c *gin.Context) {
 	setupLoginAtAuthVersion(user, user.AuthVersion, c)
@@ -148,6 +202,10 @@ func setupLoginAtAuthVersion(user *model.User, expectedAuthVersion int64, c *gin
 	}
 	if user.LoginDisabled {
 		common.ApiErrorT(c, "该账号已被禁止登录")
+		return
+	}
+	// 启用 2FA 的账号必须完成 TOTP/备用码验证后才能签发会话。
+	if beginSecondFactorLogin(user, expectedAuthVersion, c) {
 		return
 	}
 	currentUser, err := model.GetSelfUserById(user.Id)

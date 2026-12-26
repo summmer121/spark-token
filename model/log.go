@@ -457,18 +457,20 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		}
 		billingMode := ""
 		subscriptionId := 0
+		fixedPrice := false
 		if c != nil {
 			billingMode = common.GetContextKeyString(c, constant.ContextKeyBillingMode)
 			subscriptionId = c.GetInt("plan_subscription_id")
+			fixedPrice = common.GetContextKeyBool(c, constant.ContextKeyFixedPriceBilling)
 		}
 		if c != nil && common.GetContextKeyBool(c, constant.ContextKeyUserPackPaid) {
 			// 本次请求由用户级叠加包兜底：消耗记到用户的共享额度池。
-			RecordUserPackUsage(userId, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota)
+			RecordUserPackUsageWithFixedPrice(userId, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota, fixedPrice)
 		} else if params.TokenId > 0 {
-			RecordTokenBillingUsageWithBillingMode(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota, billingMode, subscriptionId)
+			RecordTokenBillingUsageWithBillingModeAndFixedPrice(params.TokenId, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota, billingMode, subscriptionId, fixedPrice)
 		} else if isPlayground {
 			// 会话测试临时 Key Id=0：按用户计费模式（冻结于准入时）计入 Token 包 / 钱包 / 套餐。
-			RecordUserBillingUsage(userId, billingMode, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota, subscriptionId)
+			RecordUserBillingUsageWithFixedPrice(userId, billingMode, params.ModelName, params.Group, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota, subscriptionId, fixedPrice)
 		}
 	}
 	if !common.LogConsumeEnabled {
@@ -853,6 +855,11 @@ func SumUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp in
 
 	// 为rpm和tpm创建单独的查询
 	rpmTpmQuery := LOG_DB.Table("logs").Where("token_id > 0").Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
+	// 普通用户的统计必须限制在自己名下的密钥，否则会泄露全局用量/RPM/TPM。
+	if userId > 0 {
+		tx = scopeLogsToUser(tx, userId)
+		rpmTpmQuery = scopeLogsToUser(rpmTpmQuery, userId)
+	}
 
 	// 密钥即用户：用户名筛选同时匹配历史快照名与当前密钥名。
 	if tx, err = applyKeyNameFilter(tx, username); err != nil {
@@ -910,8 +917,10 @@ func SumUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp in
 		rpmTpmQuery = next
 	}
 
-	tx = tx.Where("type = ?", LogTypeConsume)
-	rpmTpmQuery = rpmTpmQuery.Where("type = ?", LogTypeConsume)
+	if logType != LogTypeUnknown {
+		tx = tx.Where("type = ?", logType)
+		rpmTpmQuery = rpmTpmQuery.Where("type = ?", logType)
+	}
 
 	// 只统计最近60秒的rpm和tpm
 	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
