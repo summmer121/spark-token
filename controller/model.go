@@ -21,7 +21,6 @@ import (
 	"github.com/summmer121/spark-token/relaykit/dto"
 	"github.com/summmer121/spark-token/relaykit/types"
 	"github.com/summmer121/spark-token/service"
-	"github.com/summmer121/spark-token/setting/operation_setting"
 	"github.com/summmer121/spark-token/setting/ratio_setting"
 )
 
@@ -210,17 +209,6 @@ func getModelListGroups(c *gin.Context) (modelListGroups, error) {
 }
 
 func ListModels(c *gin.Context, modelType int) {
-	acceptUnsetRatioModel := operation_setting.SelfUseModeEnabled
-	if !acceptUnsetRatioModel {
-		userId := c.GetInt("id")
-		if userId > 0 && model.IsAdmin(userId) {
-			userSettings, _ := model.GetUserSetting(userId, false)
-			if userSettings.AcceptUnsetRatioModel {
-				acceptUnsetRatioModel = true
-			}
-		}
-	}
-
 	userModelNames := make([]string, 0)
 	groups, err := getModelListGroups(c)
 	if err != nil {
@@ -253,7 +241,8 @@ func ListModels(c *gin.Context, modelType int) {
 				continue
 			}
 		}
-		if !acceptUnsetRatioModel && !helper.HasModelBillingConfig(modelName) {
+		if !helper.HasModelBillingConfig(modelName) {
+			// 管理员要求：模型必须有定价，否则按无价格禁用，不出现在可用模型清单。
 			continue
 		}
 		userModelNames = append(userModelNames, modelName)

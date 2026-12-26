@@ -52,6 +52,8 @@ export interface Model {
   created_time: number
   updated_time: number
   name_rule: number
+  /** Model has no pricing configuration and is effectively disabled */
+  no_price_disabled?: boolean
   // Runtime fields
   bound_channels?: BoundChannel[]
   enable_groups?: string[]

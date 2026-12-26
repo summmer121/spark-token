@@ -155,6 +155,15 @@ func UpdateModelMeta(c *gin.Context) {
 			common.ApiErrorMsg(c, "invalid catalog visibility")
 			return
 		}
+		var existing model.Model
+		if err := model.DB.First(&existing, m.Id).Error; err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if m.Status == 1 && !model.IsModelPriced(existing.ModelName) {
+			common.ApiErrorT(c, "模型未配置价格，已处于无价格禁用状态，请先补充模型定价")
+			return
+		}
 		// 只更新状态，防止误清空其他字段
 		if err := model.DB.Model(&model.Model{}).Where("id = ?", m.Id).Update("status", m.Status).Error; err != nil {
 			common.ApiError(c, err)
@@ -168,6 +177,10 @@ func UpdateModelMeta(c *gin.Context) {
 		}
 		if err := model.ValidateMetadataValues(model.MetadataValues{Endpoints: m.Endpoints, Status: m.Status, NameRule: m.NameRule}); err != nil {
 			common.ApiError(c, err)
+			return
+		}
+		if m.Status == 1 && m.NameRule == model.NameRuleExact && !model.IsModelPriced(m.ModelName) {
+			common.ApiErrorT(c, "模型未配置价格，已处于无价格禁用状态，请先补充模型定价")
 			return
 		}
 		// 名称冲突检查
@@ -241,6 +254,25 @@ func BatchDeleteModelMeta(c *gin.Context) {
 	}
 	recordManageAudit(c, "model.delete_batch", map[string]any{"model_ids": request.ModelIDs, "remove_from_channels": request.RemoveFromChannels, "remove_pricing": request.RemovePricing, "updated_channels": result.UpdatedChannels})
 	common.ApiSuccess(c, result)
+}
+
+func modelNoPriceDisabled(metadata *model.Model) bool {
+	if metadata == nil {
+		return false
+	}
+	if metadata.NameRule == model.NameRuleExact {
+		return !model.IsModelPriced(metadata.ModelName)
+	}
+	names := metadata.MatchedModels
+	if len(names) == 0 {
+		return !model.IsModelPriced(metadata.ModelName)
+	}
+	for _, name := range names {
+		if model.IsModelPriced(name) {
+			return false
+		}
+	}
+	return true
 }
 
 // enrichModels keeps configured endpoints intact and derives connections from
@@ -333,6 +365,7 @@ func enrichModels(models []*model.Model) error {
 			sort.Strings(metadata.MatchedModels)
 			metadata.MatchedCount = len(names)
 		}
+		metadata.NoPriceDisabled = modelNoPriceDisabled(metadata)
 	}
 	return nil
 }

@@ -336,7 +336,19 @@ export function useModelsColumns(
         enableHiding: false,
         enableSorting: false,
         cell: ({ row }) =>
-          row.original.status === 1 ? t('Allowed') : t('Not listed'),
+          row.original.no_price_disabled ? (
+            <StatusBadge
+              label={t('No-price disabled')}
+              variant='danger'
+              size='sm'
+              copyable={false}
+              className='-ml-1.5'
+            />
+          ) : row.original.status === 1 ? (
+            t('Allowed')
+          ) : (
+            t('Not listed')
+          ),
       },
       {
         accessorKey: 'id',

@@ -3,7 +3,6 @@ package helper
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/i18n"
@@ -68,6 +67,9 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		}
 	}
 	billingModelName := info.GetBillingModelName()
+	if !model.IsModelPriced(billingModelName) {
+		return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, billingModelName, info.UserId)
+	}
 	modelPrice, usePrice := ratio_setting.GetModelPrice(billingModelName, false)
 
 	groupRatioInfo := HandleGroupRatio(c, info)
@@ -99,10 +101,7 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		var matchName string
 		modelRatio, success, matchName = ratio_setting.GetModelRatio(billingModelName)
 		if !success {
-			acceptUnsetRatio := info.UserSetting.AcceptUnsetRatioModel && model.IsAdmin(info.UserId)
-			if !acceptUnsetRatio {
-				return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, matchName, info.UserId)
-			}
+			return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, matchName, info.UserId)
 		}
 		completionRatio = ratio_setting.GetCompletionRatio(billingModelName)
 		cacheRatio, _ = ratio_setting.GetCacheRatio(billingModelName)
@@ -222,8 +221,7 @@ func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hostt
 			var ratioSuccess bool
 			var matchName string
 			modelRatio, ratioSuccess, matchName = ratio_setting.GetModelRatio(info.OriginModelName)
-			acceptUnsetRatio := info.UserSetting.AcceptUnsetRatioModel && model.IsAdmin(info.UserId)
-			if !ratioSuccess && !acceptUnsetRatio {
+			if !ratioSuccess {
 				return hosttypes.PriceData{}, modelPriceNotConfiguredError(c, matchName, info.UserId)
 			}
 		}
@@ -272,17 +270,7 @@ func ModelPriceHelperPerCall(c *gin.Context, info *relaycommon.RelayInfo) (hostt
 }
 
 func HasModelBillingConfig(modelName string) bool {
-	if _, ok := ratio_setting.GetModelPrice(modelName, false); ok {
-		return true
-	}
-	if _, ok, _ := ratio_setting.GetModelRatio(modelName); ok {
-		return true
-	}
-	if billing_setting.GetBillingMode(modelName) != billing_setting.BillingModeTieredExpr {
-		return false
-	}
-	expr, ok := billing_setting.GetBillingExpr(modelName)
-	return ok && strings.TrimSpace(expr) != ""
+	return model.IsModelPriced(modelName)
 }
 
 // HasPriceOrRatioEntry reports whether name has a configured price, ratio, or

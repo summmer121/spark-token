@@ -47,6 +47,18 @@ export interface UserProfile {
   role: number
   /** Email address */
   email?: string
+  /** Phone number */
+  phone?: string
+  /** Department */
+  department?: string
+  /** Auto groups assigned to this user */
+  auto_groups?: string[]
+  /** Account source (local/ldap/cas/import) */
+  source?: string
+  /** Account creation timestamp */
+  created_at?: number
+  /** Last login timestamp */
+  last_login_at?: number
   /** User group */
   group: string
   /** Account status (1=启用, 2=禁用, 3=待审核, 4=已删除) */

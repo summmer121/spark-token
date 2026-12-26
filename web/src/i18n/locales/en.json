@@ -7824,6 +7824,15 @@
     "Supports selecting multiple groups. This API key can access channels in all selected groups.": "Supports selecting multiple groups. This API key can access channels in all selected groups.",
     "Internal test": "Platform test",
     "My Keys": "My Keys",
-    "Model Management": "Model Management"
+    "Model Management": "Model Management",
+    "No-price disabled": "No-price disabled",
+    "Personal Information": "Personal Information",
+    "Full personal information": "Full personal information",
+    "Phone": "Phone",
+    "Department": "Department",
+    "Created at": "Created at",
+    "Last login": "Last login",
+    "Account status": "Account status",
+    "Account bindings": "Account bindings"
   }
 }

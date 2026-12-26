@@ -7827,6 +7827,15 @@
     "By model": "按模型",
     "TTFT": "首字延迟",
     "Token composition": "Token 构成",
-    "Input / Cache / Output": "输入 / 缓存 / 输出 Token 堆叠"
+    "Input / Cache / Output": "输入 / 缓存 / 输出 Token 堆叠",
+    "No-price disabled": "無價格停用",
+    "Personal Information": "個人資料",
+    "Full personal information": "完整個人資料",
+    "Phone": "手機",
+    "Department": "部門",
+    "Created at": "建立時間",
+    "Last login": "最後登入",
+    "Account status": "帳號狀態",
+    "Account bindings": "綁定帳號"
   }
 }

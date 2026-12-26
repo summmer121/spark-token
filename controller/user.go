@@ -253,6 +253,9 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"linux_do_id":     user.LinuxDOId,
 		"setting":         user.Setting,
 		"sidebar_modules": userSetting.SidebarModules, // 正确提取sidebar_modules字段
+		"source":          user.Source,
+		"created_at":      user.CreatedAt,
+		"last_login_at":   user.LastLoginAt,
 		"permissions":     permissions,
 	}
 }
@@ -275,8 +278,8 @@ func calculateUserPermissions(userRole int) map[string]any {
 			},
 		}
 	} else {
-		// 普通用户只能设置个人功能，不包含管理员区域
-		permissions["sidebar_settings"] = true
+		// 普通用户不开放左侧边栏自定义：默认按管理员下发的全部模块铺开显示。
+		permissions["sidebar_settings"] = false
 		permissions["sidebar_modules"] = map[string]any{
 			"admin": false, // 普通用户不能访问管理员区域
 		}
@@ -356,10 +359,16 @@ func GetUserModels(c *gin.Context) {
 	boundGroups := boundGroupsForRequest(c)
 
 	writeModels := func(names []string) {
+		filtered := make([]string, 0, len(names))
+		for _, name := range names {
+			if model.IsModelPriced(name) {
+				filtered = append(filtered, name)
+			}
+		}
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
 			"message": "",
-			"data":    names,
+			"data":    filtered,
 		})
 	}
 
@@ -480,6 +489,11 @@ func UpdateSelf(c *gin.Context) {
 			return
 		}
 
+		if user.Role < common.RoleAdminUser {
+			// 普通用户不开放左侧边栏自定义，默认全部铺开。
+			common.ApiSuccessT(c, "Update successful", nil)
+			return
+		}
 		// 获取当前用户设置
 		currentSetting := user.GetSetting()
 
@@ -748,17 +762,15 @@ func UpdateUserSetting(c *gin.Context) {
 		settings.QuotaWarningEnabled = req.QuotaWarningEnabled
 	}
 	if user.Role >= common.RoleAdminUser {
-		settings.AcceptUnsetRatioModel = req.AcceptUnsetModelRatioModel
 		if req.UpstreamModelUpdateNotifyEnabled != nil {
 			settings.UpstreamModelUpdateNotifyEnabled = *req.UpstreamModelUpdateNotifyEnabled
 		}
 		if req.ChannelNotifyEnabled != nil {
 			settings.ChannelNotifyEnabled = req.ChannelNotifyEnabled
 		}
-	} else {
-		// 普通用户不允许开启「接受未定价模型」，由管理员统一控制。
-		settings.AcceptUnsetRatioModel = false
 	}
+	// 管理员要求所有模型必须有定价，未定价模型一律无价格禁用，不再允许用户级“接受未定价模型”。
+	settings.AcceptUnsetRatioModel = false
 
 	// 只保留所选通知方式的配置，其他方式的配置清空
 	settings.WebhookUrl, settings.WebhookSecret = "", ""

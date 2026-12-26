@@ -8045,6 +8045,15 @@
     "Publish platform announcement": "发布平台公告",
     "Published announcements appear on the timeline for all users": "发布的公告会显示在所有用户的时间线中",
     "Publishing...": "发布中…",
-    "Write the announcement content...": "输入公告内容…"
+    "Write the announcement content...": "输入公告内容…",
+    "No-price disabled": "无价格禁用",
+    "Personal Information": "个人信息资料",
+    "Full personal information": "全量个人信息资料",
+    "Phone": "手机",
+    "Department": "部门",
+    "Created at": "创建时间",
+    "Last login": "最后登录",
+    "Account status": "账号状态",
+    "Account bindings": "绑定账号"
   }
 }

@@ -63,6 +63,15 @@ func GetPricing(c *gin.Context) {
 		usableGroup = filtered
 	}
 	pricing := filterPricingByUsableGroups(model.GetPricing(), usableGroup)
+	if c.GetInt("role") < common.RoleAdminUser {
+		filtered := make([]model.Pricing, 0, len(pricing))
+		for _, item := range pricing {
+			if model.IsModelPriced(item.ModelName) {
+				filtered = append(filtered, item)
+			}
+		}
+		pricing = filtered
+	}
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
