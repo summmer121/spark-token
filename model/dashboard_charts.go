@@ -16,7 +16,7 @@ type LatencyTrendPoint struct {
 }
 
 // GetLatencyTrend returns hourly performance averages per model from perf_metrics.
-func GetLatencyTrend(startTime, endTime int64) ([]LatencyTrendPoint, error) {
+func GetLatencyTrend(startTime, endTime int64, modelFilter string) ([]LatencyTrendPoint, error) {
 	now := time.Now().Unix()
 	if endTime <= 0 {
 		endTime = now
@@ -35,9 +35,13 @@ func GetLatencyTrend(startTime, endTime int64) ([]LatencyTrendPoint, error) {
 		OutputTokens int64
 		GenerationMs int64
 	}
-	err := DB.Table("perf_metrics").
+	query := DB.Table("perf_metrics").
 		Select("model_name, bucket_ts - (bucket_ts % 3600) AS bucket_ts, SUM(request_count) AS request_count, SUM(total_latency_ms) AS total_latency, SUM(ttft_sum_ms) AS ttft_sum_ms, SUM(ttft_count) AS ttft_count, SUM(output_tokens) AS output_tokens, SUM(generation_ms) AS generation_ms").
-		Where("bucket_ts >= ? AND bucket_ts <= ? AND request_count > 0", startTime, endTime).
+		Where("bucket_ts >= ? AND bucket_ts <= ? AND request_count > 0", startTime, endTime)
+	if modelFilter != "" {
+		query = query.Where("model_name = ?", modelFilter)
+	}
+	err := query.
 		Group("model_name, bucket_ts - (bucket_ts % 3600)").
 		Order("bucket_ts ASC").
 		Scan(&rows).Error

@@ -7833,6 +7833,8 @@
     "Created at": "Created at",
     "Last login": "Last login",
     "Account status": "Account status",
-    "Account bindings": "Account bindings"
+    "Account bindings": "Account bindings",
+    "Linked filters": "Linked filters",
+    "Click a day bar or model legend to filter linked charts": "Click a day bar or model legend to filter linked charts"
   }
 }

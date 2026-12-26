@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IconBadge } from '@/components/ui/icon-badge'
@@ -41,6 +41,8 @@ import { useAuthStore } from '@/stores/auth-store'
 interface LogStatCardsProps {
   filters?: DashboardFilters
   onDataUpdate?: (data: QuotaDataItem[], loading: boolean) => void
+  selectedDay?: { start: number; end: number } | null
+  selectedModel?: string | null
 }
 
 const MAX_INLINE_STAT_CHARS = 7
@@ -63,15 +65,26 @@ export function LogStatCards(props: LogStatCardsProps) {
   const statCardsConfig = useModelStatCardsConfig()
   const user = useAuthStore((state) => state.auth.user)
   const isAdmin = !!(user?.role && user.role >= 10)
-  const [stats, setStats] = useState<ReturnType<
-    typeof calculateDashboardStats
-  > | null>(null)
+  const [rawData, setRawData] = useState<QuotaDataItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
 
   const [timeRangeMinutes, setTimeRangeMinutes] = useState(0)
 
-  const { filters, onDataUpdate } = props
+  const { filters, onDataUpdate, selectedDay, selectedModel } = props
+  const stats = useMemo(() => {
+    let rows = rawData
+    if (selectedDay) {
+      rows = rows.filter((row) => {
+        const ts = Number(row.created_at ?? 0)
+        return ts >= selectedDay.start && ts <= selectedDay.end
+      })
+    }
+    if (selectedModel) {
+      rows = rows.filter((row) => (row.model_name || 'unknown') === selectedModel)
+    }
+    return calculateDashboardStats(rows)
+  }, [rawData, selectedDay, selectedModel])
 
   useEffect(() => {
     const abortController = new AbortController()
@@ -93,12 +106,12 @@ export function LogStatCards(props: LogStatCardsProps) {
       .then((res) => {
         if (abortController.signal.aborted) return
         const data = res?.data || []
-        setStats(calculateDashboardStats(data))
+        setRawData(data)
         onDataUpdate?.(data, false)
       })
       .catch(() => {
         if (abortController.signal.aborted) return
-        setStats(null)
+        setRawData([])
         setError(true)
         onDataUpdate?.([], false)
       })

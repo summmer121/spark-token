@@ -20,20 +20,24 @@ type TrendMetric = 'latency' | 'ttft' | 'tps'
 
 interface ModelPerformanceTrendProps {
   startTimestamp: number
+  endTimestamp?: number
+  modelName?: string
 }
 
 /** 延迟与吞吐趋势：按模型展示平均延迟 / 首字延迟 / 吞吐。 */
 export function ModelPerformanceTrend({
   startTimestamp,
+  endTimestamp = 0,
+  modelName,
 }: ModelPerformanceTrendProps) {
   const { t } = useTranslation()
   const [metric, setMetric] = useState<TrendMetric>('latency')
   const { data, isLoading } = useQuery({
-    queryKey: ['dashboard', 'latency-trend', startTimestamp],
+    queryKey: ['dashboard', 'latency-trend', startTimestamp, endTimestamp, modelName ?? ''],
     queryFn: async () => {
       const res = await api.get<{ success: boolean; data?: TrendPoint[] }>(
         '/api/data/latency-trend',
-        { params: { start_timestamp: startTimestamp || 0, end_timestamp: 0 } }
+        { params: { start_timestamp: startTimestamp || 0, end_timestamp: endTimestamp || 0, model_name: modelName ?? '' } }
       )
       return res.data.data ?? []
     },
@@ -41,7 +45,10 @@ export function ModelPerformanceTrend({
   })
 
   const lines = useMemo(() => {
-    const rows = data ?? []
+    const allRows = data ?? []
+    const rows = modelName
+      ? allRows.filter((row) => row.model_name === modelName)
+      : allRows
     const byModel = new Map<string, number>()
     for (const row of rows) {
       byModel.set(
@@ -49,10 +56,12 @@ export function ModelPerformanceTrend({
         (byModel.get(row.model_name) ?? 0) + Number(row.request_count ?? 0)
       )
     }
-    const topModels = [...byModel.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .map(([name]) => name)
+    const topModels = modelName
+      ? [modelName]
+      : [...byModel.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 6)
+          .map(([name]) => name)
     const allowed = new Set(topModels)
     const inSeconds = metric === 'latency' || metric === 'ttft'
     const valueOf = (row: TrendPoint) =>
@@ -72,7 +81,7 @@ export function ModelPerformanceTrend({
       })
     }
     return points
-  }, [data, metric])
+  }, [data, metric, modelName])
 
   const inSeconds = metric === 'latency' || metric === 'ttft'
   const metricLabel =
@@ -87,7 +96,7 @@ export function ModelPerformanceTrend({
   return (
     <ComboUsageChart
       title={t('Latency & throughput trend')}
-      subtitle={t('By model')}
+      subtitle={modelName || t('By model')}
       lines={lines}
       bars={[]}
       line={[]}

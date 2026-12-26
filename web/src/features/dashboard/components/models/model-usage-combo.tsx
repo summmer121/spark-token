@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import dayjs from '@/lib/dayjs'
 import { formatChartTime, type TimeGranularity } from '@/lib/time'
 
 import type { ModelMetric, QuotaDataItem } from '../../types'
@@ -29,6 +30,10 @@ interface ModelUsageComboProps {
   metric: ModelMetric
   granularity: TimeGranularity
   loading?: boolean
+  selectedDayKey?: string | null
+  onSelectDay?: (selection: { key: string; start: number; end: number }) => void
+  selectedModel?: string | null
+  onSelectModel?: (model: string) => void
 }
 
 /**
@@ -39,13 +44,18 @@ export function ModelUsageCombo({
   metric,
   granularity,
   loading = false,
+  selectedDayKey,
+  onSelectDay,
+  selectedModel,
+  onSelectModel,
 }: ModelUsageComboProps) {
   const { t } = useTranslation()
 
-  const { bars, line } = useMemo(() => {
+  const { bars, line, ranges } = useMemo(() => {
     const barMap = new Map<string, ComboBar>()
     const lineMap = new Map<string, number>()
     const timeOrder = new Map<string, number>()
+    const bucketStamps = new Map<string, { min: number; max: number }>()
     let sum = 0
 
     for (const row of data) {
@@ -69,6 +79,13 @@ export function ModelUsageCombo({
       lineMap.set(x, (lineMap.get(x) ?? 0) + Number(row.count ?? 0))
       const existingOrder = timeOrder.get(x)
       if (existingOrder === undefined || ts < existingOrder) timeOrder.set(x, ts)
+      const stamp = bucketStamps.get(x)
+      if (stamp) {
+        stamp.min = Math.min(stamp.min, ts)
+        stamp.max = Math.max(stamp.max, ts)
+      } else {
+        bucketStamps.set(x, { min: ts, max: ts })
+      }
       sum += value
     }
 
@@ -81,7 +98,23 @@ export function ModelUsageCombo({
       (a, b) => (orderIndex.get(a.x) ?? 0) - (orderIndex.get(b.x) ?? 0)
     )
     const line = order.map((x) => ({ x, value: lineMap.get(x) ?? 0 }))
-    return { bars, line }
+    const ranges = new Map<string, { start: number; end: number }>()
+    for (const x of order) {
+      const raw = bucketStamps.get(x)?.min ?? timeOrder.get(x) ?? 0
+      if (!raw) continue
+      if (granularity === 'hour') {
+        const start = Math.floor(raw / 3600) * 3600
+        ranges.set(x, { start, end: start + 3599 })
+      } else if (granularity === 'week') {
+        const d = dayjs(raw * 1000)
+        const start = d.subtract((d.day() + 6) % 7, 'day').startOf('day').unix()
+        ranges.set(x, { start, end: start + 7 * 86400 - 1 })
+      } else {
+        const start = dayjs(raw * 1000).startOf('day').unix()
+        ranges.set(x, { start, end: start + 86400 - 1 })
+      }
+    }
+    return { bars, line, ranges }
   }, [data, metric, granularity])
 
   const barLabel =
@@ -104,6 +137,13 @@ export function ModelUsageCombo({
       lineLabel={t('Calls')}
       loading={loading}
       height={320}
+      selectedX={selectedDayKey}
+      selectedSeries={selectedModel}
+      onSeriesClick={onSelectModel}
+      onSelectX={(x) => {
+        const range = ranges.get(x)
+        if (range) onSelectDay?.({ key: x, ...range })
+      }}
     />
   )
 }

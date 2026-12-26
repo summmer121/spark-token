@@ -46,6 +46,8 @@ import type { DashboardChartPreferences, DashboardFilters, QuotaDataItem, UserCh
 
 const route = getRouteApi('/_authenticated/dashboard/$section')
 
+type DaySelection = { key: string; start: number; end: number }
+
 const LOG_STAT_CARD_FALLBACK_KEYS = [
   'count',
   'quota',
@@ -201,6 +203,9 @@ export function Dashboard() {
   // Which dimension the model charts show: cost, tokens or requests. Token
   // volume is the default because "消耗" reads as usage, not spend.
   const [modelMetric, setModelMetric] = useState<ModelMetric>('tokens')
+  // 图表联动：点击消耗分布柱选择某一天；点击模型图例/占比/缓存行选择模型。
+  const [selectedDay, setSelectedDay] = useState<DaySelection | null>(null)
+  const [selectedModel, setSelectedModel] = useState<string | null>(null)
 
   // 用户图与模型图共用同一时间窗：优先用筛选器的起始时间，退回到数据里的最早一条。
   const modelWindowStart = useMemo(() => {
@@ -217,10 +222,14 @@ export function Dashboard() {
 
   const handleFilterChange = useCallback((filters: DashboardFilters) => {
     setModelFilters(filters)
+    setSelectedDay(null)
+    setSelectedModel(null)
   }, [])
 
   const handleResetFilters = useCallback(() => {
     setModelFilters(buildDefaultDashboardFilters(chartPreferences))
+    setSelectedDay(null)
+    setSelectedModel(null)
   }, [chartPreferences])
 
   const handleDataUpdate = useCallback(
@@ -235,10 +244,28 @@ export function Dashboard() {
     (preferences: DashboardChartPreferences) => {
       setChartPreferences(preferences)
       setModelFilters(buildDefaultDashboardFilters(preferences))
+      setSelectedDay(null)
+      setSelectedModel(null)
       saveChartPreferences(preferences)
     },
     []
   )
+
+  const dayFilteredData = useMemo(() => {
+    if (!selectedDay) return modelData
+    return modelData.filter((row) => {
+      const ts = Number(row.created_at ?? 0)
+      return ts >= selectedDay.start && ts <= selectedDay.end
+    })
+  }, [modelData, selectedDay])
+
+  const handleSelectDay = useCallback((selection: DaySelection) => {
+    setSelectedDay((prev) => (prev?.key === selection.key ? null : selection))
+  }, [])
+
+  const handleSelectModel = useCallback((modelName: string) => {
+    setSelectedModel((prev) => (prev === modelName ? null : modelName))
+  }, [])
 
   const meta = SECTION_META[activeSection] ?? SECTION_META.models
   const isAdmin = Boolean(userRole && userRole >= ROLE.ADMIN)
@@ -325,6 +352,8 @@ export function Dashboard() {
                   <LazyLogStatCards
                     filters={modelFilters}
                     onDataUpdate={handleDataUpdate}
+                    selectedDay={selectedDay}
+                    selectedModel={selectedModel}
                   />
                 </Suspense>
               </FadeIn>
@@ -335,6 +364,49 @@ export function Dashboard() {
                   </Suspense>
                 </FadeIn>
               )}
+              <FadeIn delay={0.09}>
+                <div className='flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs'>
+                  <span className='text-muted-foreground font-medium'>
+                    {t('Linked filters')}
+                  </span>
+                  {!selectedDay && !selectedModel ? (
+                    <span className='text-muted-foreground/70'>
+                      {t('Click a day bar or model legend to filter linked charts')}
+                    </span>
+                  ) : (
+                    <>
+                      {selectedDay && (
+                        <button
+                          type='button'
+                          onClick={() => setSelectedDay(null)}
+                          className='bg-primary/10 text-primary hover:bg-primary/20 inline-flex items-center gap-1 rounded-full px-2 py-0.5 transition-colors'
+                        >
+                          {t('Day')}: {selectedDay.key} ×
+                        </button>
+                      )}
+                      {selectedModel && (
+                        <button
+                          type='button'
+                          onClick={() => setSelectedModel(null)}
+                          className='bg-primary/10 text-primary hover:bg-primary/20 inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono transition-colors'
+                        >
+                          {t('Model')}: {selectedModel} ×
+                        </button>
+                      )}
+                      <button
+                        type='button'
+                        onClick={() => {
+                          setSelectedDay(null)
+                          setSelectedModel(null)
+                        }}
+                        className='text-muted-foreground hover:text-foreground ml-auto underline'
+                      >
+                        {t('Clear all')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </FadeIn>
               <FadeIn delay={0.1}>
                 <div className='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]'>
                   <ModelUsageCombo
@@ -344,26 +416,47 @@ export function Dashboard() {
                     granularity={
                       modelFilters.time_granularity || DEFAULT_TIME_GRANULARITY
                     }
+                    selectedDayKey={selectedDay?.key ?? null}
+                    onSelectDay={handleSelectDay}
+                    selectedModel={selectedModel}
+                    onSelectModel={handleSelectModel}
                   />
-                  <ContextDistribution startTimestamp={modelWindowStart} />
+                  <ContextDistribution
+                    startTimestamp={selectedDay?.start ?? modelWindowStart}
+                    endTimestamp={selectedDay?.end ?? 0}
+                    modelName={selectedModel ?? undefined}
+                  />
                 </div>
               </FadeIn>
               <FadeIn delay={0.12}>
                 <div className='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2'>
                   <UserUsageCombo
-                    startTimestamp={modelWindowStart}
+                    startTimestamp={selectedDay?.start ?? modelWindowStart}
+                    endTimestamp={selectedDay?.end ?? 0}
+                    modelName={selectedModel ?? undefined}
                     metric={modelMetric}
                   />
-                  <ModelCacheHit data={modelData} loading={dataLoading} />
+                  <ModelCacheHit
+                    data={dayFilteredData}
+                    loading={dataLoading}
+                    selectedModel={selectedModel}
+                    onSelectModel={handleSelectModel}
+                  />
                 </div>
               </FadeIn>
               <FadeIn delay={0.13}>
                 <div className='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2'>
-                  <ModelPerformanceTrend startTimestamp={modelWindowStart} />
+                  <ModelPerformanceTrend
+                    startTimestamp={selectedDay?.start ?? modelWindowStart}
+                    endTimestamp={selectedDay?.end ?? 0}
+                    modelName={selectedModel ?? undefined}
+                  />
                   <ModelShareDonut
-                    data={modelData}
+                    data={dayFilteredData}
                     metric={modelMetric}
                     loading={dataLoading}
+                    selectedModel={selectedModel}
+                    onSelectModel={handleSelectModel}
                   />
                 </div>
               </FadeIn>

@@ -1887,7 +1887,7 @@
     "Database error, please contact the administrator": "数据库出错，请联系管理员",
     "Date and time when this announcement should be displayed": "此公告应显示的日期和时间",
     "Date Range": "时间范围",
-    "Day": "天",
+    "Day": "日期",
     "Day of month": "日期（日）",
     "days": "天",
     "Days to Retain": "保留天数",
@@ -8054,6 +8054,8 @@
     "Created at": "创建时间",
     "Last login": "最后登录",
     "Account status": "账号状态",
-    "Account bindings": "绑定账号"
+    "Account bindings": "绑定账号",
+    "Linked filters": "联动筛选",
+    "Click a day bar or model legend to filter linked charts": "点击日期柱或模型图例，联动筛选其他图表"
   }
 }

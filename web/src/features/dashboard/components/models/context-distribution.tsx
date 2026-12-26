@@ -33,6 +33,8 @@ export type ContextBucket = {
 
 interface ContextDistributionProps {
   startTimestamp: number
+  endTimestamp?: number
+  modelName?: string
 }
 
 const PIE_COLORS = [
@@ -64,15 +66,17 @@ function arcPath(
 /** 输入上下文长度分布：按 prompt_tokens 分档的调用次数占比，扇形图展示。 */
 export function ContextDistribution({
   startTimestamp,
+  endTimestamp = 0,
+  modelName,
 }: ContextDistributionProps) {
   const { t } = useTranslation()
   const [hovered, setHovered] = useState<number | null>(null)
   const { data, isLoading } = useQuery({
-    queryKey: ['dashboard', 'context-distribution', startTimestamp],
+    queryKey: ['dashboard', 'context-distribution', startTimestamp, endTimestamp, modelName ?? ''],
     queryFn: async () => {
       const res = await api.get<{ success: boolean; data?: ContextBucket[] }>(
         '/api/data/context-distribution',
-        { params: { start_timestamp: startTimestamp || 0, end_timestamp: 0 } }
+        { params: { start_timestamp: startTimestamp || 0, end_timestamp: endTimestamp || 0, model_name: modelName ?? '' } }
       )
       return res.data.data ?? []
     },

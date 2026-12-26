@@ -1887,7 +1887,7 @@
     "Database error, please contact the administrator": "資料庫出錯，請聯絡管理員",
     "Date and time when this announcement should be displayed": "此公告應顯示的日期和時間",
     "Date Range": "時間範圍",
-    "Day": "日",
+    "Day": "日期",
     "Day of month": "日期（日）",
     "days": "日",
     "Days to Retain": "保留天數",
@@ -7836,6 +7836,8 @@
     "Created at": "建立時間",
     "Last login": "最後登入",
     "Account status": "帳號狀態",
-    "Account bindings": "綁定帳號"
+    "Account bindings": "綁定帳號",
+    "Linked filters": "聯動篩選",
+    "Click a day bar or model legend to filter linked charts": "點擊日期柱或模型圖例，聯動篩選其他圖表"
   }
 }

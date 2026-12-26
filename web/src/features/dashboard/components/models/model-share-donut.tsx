@@ -55,6 +55,8 @@ interface ModelShareDonutProps {
   data: QuotaDataItem[]
   metric: ModelMetric
   loading?: boolean
+  selectedModel?: string | null
+  onSelectModel?: (model: string) => void
 }
 
 /** 按实际模型的消耗占比环形图；数据直接复用看板的 quota_data 汇总。 */
@@ -62,6 +64,8 @@ export function ModelShareDonut({
   data,
   metric,
   loading = false,
+  selectedModel,
+  onSelectModel,
 }: ModelShareDonutProps) {
   const { t } = useTranslation()
   const [hovered, setHovered] = useState<number | null>(null)
@@ -98,6 +102,11 @@ export function ModelShareDonut({
     })
     return { slices: items, total: sum }
   }, [data, metric])
+
+  const selectedIndex = selectedModel
+    ? slices.findIndex((slice) => slice.name === selectedModel)
+    : -1
+  const activeIndex = hovered !== null ? hovered : selectedIndex >= 0 ? selectedIndex : null
 
   const metricLabel =
     metric === 'tokens'
@@ -144,7 +153,8 @@ export function ModelShareDonut({
                   stroke={slices[0].color}
                   strokeWidth={36}
                   className='cursor-pointer transition-opacity'
-                  opacity={hovered === null || hovered === 0 ? 1 : 0.4}
+                  opacity={activeIndex === null || activeIndex === 0 ? 1 : 0.35}
+                  onClick={() => onSelectModel?.(slices[0].name)}
                   onMouseEnter={() => setHovered(0)}
                   onMouseLeave={() => setHovered(null)}
                 />
@@ -157,7 +167,8 @@ export function ModelShareDonut({
                     stroke='var(--background)'
                     strokeWidth={1.5}
                     className='cursor-pointer transition-opacity'
-                    opacity={hovered === null || hovered === index ? 1 : 0.4}
+                    opacity={activeIndex === null || activeIndex === index ? 1 : 0.35}
+                    onClick={() => onSelectModel?.(slice.name)}
                     onMouseEnter={() => setHovered(index)}
                     onMouseLeave={() => setHovered(null)}
                   />
@@ -173,7 +184,7 @@ export function ModelShareDonut({
                   fill: 'var(--foreground)',
                 }}
               >
-                {compact(hovered !== null ? slices[hovered].value : total)}
+                {compact(activeIndex !== null ? slices[activeIndex].value : total)}
               </text>
               <text
                 x='100'
@@ -181,7 +192,7 @@ export function ModelShareDonut({
                 textAnchor='middle'
                 style={{ fontSize: 10, fill: 'var(--muted-foreground)' }}
               >
-                {hovered !== null ? slices[hovered].name : metricLabel}
+                {activeIndex !== null ? slices[activeIndex].name : metricLabel}
               </text>
             </svg>
           </div>
@@ -190,9 +201,20 @@ export function ModelShareDonut({
             {slices.map((slice, index) => (
               <div
                 key={slice.name}
+                role={onSelectModel ? 'button' : undefined}
+                tabIndex={onSelectModel ? 0 : undefined}
                 className={`flex items-center justify-between gap-2 rounded px-1.5 py-0.5 text-[11px] transition-colors ${
-                  hovered === index ? 'bg-muted' : ''
+                  onSelectModel ? 'hover:bg-muted/60 cursor-pointer' : ''
+                } ${activeIndex === index ? 'bg-muted' : ''} ${
+                  selectedModel === slice.name ? 'ring-primary/40 ring-1' : ''
                 }`}
+                onClick={() => onSelectModel?.(slice.name)}
+                onKeyDown={(event) => {
+                  if (onSelectModel && (event.key === 'Enter' || event.key === ' ')) {
+                    event.preventDefault()
+                    onSelectModel(slice.name)
+                  }
+                }}
                 onMouseEnter={() => setHovered(index)}
                 onMouseLeave={() => setHovered(null)}
               >

@@ -3,6 +3,7 @@ package controller
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/model"
@@ -152,7 +153,7 @@ func GetUserModelUsage(c *gin.Context) {
 	if c.Query("self") == "1" {
 		ownerId = c.GetInt("id")
 	}
-	rows, err := model.GetConsumeByUserModel(startTimestamp, endTimestamp, hourly, ownerId)
+	rows, err := model.GetConsumeByUserModel(startTimestamp, endTimestamp, hourly, ownerId, strings.TrimSpace(c.Query("model_name")))
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -164,7 +165,7 @@ func GetUserModelUsage(c *gin.Context) {
 func GetContextDistribution(c *gin.Context) {
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	buckets, err := model.GetContextDistribution(startTimestamp, endTimestamp)
+	buckets, err := model.GetContextDistribution(startTimestamp, endTimestamp, strings.TrimSpace(c.Query("model_name")))
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
@@ -191,7 +192,7 @@ func BackfillQuotaData(c *gin.Context) {
 func GetLatencyTrend(c *gin.Context) {
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	rows, err := model.GetLatencyTrend(startTimestamp, endTimestamp)
+	rows, err := model.GetLatencyTrend(startTimestamp, endTimestamp, strings.TrimSpace(c.Query("model_name")))
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return

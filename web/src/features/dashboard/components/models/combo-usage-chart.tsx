@@ -43,6 +43,12 @@ interface ComboUsageChartProps {
   colorByX?: boolean
   /** Optional formatter for hover values (axis falls back to compact numbers). */
   valueFormatter?: (value: number) => string
+  /** Selected x bucket for linked filtering. */
+  selectedX?: string | null
+  onSelectX?: (x: string) => void
+  /** Selected series (model) for linked filtering. */
+  selectedSeries?: string | null
+  onSeriesClick?: (series: string) => void
 }
 
 const PALETTE = [
@@ -103,6 +109,10 @@ export function ComboUsageChart({
   actions,
   colorByX = false,
   valueFormatter,
+  selectedX,
+  onSelectX,
+  selectedSeries,
+  onSeriesClick,
 }: ComboUsageChartProps) {
   const { t } = useTranslation()
   const wrapRef = useRef<HTMLDivElement | null>(null)
@@ -462,6 +472,21 @@ export function ComboUsageChart({
                 />
               )}
 
+              {!multiLine && selectedX && xs.includes(selectedX) && (
+                <rect
+                  x={
+                    leftX +
+                    (innerWidth / Math.max(1, xs.length)) * xs.indexOf(selectedX)
+                  }
+                  y={PAD.top}
+                  width={innerWidth / Math.max(1, xs.length)}
+                  height={innerHeight}
+                  fill='var(--primary)'
+                  fillOpacity={0.12}
+                  pointerEvents='none'
+                />
+              )}
+
               {multiLine
                 ? seriesNames.map((name, seriesIndex) => {
                     const path = xs
@@ -513,7 +538,13 @@ export function ComboUsageChart({
                               width={barWidth}
                               height={Math.max(1, barHeight)}
                               fill={PALETTE[colorIndex % PALETTE.length]}
-                              opacity={hover === null || hover === index ? 0.92 : 0.45}
+                              opacity={
+                                selectedSeries && name !== selectedSeries
+                                  ? 0.22
+                                  : hover === null || hover === index
+                                    ? 0.92
+                                    : 0.45
+                              }
                               rx={Math.min(3, barWidth / 3)}
                               className='transition-opacity duration-200'
                             />
@@ -557,6 +588,25 @@ export function ComboUsageChart({
                   ))}
                 </>
               )}
+
+              {!multiLine &&
+                onSelectX &&
+                !empty &&
+                xs.map((x, index) => (
+                  <rect
+                    key={`select-band-${x}-${index}`}
+                    x={leftX + (innerWidth / Math.max(1, xs.length)) * index}
+                    y={PAD.top}
+                    width={innerWidth / Math.max(1, xs.length)}
+                    height={innerHeight}
+                    fill='transparent'
+                    className='cursor-pointer'
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onSelectX(x)
+                    }}
+                  />
+                ))}
 
               {renderXs.map((x, index) => {
                 if (empty) return null
@@ -629,15 +679,24 @@ export function ComboUsageChart({
               <button
                 key={name}
                 type='button'
-                onClick={() =>
+                onClick={() => {
+                  if (onSeriesClick) {
+                    onSeriesClick(name)
+                    return
+                  }
                   setHidden((prev) => {
                     const next = new Set(prev)
                     if (next.has(name)) next.delete(name)
                     else next.add(name)
                     return next
                   })
-                }
-                className='text-muted-foreground inline-flex items-center gap-1 text-[11px] hover:opacity-80'
+                }}
+                className={`inline-flex items-center gap-1 text-[11px] hover:opacity-80 ${
+                  selectedSeries === name
+                    ? 'text-foreground font-semibold'
+                    : 'text-muted-foreground'
+                }`}
+                aria-pressed={onSeriesClick ? selectedSeries === name : undefined}
               >
                 <span
                   className='inline-block size-2.5 rounded-sm'

@@ -488,7 +488,7 @@ type UserModelUsage struct {
 // dashboard's per-key chart. Model names use the billing model recorded in the
 // log's admin_info (so routes show the real upstream model) and names are
 // resolved from the token table.
-func GetConsumeByUserModel(startTime, endTime int64, hourly bool, ownerId int) ([]UserModelUsage, error) {
+func GetConsumeByUserModel(startTime, endTime int64, hourly bool, ownerId int, modelFilter string) ([]UserModelUsage, error) {
 	query := LOG_DB.Model(&Log{}).Where("type = ? AND token_id > 0", LogTypeConsume)
 	liveTokens := LOG_DB.Table("tokens").Select("id").Where("deleted_at IS NULL")
 	if ownerId > 0 {
@@ -569,6 +569,9 @@ func GetConsumeByUserModel(startTime, endTime int64, hourly bool, ownerId int) (
 		}
 		if modelName == "" {
 			modelName = "unknown"
+		}
+		if modelFilter != "" && modelName != modelFilter {
+			continue
 		}
 		t := time.Unix(row.CreatedAt, 0).In(time.Local)
 		day := t.Format("01-02")
@@ -656,7 +659,7 @@ func contextBucketLabel(min, max int64) string {
 
 // GetContextDistribution counts calls per input-context bucket so the dashboard
 // can show where the traffic actually sits.
-func GetContextDistribution(startTime, endTime int64) ([]ContextBucket, error) {
+func GetContextDistribution(startTime, endTime int64, modelFilter string) ([]ContextBucket, error) {
 	buckets := make([]ContextBucket, 0, len(contextBucketBounds))
 	base := LOG_DB.Model(&Log{}).Where("type = ?", LogTypeConsume).Where("token_id > 0 AND token_id IN (SELECT id FROM tokens WHERE deleted_at IS NULL)")
 	if startTime > 0 {
@@ -664,6 +667,9 @@ func GetContextDistribution(startTime, endTime int64) ([]ContextBucket, error) {
 	}
 	if endTime > 0 {
 		base = base.Where("created_at <= ?", endTime)
+	}
+	if modelFilter != "" {
+		base = base.Where("model_name = ?", modelFilter)
 	}
 	for _, bound := range contextBucketBounds {
 		var row struct {

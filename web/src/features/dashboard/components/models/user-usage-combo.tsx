@@ -37,6 +37,10 @@ export type UserModelUsage = {
 interface UserUsageComboProps {
   /** Earliest log timestamp in the current window; 0 shows everything. */
   startTimestamp: number
+  /** Optional end timestamp for linked day selection; 0 means open. */
+  endTimestamp?: number
+  /** Optional model filter for linked model selection. */
+  modelName?: string
   metric: ModelMetric
 }
 
@@ -44,18 +48,24 @@ interface UserUsageComboProps {
  * 用户维度：横轴是用户（按所选指标降序），柱是该用户的指标总量，
  * 折线是该用户的调用次数；包含所有有数据的用户。
  */
-export function UserUsageCombo({ startTimestamp, metric }: UserUsageComboProps) {
+export function UserUsageCombo({
+  startTimestamp,
+  endTimestamp = 0,
+  modelName,
+  metric,
+}: UserUsageComboProps) {
   const { t } = useTranslation()
 
   const { data, isLoading } = useQuery({
-    queryKey: ['dashboard', 'user-model-usage', startTimestamp],
+    queryKey: ['dashboard', 'user-model-usage', startTimestamp, endTimestamp, modelName ?? ''],
     queryFn: async () => {
       const res = await api.get<{ success: boolean; data?: UserModelUsage[] }>(
         '/api/data/user-model',
         {
           params: {
             start_timestamp: startTimestamp || 0,
-            end_timestamp: 0,
+            end_timestamp: endTimestamp || 0,
+            model_name: modelName ?? '',
           },
         }
       )

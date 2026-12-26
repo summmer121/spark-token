@@ -18,10 +18,17 @@ function compact(value: number): string {
 interface ModelCacheHitProps {
   data: QuotaDataItem[]
   loading?: boolean
+  selectedModel?: string | null
+  onSelectModel?: (model: string) => void
 }
 
 /** 按实际模型的缓存命中率排行（缓存 Token / 总 Token）。 */
-export function ModelCacheHit({ data, loading = false }: ModelCacheHitProps) {
+export function ModelCacheHit({
+  data,
+  loading = false,
+  selectedModel,
+  onSelectModel,
+}: ModelCacheHitProps) {
   const { t } = useTranslation()
   const rows = useMemo(() => {
     const map = new Map<
@@ -70,7 +77,25 @@ export function ModelCacheHit({ data, loading = false }: ModelCacheHitProps) {
           {rows.map((row) => {
             const width = Math.max(2, row.rate)
             return (
-              <div key={row.name} className='space-y-1'>
+              <div
+                key={row.name}
+                role={onSelectModel ? 'button' : undefined}
+                tabIndex={onSelectModel ? 0 : undefined}
+                onClick={() => onSelectModel?.(row.name)}
+                onKeyDown={(event) => {
+                  if (onSelectModel && (event.key === 'Enter' || event.key === ' ')) {
+                    event.preventDefault()
+                    onSelectModel(row.name)
+                  }
+                }}
+                className={`space-y-1 rounded-md px-1.5 py-1 transition-colors ${
+                  onSelectModel ? 'hover:bg-muted/60 cursor-pointer' : ''
+                } ${
+                  selectedModel === row.name
+                    ? 'bg-primary/10 ring-primary/40 ring-1'
+                    : ''
+                }`}
+              >
                 <div className='flex items-center justify-between gap-2 text-xs'>
                   <span
                     className='min-w-0 truncate font-mono text-[11px]'
