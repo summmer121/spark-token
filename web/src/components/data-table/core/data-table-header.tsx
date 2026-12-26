@@ -265,10 +265,13 @@ function renderHeaderContent<TData>(header: Header<TData, unknown>) {
   const { header: headerDef, meta } = header.column.columnDef
   // A string header means the user wrote e.g. `header: t('Name')` — auto-render
   // with DataTableColumnHeader so sorting works without boilerplate.
-  // A function (including TanStack's default accessor-key fallback) is passed
-  // through as-is. meta.label is kept as a fallback for legacy columns.
+  // A custom render function (search/select filter headers) must win over
+  // meta.label; meta.label is only a fallback for legacy columns without header.
   if (typeof headerDef === 'string') {
     return <DataTableColumnHeader column={header.column} title={headerDef} />
+  }
+  if (typeof headerDef === 'function') {
+    return flexRender(headerDef, header.getContext())
   }
   if (meta?.label) {
     return <DataTableColumnHeader column={header.column} title={meta.label} />
