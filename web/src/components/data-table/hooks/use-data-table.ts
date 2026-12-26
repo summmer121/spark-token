@@ -330,6 +330,22 @@ export function useDataTable<TData>(options: UseDataTableOptions<TData>) {
     initialSorting,
     options.onSortingChange
   )
+  const [uncontrolledColumnFilters, setUncontrolledColumnFilters] =
+    React.useState<ColumnFiltersState>(options.columnFilters ?? [])
+  const columnFilters = options.columnFilters ?? uncontrolledColumnFilters
+  const onColumnFiltersChange =
+    options.onColumnFiltersChange ??
+    ((updater: Updater<ColumnFiltersState>) =>
+      setUncontrolledColumnFilters((previous) =>
+        resolveUpdater(updater, previous)
+      ))
+  const [uncontrolledGlobalFilter, setUncontrolledGlobalFilter] =
+    React.useState<string>(options.globalFilter ?? '')
+  const globalFilter = options.globalFilter ?? uncontrolledGlobalFilter
+  const onGlobalFilterChange =
+    options.onGlobalFilterChange ??
+    ((updater: Updater<string>) =>
+      setUncontrolledGlobalFilter((previous) => resolveUpdater(updater, previous)))
   const [columnVisibility, onColumnVisibilityChange] =
     useControllableTableState(
       options.columnVisibility,
@@ -388,8 +404,8 @@ export function useDataTable<TData>(options: UseDataTableOptions<TData>) {
       columnSizing,
       rowSelection,
       expanded,
-      columnFilters: options.columnFilters,
-      globalFilter: options.globalFilter,
+      columnFilters,
+      globalFilter,
       pagination,
     },
     enableRowSelection: options.enableRowSelection,
@@ -408,8 +424,8 @@ export function useDataTable<TData>(options: UseDataTableOptions<TData>) {
     onColumnSizingChange,
     onRowSelectionChange,
     onExpandedChange,
-    onColumnFiltersChange: options.onColumnFiltersChange,
-    onGlobalFilterChange: options.onGlobalFilterChange,
+    onColumnFiltersChange,
+    onGlobalFilterChange,
     onPaginationChange,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: withFilteredRowModel
