@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { DataTablePage, useDataTable } from '@/components/data-table'
+import { useMediaQuery } from '@/hooks'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { buildCurlSnippet } from '@/lib/channel-connection-info'
@@ -34,6 +35,8 @@ export function MyKeysCard() {
   const { t } = useTranslation()
   const { resolveRealKey } = useApiKeys()
   const [copyingId, setCopyingId] = useState<number | null>(null)
+  const isNarrow = useMediaQuery('(max-width: 1100px)')
+  const isVeryNarrow = useMediaQuery('(max-width: 820px)')
   const now = dayjs().unix()
 
   const { data, isLoading } = useQuery({
@@ -80,7 +83,8 @@ export function MyKeysCard() {
   }
 
   const columns = useMemo<ColumnDef<ApiKey>[]>(
-    () => [
+    () => {
+      const all: ColumnDef<ApiKey>[] = [
       {
         accessorKey: 'name',
         header: '名称',
@@ -164,9 +168,15 @@ export function MyKeysCard() {
           </div>
         ),
       },
-    ],
+      ]
+      return all.filter((col) => {
+        if (col.id === 'activity' && isNarrow) return false
+        if (col.id === 'expires' && isVeryNarrow) return false
+        return true
+      })
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copyingId, now, t]
+    [copyingId, now, t, isNarrow, isVeryNarrow]
   )
 
   const { table } = useDataTable({
