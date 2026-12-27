@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
-  ArrowDown,
   ArrowRight,
   Check,
   ChevronDown,
@@ -254,7 +253,7 @@ export function ModelOnboardingGuide() {
       description:
         '每个对外模型都必须有价格。未配置价格的模型会被系统自动置为「无价格禁用」，模型列表、用户可用模型和调用接口都会拦截；保存定价后自动恢复。',
       summary: !canPrice
-        ? '模型定价仅超级管理员可编辑，请联系超级管理员完成'
+        ? '模型定价仅超级管理员可编辑，请联系超级管理员处理'
         : modelsTotal === 0
           ? '等待先接入模型'
           : unpricedModels.length > 0
@@ -326,12 +325,6 @@ export function ModelOnboardingGuide() {
   const finalSteps = steps.map((step, index) => ({
     ...step,
     active: index === activeIndex,
-    statusLabel:
-      step.complete && index !== activeIndex
-        ? '已完成'
-        : index === activeIndex
-          ? '当前步骤'
-          : '待开始',
   }))
 
   return (
@@ -340,12 +333,12 @@ export function ModelOnboardingGuide() {
         <div className='flex flex-wrap items-center gap-2'>
           <CardTitle className='flex items-center gap-2 text-base'>
             <span className='bg-primary/10 text-primary flex size-7 items-center justify-center rounded-lg'>
-              <ArrowDown className='size-4' />
+              <ArrowRight className='size-4' />
             </span>
             模型接入引导
           </CardTitle>
           <Badge variant={allDone ? 'default' : 'secondary'} className='ml-1'>
-            {completed} / {steps.length} 已完成
+            进度 {completed} / {steps.length}
           </Badge>
           {loading && (
             <Loader2 className='text-muted-foreground size-3.5 animate-spin' />
@@ -385,32 +378,27 @@ export function ModelOnboardingGuide() {
         </div>
         {!collapsed && (
           <CardDescription className='text-xs leading-relaxed'>
-            按下面 4 步从上到下完成：<b>接入模型 → 配置定价 → 设置分组 → 绑定用户</b>。
-            每一步完成后会自动检查并进入下一步；状态自动刷新，也可以随时点击「刷新状态」。
+            按 1 → 2 → 3 → 4 从左到右逐步配置：
+            <b>接入模型 → 配置定价 → 设置分组 → 绑定用户</b>。
+            当前步骤会高亮显示，配置好后自动推进到下一步；状态自动刷新，也可以随时点击「刷新状态」。
           </CardDescription>
         )}
       </CardHeader>
 
       {!collapsed && (
         <CardContent className='px-4 pb-4'>
-          {allDone ? (
-            <div className='mb-3 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300'>
-              <Check className='size-4' />
-              四步已全部完成：模型已接入、已定价、已分组，并且已有用户绑定分组。
-            </div>
-          ) : (
-            <div className='text-muted-foreground mb-3 flex items-center gap-1.5 text-xs'>
-              <ArrowDown className='text-primary size-3.5' />
-              当前请先完成第 {activeIndex + 1} 步：
+          {!allDone && (
+            <div className='text-muted-foreground mb-2 flex items-center gap-1.5 text-xs'>
+              <ArrowRight className='text-primary size-3.5' />
+              当前请从第 {activeIndex + 1} 步继续：
               <span className='text-foreground font-medium'>
                 {finalSteps[activeIndex]?.title}
               </span>
             </div>
           )}
 
-          <div className='space-y-2'>
+          <div className='flex flex-col gap-2 lg:flex-row lg:items-stretch'>
             {finalSteps.map((step, index) => {
-              const isLast = index === finalSteps.length - 1
               const Icon =
                 step.id === 'access'
                   ? PlugZap
@@ -420,80 +408,50 @@ export function ModelOnboardingGuide() {
                       ? Layers
                       : Users
               return (
-                <div key={step.id} className='relative'>
-                  {!isLast && (
-                    <span
-                      aria-hidden
-                      className={`bg-border absolute top-8 left-[15px] h-[calc(100%-4px)] w-px ${
-                        step.complete ? 'bg-primary/40' : ''
-                      }`}
-                    />
-                  )}
+                <div
+                  key={step.id}
+                  className='flex min-w-0 flex-1 items-stretch gap-1'
+                >
                   <div
-                    className={`relative flex items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors ${
+                    className={`flex min-w-0 flex-1 flex-col rounded-lg border px-3 py-2.5 transition-colors ${
                       step.active
-                        ? 'border-primary/40 bg-background shadow-xs'
+                        ? 'border-primary/50 bg-background shadow-xs'
                         : step.complete
-                          ? 'border-border/60 bg-background/40'
+                          ? 'border-primary/25 bg-background/50'
                           : 'border-border/50 bg-muted/15'
                     }`}
                   >
-                    <span
-                      className={`relative z-10 mt-0.5 flex size-[30px] shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
-                        step.complete
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : step.active
-                            ? 'border-primary bg-primary/10 text-primary'
-                            : 'border-border bg-background text-muted-foreground'
-                      }`}
-                    >
-                      {step.complete ? (
-                        <Check className='size-4' />
-                      ) : (
-                        index + 1
-                      )}
-                    </span>
-                    <div className='min-w-0 flex-1'>
-                      <div className='flex flex-wrap items-center gap-2'>
-                        <span className='flex items-center gap-1.5 text-sm font-semibold'>
-                          <Icon className='text-muted-foreground size-3.5' />
-                          {step.title}
-                        </span>
-                        <Badge
-                          variant={
-                            step.complete
-                              ? 'default'
-                              : step.active
-                                ? 'secondary'
-                                : 'outline'
-                          }
-                          className='h-5 px-1.5 text-[10px]'
-                        >
-                          {step.statusLabel}
-                        </Badge>
-                        {step.active && (
-                          <span className='text-primary flex items-center gap-1 text-[11px]'>
-                            <ArrowDown className='size-3' />
-                            向下继续
-                          </span>
-                        )}
-                      </div>
-                      <p
-                        className={`mt-1 text-xs ${
-                          step.active
-                            ? 'text-muted-foreground'
-                            : 'text-muted-foreground/80'
+                    <div className='flex items-center gap-2'>
+                      <span
+                        className={`flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
+                          step.complete
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : step.active
+                              ? 'border-primary bg-primary/10 text-primary'
+                              : 'border-border bg-background text-muted-foreground'
                         }`}
                       >
-                        {step.active ? step.description : step.summary}
-                      </p>
+                        {index + 1}
+                      </span>
+                      <Icon className='text-muted-foreground size-3.5 shrink-0' />
+                      <span className='truncate text-sm font-semibold'>
+                        {step.title}
+                      </span>
+                      {step.complete && (
+                        <Check className='text-primary ml-auto size-4 shrink-0' />
+                      )}
+                    </div>
+                    <p className='text-muted-foreground mt-2 text-xs leading-relaxed'>
+                      {step.active ? step.description : step.summary}
+                    </p>
 
-                      {step.active && (
-                        <div className='mt-2 flex flex-wrap items-center gap-2'>
-                          <span className='bg-muted/60 text-foreground/80 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs'>
-                            <span className='text-muted-foreground'>当前状态：</span>
-                            {step.summary}
-                          </span>
+                    {step.active && (
+                      <div className='mt-2 flex flex-col gap-2'>
+                        <span className='bg-muted/60 text-foreground/80 inline-flex w-fit items-center gap-1 rounded-md px-2 py-1 text-xs'>
+                          <span className='text-muted-foreground'>当前状态：</span>
+                          {step.summary}
+                        </span>
+                        <div className='flex flex-wrap items-center gap-2'>
                           {step.actionLabel && (
                             <Button
                               type='button'
@@ -512,9 +470,14 @@ export function ModelOnboardingGuide() {
                             </span>
                           )}
                         </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
+                  {index < finalSteps.length - 1 && (
+                    <span className='hidden shrink-0 items-center justify-center lg:flex'>
+                      <ArrowRight className='text-muted-foreground/40 size-4' />
+                    </span>
+                  )}
                 </div>
               )
             })}
