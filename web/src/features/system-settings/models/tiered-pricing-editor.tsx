@@ -1292,7 +1292,7 @@ export const TieredPricingEditor = memo(function TieredPricingEditor({
 
       <p className='text-muted-foreground text-xs'>
         {t(
-          'Raw expressions and presets use USD. Currency selection only converts visual price inputs and monetary previews.'
+          'Prices are displayed in RMB. Raw billing expressions use RMB.'
         )}
       </p>
       <PresetSection applyPreset={applyPreset} />
