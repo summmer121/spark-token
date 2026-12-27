@@ -53,7 +53,7 @@ export function DataTableBulkActions<TData>({
   table,
   entityName,
   placement = 'floating',
-  floatingPosition = 'bottom',
+  floatingPosition = 'top',
   children,
 }: DataTableBulkActionsProps<TData>): React.ReactNode | null {
   const { t } = useTranslation()
