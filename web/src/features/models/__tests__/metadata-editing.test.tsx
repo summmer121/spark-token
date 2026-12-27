@@ -109,7 +109,7 @@ describe('model pricing entry', () => {
     })
     const client = renderModelActions(channelModel)
     const user = userEvent.setup()
-    expect(screen.getByRole('button', { name: 'Add metadata' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeVisible()
     expect(
       screen.queryByRole('button', { name: 'Open menu' })
     ).not.toBeInTheDocument()

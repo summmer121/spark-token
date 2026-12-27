@@ -55,11 +55,9 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         variant='ghost'
         size='sm'
         onClick={handleEdit}
-        title={model.id > 0 ? t('Edit') : t('Add metadata')}
+        title={t('Edit')}
       >
-        <span className='truncate'>
-          {model.id > 0 ? t('Edit') : t('Add metadata')}
-        </span>
+        <span className='truncate'>{t('Edit')}</span>
       </Button>
 
       {canPrice && (
