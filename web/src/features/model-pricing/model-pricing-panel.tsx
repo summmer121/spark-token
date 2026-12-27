@@ -134,7 +134,7 @@ export function ModelPricingPanel(props: {
   )
 
   return (
-    <div className='flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4'>
+    <div className='space-y-4'>
       <p className='text-muted-foreground text-sm'>
         只需配置输入、输出、缓存三项单价（RMB / 1M tokens）。
       </p>

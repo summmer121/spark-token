@@ -20,7 +20,6 @@ import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
-import { StatusBadge } from '@/components/status-badge'
 
 import type { Model } from '../types'
 import { getModelChannelState } from '../lib/model-utils'
@@ -29,7 +28,7 @@ export function ModelConnections(props: { model: Model }) {
   const { t } = useTranslation()
   const channelState = getModelChannelState(props.model)
   return (
-    <div className='min-h-0 flex-1 space-y-6 overflow-auto p-4'>
+    <div className='space-y-4'>
       <p className='text-muted-foreground text-sm'>
         {t(
           'Channel availability is derived from enabled channels. Importing metadata does not create a callable channel.'
@@ -59,29 +58,6 @@ export function ModelConnections(props: { model: Model }) {
           <EmptyState title={t('No available channels')} />
         )}
       </section>
-      <section className='space-y-3'>
-        <h3 className='font-medium'>{t('Supported endpoints')}</h3>
-        <div className='flex flex-wrap gap-2'>
-          {props.model.supported_endpoints?.map((endpoint) => (
-            <StatusBadge key={endpoint} variant='neutral' label={endpoint} />
-          ))}
-          {!props.model.supported_endpoints?.length && (
-            <span className='text-muted-foreground text-sm'>
-              {t('No endpoints inferred from channels')}
-            </span>
-          )}
-        </div>
-      </section>
-      {props.model.name_rule !== 0 && (
-        <section className='space-y-3'>
-          <h3 className='font-medium'>{t('Matched models')}</h3>
-          <div className='flex flex-wrap gap-2'>
-            {props.model.matched_models?.map((name) => (
-              <StatusBadge key={name} variant='neutral' label={name} />
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   )
 }

@@ -28,11 +28,9 @@ import {
   SideDrawerSection,
   sideDrawerContentClassName,
   sideDrawerFooterClassName,
-  sideDrawerFormClassName,
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
 import { ErrorState } from '@/components/error-state'
-import { JsonEditor } from '@/components/json-editor'
 import { LoadingState } from '@/components/loading-state'
 import { LobeIconField } from '@/components/lobe-icon-field'
 import { TagInput } from '@/components/tag-input'
@@ -49,8 +47,6 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
   Sheet,
   SheetContent,
@@ -59,7 +55,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { ModelPricingPanel } from '@/features/model-pricing/model-pricing-panel'
 import {
@@ -68,7 +63,6 @@ import {
 } from '@/lib/server-error-message'
 
 import { createModel, updateModel, getModel } from '../../api'
-import { getNameRuleOptions, ENDPOINT_TEMPLATES } from '../../constants'
 import { modelsQueryKeys } from '../../lib'
 import {
   modelFormSchema,
@@ -99,13 +93,8 @@ export function ModelMutateDrawer(props: {
       : props.currentRow
   const isEditing = Boolean(currentRow?.id)
   const hasModelName = Boolean(currentRow?.model_name)
-  const [section, setSection] = useState<string>(
-    props.initialSection ?? 'metadata'
-  )
+  const pricingSectionRef = useRef<HTMLElement | null>(null)
   const [pricingName, setPricingName] = useState('')
-  const [pricingVisited, setPricingVisited] = useState(
-    props.initialSection === 'pricing'
-  )
   const [pricingDirty, setPricingDirty] = useState(false)
   const [pendingPricingName, setPendingPricingName] = useState<string | null>(
     null
@@ -132,8 +121,6 @@ export function ModelMutateDrawer(props: {
 
   useEffect(() => {
     if (!props.open) return
-    setSection(props.initialSection ?? 'metadata')
-    setPricingVisited(props.initialSection === 'pricing')
     setPricingName('')
     setPricingDirty(false)
     setPendingPricingName(null)
@@ -143,6 +130,22 @@ export function ModelMutateDrawer(props: {
     props.initialSection,
     props.currentRow?.id,
     props.currentRow?.model_name,
+  ])
+
+  useEffect(() => {
+    if (!props.open || props.initialSection !== 'pricing') return
+    const timer = window.setTimeout(() => {
+      pricingSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      })
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [
+    props.open,
+    props.initialSection,
+    savedModel?.id,
+    savedModel?.model_name,
   ])
 
   useEffect(() => {
@@ -201,7 +204,6 @@ export function ModelMutateDrawer(props: {
         queryClient.invalidateQueries({ queryKey: ['pricing'] }),
       ])
       toast.success(t('Model metadata saved'))
-      if (!pricingDirty) props.onOpenChange(false)
     },
     onError: (error) => {
       form.setError('root.server', {
@@ -210,14 +212,6 @@ export function ModelMutateDrawer(props: {
     },
   })
   const isSubmitting = save.isPending
-  const handleFillEndpointTemplate = (key: string) => {
-    const template = ENDPOINT_TEMPLATES[key]
-    if (template) {
-      form.setValue('endpoints', JSON.stringify({ [key]: template }, null, 2), {
-        shouldDirty: true,
-      })
-    }
-  }
   const metadataDirty = form.formState.isDirty
   const close = (open: boolean) => {
     if (!open && isSubmitting) return
@@ -239,59 +233,27 @@ export function ModelMutateDrawer(props: {
               {hasModelName ? currentRow?.model_name : t('Create Model')}
             </SheetTitle>
             <SheetDescription>
-              {t(
-                'Manage metadata, pricing, and channel connections. Each section saves separately.'
-              )}
+              {t('Manage model metadata, pricing, and channels in one page.')}
             </SheetDescription>
           </SheetHeader>
-          <Tabs
-            value={section}
-            onValueChange={(value) => {
-              setSection(value)
-              if (value === 'pricing') setPricingVisited(true)
-            }}
-            className='shrink-0 px-4'
-          >
-            <TabsList className='grid w-full grid-cols-3 group-data-horizontal/tabs:h-auto'>
-              <TabsTrigger
-                value='metadata'
-                className='h-auto min-w-0 whitespace-normal'
-              >
-                {t('Model metadata')}
-              </TabsTrigger>
-              <TabsTrigger
-                value='pricing'
-                disabled={!hasModelName}
-                className='h-auto min-w-0 whitespace-normal'
-              >
-                {t('Pricing')}
-              </TabsTrigger>
-              <TabsTrigger
-                value='connections'
-                disabled={!hasModelName}
-                className='h-auto min-w-0 whitespace-normal'
-              >
-                {t('Channels')}
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-          {props.open && section === 'metadata' && (
-            <>
-              {modelQuery.isError ? (
-                <ErrorState
-                  description={modelQuery.error.message}
-                  onRetry={() => void modelQuery.refetch()}
-                />
-              ) : null}
-              {isEditing && modelQuery.isPending && <LoadingState />}
-              {!modelQuery.isError && !(isEditing && modelQuery.isPending) && (
+          <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain'>
+            {props.open && (
+              <>
+                {modelQuery.isError ? (
+                  <ErrorState
+                    description={modelQuery.error.message}
+                    onRetry={() => void modelQuery.refetch()}
+                  />
+                ) : null}
+                {isEditing && modelQuery.isPending && <LoadingState />}
+                {!modelQuery.isError && !(isEditing && modelQuery.isPending) && (
                 <Form {...form}>
                   <form
                     id='model-form'
                     onSubmit={form.handleSubmit((values) =>
                       save.mutate(values)
                     )}
-                    className={sideDrawerFormClassName()}
+                    className='flex flex-col gap-6 px-4 py-4 sm:px-6 sm:py-5'
                   >
                     {/* Basic Information */}
                     <SideDrawerSection>
@@ -386,197 +348,99 @@ export function ModelMutateDrawer(props: {
                       />
                     </SideDrawerSection>
 
-                    {/* Matching Configuration */}
-                    <SideDrawerSection>
-                      <h3 className='text-sm font-semibold'>
-                        {t('Matching Rules')}
-                      </h3>
-
-                      <FormField
-                        control={form.control}
-                        name='name_rule'
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t('Name Rule')}</FormLabel>
-                            <FormControl>
-                              <RadioGroup
-                                onValueChange={(value) =>
-                                  field.onChange(Number.parseInt(value))
-                                }
-                                value={String(field.value)}
-                                className='grid grid-cols-2 gap-4'
-                              >
-                                {getNameRuleOptions(t).map((option) => (
-                                  <div
-                                    key={option.value}
-                                    className='flex items-center space-x-2'
-                                  >
-                                    <RadioGroupItem
-                                      value={String(option.value)}
-                                      id={`rule-${option.value}`}
-                                    />
-                                    <Label
-                                      htmlFor={`rule-${option.value}`}
-                                      className='cursor-pointer font-normal'
-                                    >
-                                      {option.label}
-                                    </Label>
-                                  </div>
-                                ))}
-                              </RadioGroup>
-                            </FormControl>
-                            <FormDescription>
-                              {t(
-                                'Matching rules apply to metadata. Pricing is configured for each concrete model.'
-                              )}
-                            </FormDescription>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </SideDrawerSection>
-
-                    {/* Endpoints Configuration */}
-                    <SideDrawerSection>
-                      <div className='flex items-center justify-between'>
-                        <h3 className='text-sm font-semibold'>
-                          {t('Endpoints')}
-                        </h3>
-                        <Combobox
-                          options={Object.keys(ENDPOINT_TEMPLATES).map(
-                            (key) => ({ value: key, label: key })
-                          )}
-                          onValueChange={(value: string | null) => {
-                            if (value) handleFillEndpointTemplate(value)
-                          }}
-                          className='w-[200px]'
-                          placeholder={t('Load template...')}
-                          aria-label={t('Load template...')}
-                        />
-                      </div>
-
-                      <FormField
-                        control={form.control}
-                        name='endpoints'
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t('Endpoint Configuration')}</FormLabel>
-                            <FormControl>
-                              <JsonEditor
-                                value={field.value || ''}
-                                onChange={field.onChange}
-                                keyPlaceholder='endpoint_type'
-                                valuePlaceholder='{"path": "/v1/...", "method": "POST"}'
-                                keyLabel='Endpoint Type'
-                                valueLabel='Configuration'
-                                valueType='any'
-                                emptyMessage={t(
-                                  'No endpoints configured. Switch to JSON mode or add rows to define endpoints.'
-                                )}
-                              />
-                            </FormControl>
-                            <FormDescription>
-                              {t(
-                                'Define API endpoints for this model (JSON format)'
-                              )}
-                            </FormDescription>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </SideDrawerSection>
-
                   </form>
                 </Form>
-              )}
-              <SheetFooter className={sideDrawerFooterClassName('flex-wrap')}>
-                {form.formState.errors.root?.server?.message && (
-                  <Alert
-                    variant='destructive'
-                    className='col-span-2 basis-full'
-                  >
-                    <AlertDescription className='break-words'>
-                      {form.formState.errors.root.server.message}
-                    </AlertDescription>
-                  </Alert>
                 )}
-                <Button
-                  variant='outline'
-                  onClick={() => close(false)}
-                  disabled={isSubmitting}
+              </>
+            )}
+            {props.open && savedModel && hasModelName && (
+              <>
+                <section
+                  id='model-pricing-section'
+                  ref={pricingSectionRef}
+                  className='border-border/60 space-y-4 border-t px-4 py-4 sm:px-6 sm:py-5'
                 >
-                  {t('Close')}
-                </Button>
-                <Button
-                  form='model-form'
-                  type='submit'
-                  disabled={
-                    isSubmitting ||
-                    modelQuery.isError ||
-                    (isEditing && modelQuery.isPending)
-                  }
-                >
-                  {isSubmitting ? t('Saving...') : t('Save metadata')}
-                </Button>
-              </SheetFooter>
-            </>
-          )}
-          {props.open && pricingVisited && savedModel && (
-            <div
-              className={
-                section === 'pricing'
-                  ? 'flex min-h-0 flex-1 flex-col'
-                  : 'hidden'
+                  <h3 className='text-sm font-semibold'>{t('Pricing')}</h3>
+                  {savedModel.name_rule !== 0 && (
+                    <div className='space-y-2'>
+                      <p className='text-muted-foreground text-sm'>
+                        {t(
+                          'Select a concrete model to configure pricing. Metadata matching does not propagate prices.'
+                        )}
+                      </p>
+                      <Combobox
+                        value={pricingName}
+                        onValueChange={(value) => {
+                          if (pricingDirty) {
+                            setPendingPricingName(value ?? '')
+                            setCloseConfirm(true)
+                          } else {
+                            setPricingName(value ?? '')
+                          }
+                        }}
+                        options={(savedModel.matched_models ?? []).map(
+                          (name) => ({
+                            value: name,
+                            label: name,
+                          })
+                        )}
+                        aria-label={t('Select model')}
+                        className='w-full'
+                        placeholder={t('Select model')}
+                      />
+                    </div>
+                  )}
+                  {(savedModel.name_rule === 0 || pricingName) && (
+                    <ModelPricingPanel
+                      onDirtyChange={setPricingDirty}
+                      onSavedNext={props.onPricingSavedNext}
+                      key={
+                        savedModel.name_rule === 0
+                          ? savedModel.model_name
+                          : pricingName
+                      }
+                      modelName={
+                        savedModel.name_rule === 0
+                          ? savedModel.model_name
+                          : pricingName
+                      }
+                    />
+                  )}
+                </section>
+                <section className='border-border/60 space-y-4 border-t px-4 py-4 sm:px-6 sm:py-5'>
+                  <h3 className='text-sm font-semibold'>{t('Channels')}</h3>
+                  <ModelConnections model={savedModel} />
+                </section>
+              </>
+            )}
+          </div>
+          <SheetFooter className={sideDrawerFooterClassName('flex-wrap')}>
+            {form.formState.errors.root?.server?.message && (
+              <Alert variant='destructive' className='col-span-2 basis-full'>
+                <AlertDescription className='break-words'>
+                  {form.formState.errors.root.server.message}
+                </AlertDescription>
+              </Alert>
+            )}
+            <Button
+              variant='outline'
+              onClick={() => close(false)}
+              disabled={isSubmitting}
+            >
+              {t('Close')}
+            </Button>
+            <Button
+              form='model-form'
+              type='submit'
+              disabled={
+                isSubmitting ||
+                modelQuery.isError ||
+                (isEditing && modelQuery.isPending)
               }
             >
-              {savedModel.name_rule !== 0 && (
-                <div className='space-y-2 p-4'>
-                  <p className='text-muted-foreground text-sm'>
-                    {t(
-                      'Select a concrete model to configure pricing. Metadata matching does not propagate prices.'
-                    )}
-                  </p>
-                  <Combobox
-                    value={pricingName}
-                    onValueChange={(value) => {
-                      if (pricingDirty) {
-                        setPendingPricingName(value ?? '')
-                        setCloseConfirm(true)
-                      } else {
-                        setPricingName(value ?? '')
-                      }
-                    }}
-                    options={(savedModel.matched_models ?? []).map((name) => ({
-                      value: name,
-                      label: name,
-                    }))}
-                    aria-label={t('Select model')}
-                    className='w-full'
-                    placeholder={t('Select model')}
-                  />
-                </div>
-              )}
-              {(savedModel.name_rule === 0 || pricingName) && (
-                <ModelPricingPanel
-                  onDirtyChange={setPricingDirty}
-                  onSavedNext={props.onPricingSavedNext}
-                  key={
-                    savedModel.name_rule === 0
-                      ? savedModel.model_name
-                      : pricingName
-                  }
-                  modelName={
-                    savedModel.name_rule === 0
-                      ? savedModel.model_name
-                      : pricingName
-                  }
-                />
-              )}
-            </div>
-          )}
-          {props.open && section === 'connections' && savedModel && (
-            <ModelConnections model={savedModel} />
-          )}
+              {isSubmitting ? t('Saving...') : t('Save metadata')}
+            </Button>
+          </SheetFooter>
         </SheetContent>
       </Sheet>
       <ConfirmDialog
