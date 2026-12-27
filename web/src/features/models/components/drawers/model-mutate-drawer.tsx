@@ -72,7 +72,6 @@ import {
   type ModelFormValues,
 } from '../../lib/model-form'
 import type { Model } from '../../types'
-import { ModelConnections } from '../model-connections'
 
 export function ModelMutateDrawer(props: {
   open: boolean
@@ -233,7 +232,7 @@ export function ModelMutateDrawer(props: {
               {hasModelName ? currentRow?.model_name : t('Create Model')}
             </SheetTitle>
             <SheetDescription>
-              {t('Manage model metadata, pricing, and channels in one page.')}
+              {t('Manage model metadata and pricing in one page.')}
             </SheetDescription>
           </SheetHeader>
           <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain'>
@@ -406,10 +405,6 @@ export function ModelMutateDrawer(props: {
                       }
                     />
                   )}
-                </section>
-                <section className='border-border/60 space-y-4 border-t px-4 py-4 sm:px-6 sm:py-5'>
-                  <h3 className='text-sm font-semibold'>{t('Channels')}</h3>
-                  <ModelConnections model={savedModel} />
                 </section>
               </>
             )}
