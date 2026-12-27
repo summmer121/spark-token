@@ -120,7 +120,7 @@ export function DataTableBulkActions<TData>({
           size='sm'
           disabled={selectedModels.length === 0}
           onClick={() => setPresetOpen(true)}
-          title='把一套价格模式分配给所选模型（支持缺元数据模型）'
+          title='把标准定价分配给所选模型（支持缺元数据模型）'
         >
           <BadgeDollarSign className='size-4' />
           分配价格

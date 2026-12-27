@@ -1,38 +1,34 @@
-import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Loader2 } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  ModelPricingEditorPanel,
-  type ModelPricingEditorPanelHandle,
-} from '@/features/system-settings/models/model-pricing-sheet'
 
-import { pricingFromDraft, pricingRow } from './pricing'
 import {
   assignPricingPreset,
-  deletePricingPreset,
   listPricingPresets,
   savePricingPreset,
   type ModelPricingPreset,
 } from './presets-api'
+import {
+  buildSimplePricingValues,
+  DEFAULT_SIMPLE_PRICING,
+  parseSimplePricing,
+  validateSimplePricing,
+  type SimplePricing,
+} from './simple-pricing'
 
-type EditorState = {
-  id: number
-  name: string
-  remark: string
-  pricing: ModelPricingPreset['pricing']
-}
+const STANDARD_PRESET_NAME = '标准定价'
 
-/** 模型管理工具栏上的「价格模式」入口按钮 + 管理弹窗。 */
+/** 模型管理工具栏上的「标准定价」入口按钮 + 配置弹窗。 */
 export function PricingPresetsButton() {
   const [open, setOpen] = useState(false)
   return (
     <>
       <Button variant='outline' size='sm' onClick={() => setOpen(true)}>
-        价格模式管理
+        标准定价
       </Button>
       <PricingPresetsDialog open={open} onOpenChange={setOpen} />
     </>
@@ -40,9 +36,9 @@ export function PricingPresetsButton() {
 }
 
 /**
- * 价格模式管理/分配弹窗：
- * - 不传 assignModels：管理价格模式（新建/编辑/删除）
- * - 传 assignModels：额外提供「分配给这 N 个模型」按钮
+ * 标准定价配置/分配弹窗：
+ * - 不传 assignModels：配置并保存标准定价
+ * - 传 assignModels：保存后直接把标准定价分配给所选模型
  */
 export function PricingPresetsDialog({
   open,
@@ -55,16 +51,30 @@ export function PricingPresetsDialog({
   assignModels?: string[]
   onAssigned?: () => void
 }) {
-  const [presets, setPresets] = useState<ModelPricingPreset[]>([])
+  const [preset, setPreset] = useState<ModelPricingPreset | null>(null)
+  const [form, setForm] = useState<SimplePricing>({ ...DEFAULT_SIMPLE_PRICING })
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [editorState, setEditorState] = useState<EditorState | null>(null)
-  const editorRef = useRef<ModelPricingEditorPanelHandle>(null)
 
   const reload = useCallback(async () => {
     setLoading(true)
     try {
-      setPresets(await listPricingPresets())
+      const presets = await listPricingPresets()
+      const standard =
+        presets.find((item) => item.name === STANDARD_PRESET_NAME) ??
+        presets[0] ??
+        null
+      setPreset(standard)
+      if (standard) {
+        const parsed = parseSimplePricing(standard.pricing)
+        setForm({
+          input: parsed.input || DEFAULT_SIMPLE_PRICING.input,
+          output: parsed.output || DEFAULT_SIMPLE_PRICING.output,
+          cache: parsed.cache || DEFAULT_SIMPLE_PRICING.cache,
+        })
+      } else {
+        setForm({ ...DEFAULT_SIMPLE_PRICING })
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {
@@ -73,74 +83,30 @@ export function PricingPresetsDialog({
   }, [])
 
   useEffect(() => {
-    if (open) {
-      setEditorState(null)
-      void reload()
-    }
+    if (open) void reload()
   }, [open, reload])
 
-  const startEdit = (preset: ModelPricingPreset) => {
-    setEditorState({
-      id: preset.id,
-      name: preset.name,
-      remark: preset.remark ?? '',
-      pricing: preset.pricing ?? {},
-    })
-  }
-
-  const savePreset = async () => {
-    if (!editorState) return
-    const name = editorState.name.trim()
-    if (!name) {
-      toast.error('请输入价格模式名称')
+  const handleSave = async () => {
+    const validation = validateSimplePricing(form)
+    if (!validation.values) {
+      toast.error(validation.error || '请输入有效的价格')
       return
     }
     setBusy(true)
     try {
-      const draft = await editorRef.current?.commitDraft()
-      if (!draft) {
-        toast.error('请检查价格设置')
-        return
-      }
-      await savePricingPreset({
-        id: editorState.id || undefined,
-        name,
-        remark: editorState.remark.trim(),
-        pricing: pricingFromDraft(draft),
+      const saved = await savePricingPreset({
+        id: preset?.id,
+        name: STANDARD_PRESET_NAME,
+        remark: '',
+        pricing: buildSimplePricingValues(form),
       })
-      toast.success('价格模式已保存')
-      setEditorState(null)
-      await reload()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const removePreset = async (preset: ModelPricingPreset) => {
-    if (!window.confirm(`确认删除价格模式「${preset.name}」？`)) return
-    setBusy(true)
-    try {
-      await deletePricingPreset(preset.id)
-      toast.success('已删除')
-      await reload()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const applyPreset = async (preset: ModelPricingPreset) => {
-    if (!assignModels || assignModels.length === 0) return
-    setBusy(true)
-    try {
-      const applied = await assignPricingPreset(preset.id, assignModels)
-      toast.success(
-        `已把「${preset.name}」分配给 ${applied.length} 个模型`
-      )
-      onAssigned?.()
+      if (assignModels && assignModels.length > 0) {
+        const applied = await assignPricingPreset(saved.id, assignModels)
+        toast.success(`已把标准定价分配给 ${applied.length} 个模型`)
+        onAssigned?.()
+      } else {
+        toast.success('标准定价已保存')
+      }
       onOpenChange(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
@@ -149,139 +115,64 @@ export function PricingPresetsDialog({
     }
   }
 
+  const field = (
+    key: keyof SimplePricing,
+    label: string,
+    placeholder: string
+  ) => (
+    <label className='grid gap-1.5'>
+      <span className='text-sm font-medium'>{label}</span>
+      <Input
+        value={form[key]}
+        inputMode='decimal'
+        placeholder={placeholder}
+        onChange={(event) => {
+          const value = event.target.value
+          setForm((current) => ({ ...current, [key]: value }))
+        }}
+      />
+      <span className='text-muted-foreground text-xs'>RMB / 1M tokens</span>
+    </label>
+  )
+
+  const assigning = Boolean(assignModels && assignModels.length > 0)
+
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
       title={
-        editorState
-          ? editorState.id
-            ? '编辑价格模式'
-            : '新建价格模式'
-          : assignModels && assignModels.length > 0
-            ? `分配价格到 ${assignModels.length} 个模型`
-            : '价格模式管理'
+        assigning
+          ? `分配标准定价到 ${assignModels?.length ?? 0} 个模型`
+          : '标准定价'
       }
-      description={
-        editorState
-          ? '设置一套可复用的模型计价配置（按量/按次/分级均可），保存后可批量分配给模型'
-          : assignModels && assignModels.length > 0
-            ? '选择已有价格模式并分配给所选模型；也可以新建一个价格模式，支持缺少元数据的模型'
-            : '价格模式是一套可复用的模型计价配置，可在模型管理里批量分配给多个模型'
-      }
+      description='配置输入、输出、缓存三项单价（RMB / 1M tokens），保存后可分配给任意模型。'
       footer={
-        editorState ? (
-          <div className='flex gap-2'>
-            <Button variant='outline' onClick={() => setEditorState(null)} disabled={busy}>
-              返回
-            </Button>
-            <Button onClick={() => void savePreset()} disabled={busy}>
-              {busy ? '保存中…' : '保存价格模式'}
-            </Button>
-          </div>
-        ) : (
-          <Button variant='outline' onClick={() => setEditorState({ id: 0, name: '', remark: '', pricing: {} })}>
-            <Plus className='mr-1 size-4' />
-            新建价格模式
+        <div className='flex items-center justify-end gap-2'>
+          <Button
+            variant='outline'
+            disabled={busy}
+            onClick={() => onOpenChange(false)}
+          >
+            取消
           </Button>
-        )
+          <Button disabled={busy || loading} onClick={() => void handleSave()}>
+            {busy && <Loader2 className='size-4 animate-spin' />}
+            {assigning ? '保存并分配' : '保存标准定价'}
+          </Button>
+        </div>
       }
     >
-      {editorState ? (
-        <div className='grid gap-3'>
-          <div className='grid grid-cols-2 gap-3'>
-            <label className='grid gap-1.5'>
-              <span className='text-sm font-medium'>价格模式名称</span>
-              <Input
-                value={editorState.name}
-                onChange={(e) =>
-                  setEditorState({ ...editorState, name: e.target.value })
-                }
-                placeholder='如：标准按量 / 低价模型'
-              />
-            </label>
-            <label className='grid gap-1.5'>
-              <span className='text-sm font-medium'>备注（可选）</span>
-              <Input
-                value={editorState.remark}
-                onChange={(e) =>
-                  setEditorState({ ...editorState, remark: e.target.value })
-                }
-              />
-            </label>
-          </div>
-          <div className='flex h-[58vh] max-h-[58vh] min-h-0 flex-col overflow-hidden'>
-            <ModelPricingEditorPanel
-              ref={editorRef}
-              embedded
-              className='min-h-0 flex-1 rounded-xl border'
-              editData={pricingRow(
-                editorState.name.trim() || 'price-preset',
-                editorState.pricing
-              )}
-            />
-          </div>
-        </div>
-      ) : loading ? (
-        <p className='text-muted-foreground py-6 text-center text-sm'>加载中…</p>
-      ) : presets.length === 0 ? (
+      {loading ? (
         <p className='text-muted-foreground py-6 text-center text-sm'>
-          还没有价格模式，点击「新建价格模式」创建一套计价配置。
+          加载中…
         </p>
       ) : (
-        <div className='grid gap-2'>
-          {presets.map((preset) => (
-            <div
-              key={preset.id}
-              className='flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2'
-            >
-              <div className='min-w-0'>
-                <div className='truncate text-sm font-medium'>{preset.name}</div>
-                {preset.remark ? (
-                  <div className='text-muted-foreground truncate text-xs'>
-                    {preset.remark}
-                  </div>
-                ) : null}
-              </div>
-              <div className='flex shrink-0 gap-1'>
-                {assignModels && assignModels.length > 0 && (
-                  <Button
-                    size='sm'
-                    disabled={busy}
-                    onClick={() => void applyPreset(preset)}
-                  >
-                    <Copy className='mr-1 size-3.5' />
-                    分配
-                  </Button>
-                )}
-                <Button
-                  size='icon'
-                  variant='ghost'
-                  title='编辑'
-                  disabled={busy}
-                  onClick={() => startEdit(preset)}
-                >
-                  <Pencil className='size-4' />
-                </Button>
-                <Button
-                  size='icon'
-                  variant='ghost'
-                  title='删除'
-                  className='text-destructive'
-                  disabled={busy}
-                  onClick={() => void removePreset(preset)}
-                >
-                  <Trash2 className='size-4' />
-                </Button>
-              </div>
-            </div>
-          ))}
+        <div className='grid gap-4 sm:grid-cols-3'>
+          {field('input', '输入价格', '2')}
+          {field('output', '输出价格', '8')}
+          {field('cache', '缓存价格', '0.004')}
         </div>
-      )}
-      {!editorState && !loading && presets.length > 0 && !assignModels?.length && (
-        <p className='text-muted-foreground text-xs'>
-          在模型列表勾选模型后，点击批量操作里的「应用价格模式」即可把某个模式分配给这些模型。
-        </p>
       )}
     </Dialog>
   )
