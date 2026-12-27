@@ -28,21 +28,14 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useCanEditModelPricing } from '@/features/model-pricing/api'
-
 import { useModels } from './models-provider'
 
 export function ModelsPrimaryButtons() {
   const { t } = useTranslation()
   const { setOpen } = useModels()
-  const canPrice = useCanEditModelPricing()
 
   const handleMissingModels = () => {
     setOpen('missing-models')
-  }
-
-  const handleSync = () => {
-    setOpen('sync-wizard')
   }
 
   const handlePrefillGroups = () => {
@@ -51,18 +44,6 @@ export function ModelsPrimaryButtons() {
 
   return (
     <div className='flex flex-wrap items-center gap-2'>
-      <Button onClick={handleSync} variant='outline' size='sm'>
-        {t('Sync metadata')}
-      </Button>
-      {canPrice && (
-        <Button
-          onClick={() => setOpen('price-sync')}
-          variant='outline'
-          size='sm'
-        >
-          {t('Sync pricing')}
-        </Button>
-      )}
       {/* More Actions */}
       <DropdownMenu>
         <DropdownMenuTrigger

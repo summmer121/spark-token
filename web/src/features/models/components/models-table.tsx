@@ -67,7 +67,6 @@ export function ModelsTable() {
     columnFilters: [
       { columnId: 'status', searchKey: 'status', type: 'array' },
       { columnId: 'vendor_id', searchKey: 'vendor', type: 'array' },
-      { columnId: 'sync_official', searchKey: 'sync', type: 'array' },
     ],
   })
 
@@ -76,9 +75,6 @@ export function ModelsTable() {
     (columnFilters.find((f) => f.id === 'status')?.value as string[]) || []
   const vendorFilter =
     (columnFilters.find((f) => f.id === 'vendor_id')?.value as string[]) || []
-  const syncFilter =
-    (columnFilters.find((f) => f.id === 'sync_official')?.value as string[]) ||
-    []
 
   // Fetch vendors for filter
   const { data: vendorsData } = useQuery({
@@ -110,17 +106,12 @@ export function ModelsTable() {
     statusFilter.length > 0 && !statusFilter.includes('all')
       ? statusFilter[0]
       : undefined
-  const syncFilterValue =
-    syncFilter.length > 0 && !syncFilter.includes('all')
-      ? syncFilter[0]
-      : undefined
 
   // Use search API whenever any filter is active so status/sync are applied server-side
   const shouldSearch = Boolean(
     globalFilter?.trim() ||
     activeVendorFilter ||
-    statusFilterValue ||
-    syncFilterValue
+    statusFilterValue
   )
 
   // Fetch models data
@@ -131,7 +122,6 @@ export function ModelsTable() {
       keyword: globalFilter,
       vendor: activeVendorFilter,
       status: statusFilterValue,
-      sync_official: syncFilterValue,
       p: pagination.pageIndex + 1,
       page_size: pagination.pageSize,
     }),
@@ -143,8 +133,7 @@ export function ModelsTable() {
             keyword: globalFilter,
             vendor: activeVendorFilter,
             status: statusFilterValue,
-            sync_official: syncFilterValue,
-            p: pagination.pageIndex + 1,
+                  p: pagination.pageIndex + 1,
             page_size: pagination.pageSize,
           })
         )
@@ -267,15 +256,6 @@ export function ModelsTable() {
             columnId: 'vendor_id',
             title: t('Vendor'),
             options: vendorFilterOptions,
-            singleSelect: true,
-          },
-          {
-            columnId: 'sync_official',
-            title: t('Sync policy'),
-            options: [
-              { label: t('Allow updates'), value: 'yes' },
-              { label: t('Keep local'), value: 'no' },
-            ],
             singleSelect: true,
           },
         ],

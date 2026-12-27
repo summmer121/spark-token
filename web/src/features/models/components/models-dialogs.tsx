@@ -21,8 +21,6 @@ import { useNavigate } from '@tanstack/react-router'
 import { DescriptionDialog } from './dialogs/description-dialog'
 import { MissingModelsDialog } from './dialogs/missing-models-dialog'
 import { PrefillGroupManagement } from './dialogs/prefill-group-management'
-import { PriceSyncDialog } from './dialogs/price-sync-dialog'
-import { SyncWizardDialog } from './dialogs/sync-wizard-dialog'
 import { VendorMutateDialog } from './dialogs/vendor-mutate-dialog'
 import { ModelMutateDrawer } from './drawers/model-mutate-drawer'
 import { useModels } from './models-provider'
@@ -40,10 +38,6 @@ export function ModelsDialogs() {
 
   return (
     <>
-      <PriceSyncDialog
-        open={open === 'price-sync'}
-        onOpenChange={(value) => !value && setOpen(null)}
-      />
       {/* Model Create/Update Drawer */}
       <ModelMutateDrawer
         open={
@@ -74,12 +68,6 @@ export function ModelsDialogs() {
       {/* Missing Models Dialog */}
       <MissingModelsDialog
         open={open === 'missing-models'}
-        onOpenChange={(v) => !v && setOpen(null)}
-      />
-
-      {/* Sync Wizard Dialog */}
-      <SyncWizardDialog
-        open={open === 'sync-wizard'}
         onOpenChange={(v) => !v && setOpen(null)}
       />
 

@@ -32,7 +32,7 @@ export function PricingPresetsButton() {
   return (
     <>
       <Button variant='outline' size='sm' onClick={() => setOpen(true)}>
-        价格模式
+        价格模式管理
       </Button>
       <PricingPresetsDialog open={open} onOpenChange={setOpen} />
     </>
@@ -159,14 +159,14 @@ export function PricingPresetsDialog({
             ? '编辑价格模式'
             : '新建价格模式'
           : assignModels && assignModels.length > 0
-            ? `应用价格模式到 ${assignModels.length} 个模型`
+            ? `分配价格到 ${assignModels.length} 个模型`
             : '价格模式管理'
       }
       description={
         editorState
           ? '设置一套可复用的模型计价配置（按量/按次/分级均可），保存后可批量分配给模型'
           : assignModels && assignModels.length > 0
-            ? '选择已有价格模式并分配给所选模型；也可以新建一个价格模式'
+            ? '选择已有价格模式并分配给所选模型；也可以新建一个价格模式，支持缺少元数据的模型'
             : '价格模式是一套可复用的模型计价配置，可在模型管理里批量分配给多个模型'
       }
       footer={
