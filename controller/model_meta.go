@@ -307,12 +307,15 @@ func enrichModels(models []*model.Model) error {
 	if err := model.FillModelSquareStates(models, configured, connections); err != nil {
 		return err
 	}
+	modelGroups, err := model.ListModelGroups()
+	if err != nil {
+		return err
+	}
 	for _, metadata := range models {
 		if metadata == nil {
 			continue
 		}
 		channels := make(map[int]model.BoundChannel)
-		groups := make(map[string]bool)
 		names := make(map[string]bool)
 		endpoints := make(map[string]bool)
 		quotas := make(map[int]bool)
@@ -322,7 +325,6 @@ func enrichModels(models []*model.Model) error {
 				continue
 			}
 			names[name] = true
-			groups[connection.Group] = true
 			channels[connection.ChannelId] = model.BoundChannel{Name: connection.ChannelName, Type: connection.ChannelType}
 			for _, endpoint := range model.GetModelSupportEndpointTypes(name) {
 				endpoints[string(endpoint)] = true
@@ -346,8 +348,14 @@ func enrichModels(models []*model.Model) error {
 			}
 			return a.Name < b.Name
 		})
-		for group := range groups {
-			metadata.EnableGroups = append(metadata.EnableGroups, group)
+		// 模型所属分组以「模型分组」管理的分组定义为准，不再从渠道的 group 反推。
+		for _, group := range modelGroups {
+			for _, groupModel := range group.ModelList {
+				if metadata.MatchesName(groupModel) {
+					metadata.EnableGroups = append(metadata.EnableGroups, group.Name)
+					break
+				}
+			}
 		}
 		for endpoint := range endpoints {
 			metadata.SupportedEndpoints = append(metadata.SupportedEndpoints, endpoint)
