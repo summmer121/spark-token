@@ -73,8 +73,8 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         </Button>
       )}
 
-      {model.id > 0 && (
-        <DataTableRowActionMenu ariaLabel={t('Open menu')}>
+      <DataTableRowActionMenu ariaLabel={t('Open menu')}>
+        {model.id > 0 ? (
           <DropdownMenuItem
             onSelect={(e) => {
               e.preventDefault()
@@ -87,8 +87,17 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
               <Trash2 size={16} />
             </DropdownMenuShortcut>
           </DropdownMenuItem>
-        </DataTableRowActionMenu>
-      )}
+        ) : (
+          <DropdownMenuItem
+            onSelect={(e) => {
+              e.preventDefault()
+              handleEdit()
+            }}
+          >
+            {t('Add metadata')}
+          </DropdownMenuItem>
+        )}
+      </DataTableRowActionMenu>
 
       {deleteConfirmOpen && (
         <ModelDeleteDialog
