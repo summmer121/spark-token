@@ -21,7 +21,6 @@ import { useNavigate } from '@tanstack/react-router'
 import { DescriptionDialog } from './dialogs/description-dialog'
 import { MissingModelsDialog } from './dialogs/missing-models-dialog'
 import { PrefillGroupManagement } from './dialogs/prefill-group-management'
-import { VendorMutateDialog } from './dialogs/vendor-mutate-dialog'
 import { ModelMutateDrawer } from './drawers/model-mutate-drawer'
 import { useModels } from './models-provider'
 
@@ -31,7 +30,6 @@ export function ModelsDialogs() {
     open,
     setOpen,
     currentRow,
-    currentVendor,
     descriptionData,
     setDescriptionData,
   } = useModels()
@@ -55,14 +53,6 @@ export function ModelsDialogs() {
           })
         }}
         currentRow={currentRow}
-      />
-
-      {/* Vendor Create/Update Dialog */}
-      <VendorMutateDialog
-        key={`${open}-${currentVendor?.id ?? 'new'}`}
-        open={open === 'create-vendor' || open === 'update-vendor'}
-        onOpenChange={(v) => !v && setOpen(null)}
-        currentVendor={open === 'update-vendor' ? currentVendor : null}
       />
 
       {/* Missing Models Dialog */}

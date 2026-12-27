@@ -24,7 +24,6 @@ import { CopyButton } from '@/components/copy-button'
 import {
   BadgeListCell,
   ColumnHeaderGlobalSearch,
-  TruncatedCell,
 } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
@@ -45,25 +44,18 @@ import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { getNameRuleConfig } from '../constants'
 import { parseModelTags, formatEndpointsDisplay } from '../lib'
-import type { Model, Vendor } from '../types'
+import type { Model } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
 import { DescriptionCell } from './description-cell'
 import { useModels } from './models-provider'
 
-const EMPTY_VENDORS: Vendor[] = []
-
 export function useModelsColumns(
-  vendors: Vendor[] = EMPTY_VENDORS,
   pricing?: ModelPricingConfig,
   pricingState?: 'loading' | 'error'
 ): ColumnDef<Model>[] {
   const { t } = useTranslation()
   const canPrice = useCanEditModelPricing()
   const { setCurrentRow, setOpen } = useModels()
-  const vendorMap = useMemo(
-    () => new Map(vendors.map((vendor) => [vendor.id, vendor])),
-    [vendors]
-  )
   const priceMap = useMemo(
     () =>
       new Map(pricing?.entries.map((entry) => [entry.model_name, entry]) ?? []),
@@ -159,8 +151,7 @@ export function useModelsColumns(
         meta: { mobileTitle: true },
         cell: ({ row }) => {
           const model = row.original
-          const vendor = vendorMap.get(model.vendor_id ?? 0)
-          const iconKey = model.icon || vendor?.icon || model.model_name[0]
+          const iconKey = model.icon || model.model_name[0]
           return (
             <div className='flex max-w-[320px] min-w-0 items-start gap-2.5 py-1'>
               <span className='mt-1 flex size-6 shrink-0 items-center justify-center'>
@@ -184,19 +175,19 @@ export function useModelsColumns(
                     className='size-6 shrink-0'
                   />
                 </div>
-                <div className='text-muted-foreground mt-1 flex min-w-0 items-center gap-2 text-xs'>
-                  <span className='truncate' title={vendor?.name}>
-                    {model.id > 0
-                      ? (vendor?.name ?? t('No vendor'))
-                      : t('Missing metadata')}
-                  </span>
-                  {model.name_rule !== 0 && (
-                    <span className='shrink-0'>
-                      {rules[model.name_rule as 0 | 1 | 2 | 3]?.label} ·{' '}
-                      {model.matched_count ?? 0}
-                    </span>
-                  )}
-                </div>
+                {(model.id === 0 || model.name_rule !== 0) && (
+                  <div className='text-muted-foreground mt-1 flex min-w-0 items-center gap-2 text-xs'>
+                    {model.id === 0 && (
+                      <span className='truncate'>{t('Missing metadata')}</span>
+                    )}
+                    {model.name_rule !== 0 && (
+                      <span className='shrink-0'>
+                        {rules[model.name_rule as 0 | 1 | 2 | 3]?.label} ·{' '}
+                        {model.matched_count ?? 0}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )
@@ -338,18 +329,6 @@ export function useModelsColumns(
         meta: { mobileHidden: true },
       },
       {
-        accessorKey: 'vendor_id',
-        header: t('Vendor'),
-        size: 150,
-        enableSorting: false,
-        cell: ({ row }) => (
-          <TruncatedCell>
-            {vendorMap.get(row.original.vendor_id ?? 0)?.name ?? '—'}
-          </TruncatedCell>
-        ),
-        meta: { mobileHidden: true },
-      },
-      {
         accessorKey: 'name_rule',
         header: t('Match Type'),
         size: 100,
@@ -414,5 +393,5 @@ export function useModelsColumns(
         meta: { mobileHidden: true },
       },
     ]
-  }, [t, canPrice, vendorMap, priceMap, pricingState, setCurrentRow, setOpen])
+  }, [t, canPrice, priceMap, pricingState, setCurrentRow, setOpen])
 }

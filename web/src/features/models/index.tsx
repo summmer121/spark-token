@@ -17,18 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { Plus } from 'lucide-react'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
-import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { ModelsDialogs } from './components/models-dialogs'
 import { ModelsProvider, useModels } from './components/models-provider'
 import { ModelsTable } from './components/models-table'
-import { VendorsTable } from './components/vendors-table'
 import { ModelRoutesPanel } from '@/features/model-routes'
 import { ModelGroupsPanel } from '@/features/model-groups'
 import {
@@ -47,7 +44,6 @@ const SECTION_META: Record<
     titleKey: 'Model management',
     tabKey: 'Models',
   },
-  vendors: { titleKey: 'Vendor management', tabKey: 'Vendors' },
   routes: {
     titleKey: 'Model Routes',
     tabKey: 'Model Routes',
@@ -61,17 +57,30 @@ const SECTION_META: Record<
 function ModelsContent() {
   const { t } = useTranslation()
   const navigate = useNavigate({ from: '/models/$section' })
-  const { tabCategory, setTabCategory, setOpen, setCurrentVendor } = useModels()
+  const { tabCategory, setTabCategory } = useModels()
   const params = route.useParams()
   const activeSection = (params.section ??
     MODELS_DEFAULT_SECTION) as ModelsSectionId
 
   // keep context state in sync (for components that rely on it)
   useEffect(() => {
+    if (!MODELS_SECTION_IDS.includes(activeSection)) {
+      void navigate({
+        to: '/models/$section',
+        params: { section: MODELS_DEFAULT_SECTION },
+        replace: true,
+      })
+      return
+    }
     if (tabCategory !== activeSection) {
       setTabCategory(activeSection)
     }
-  }, [activeSection, setTabCategory, tabCategory])
+  }, [
+    activeSection,
+    navigate,
+    setTabCategory,
+    tabCategory,
+  ])
 
   const handleSectionChange = useCallback(
     (section: string) => {
@@ -89,21 +98,7 @@ function ModelsContent() {
   // 模型页的操作按钮（同步资料/同步价格/价格模式）已移到表格筛选工具栏同一行
   let actions: React.ReactNode = null
   let content = <ModelsTable />
-  if (activeSection === 'vendors') {
-    actions = (
-      <Button
-        size='sm'
-        onClick={() => {
-          setCurrentVendor(null)
-          setOpen('create-vendor')
-        }}
-      >
-        <Plus className='size-4' />
-        {t('Add Vendor')}
-      </Button>
-    )
-    content = <VendorsTable />
-  } else if (activeSection === 'routes') {
+  if (activeSection === 'routes') {
     actions = <></>
     content = <ModelRoutesPanel embedded />
   } else if (activeSection === 'groups') {
