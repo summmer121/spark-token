@@ -208,8 +208,8 @@ function getDisplayMeta(config: CurrencyConfig): DisplayMeta {
     default:
       return {
         kind: 'currency',
-        symbol: '$',
-        currencyCode: 'USD',
+        symbol: '¥',
+        currencyCode: 'CNY',
         exchangeRate: 1,
       }
   }
@@ -220,8 +220,8 @@ function getBillingDisplayMeta(config: CurrencyConfig): DisplayMeta {
   if (meta.kind === 'tokens') {
     return {
       kind: 'currency',
-      symbol: '$',
-      currencyCode: 'USD',
+      symbol: '¥',
+      currencyCode: 'CNY',
       exchangeRate: 1,
     }
   }
@@ -557,7 +557,7 @@ export function getCurrencyLabel(): string {
       return meta.kind === 'custom' ? meta.symbol : 'Custom'
     case 'USD':
     default:
-      return 'USD'
+      return 'RMB'
   }
 }
 

@@ -26,8 +26,8 @@ export type PricingCurrency = {
 }
 
 export const USD_PRICING_CURRENCY: PricingCurrency = {
-  label: 'USD',
-  symbol: '$',
+  label: 'RMB',
+  symbol: '¥',
   exchangeRate: 1,
 }
 

@@ -277,7 +277,7 @@ export function buildPreviewRows(
       { key: 'mode', label: t('Pricing'), value: t('Expression') },
       {
         key: 'expr',
-        label: `${t('Expression')} (USD)`,
+        label: `${t('Expression')} (${currency.label})`,
         value: effectiveExpr || t('Empty'),
         multiline: true,
       },

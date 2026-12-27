@@ -43,7 +43,7 @@ export function PricingCurrencySelector(props: {
   const setCurrency = usePricingPreferencesStore((state) => state.setCurrency)
   const available = isValidPricingCurrency(props.siteCurrency)
   const value = available && preference === 'site' ? 'site' : 'USD'
-  const items = [{ value: 'USD', label: t('US dollar (USD)') }]
+  const items = [{ value: 'USD', label: 'RMB' }]
   if (props.siteCurrency) {
     items.push({
       value: 'site',
@@ -73,7 +73,7 @@ export function PricingCurrencySelector(props: {
         >
           <p className='text-sm'>
             {t(
-              'The system always bills in USD. Site currency makes entering and converting prices easier; amounts are converted to USD using the site exchange rate. Switching currencies does not change the actual price. Raw billing expressions always use USD.'
+              'Prices are displayed in RMB. Raw billing expressions use RMB.'
             )}
           </p>
           {available && props.siteCurrency && (
@@ -118,7 +118,7 @@ export function PricingCurrencySelector(props: {
       </Select>
       {props.siteCurrency && !available && (
         <p id={`${id}-error`} className='text-muted-foreground text-xs'>
-          {t('The site exchange rate is invalid. Prices are shown in USD.')}
+          {t('The site exchange rate is invalid. Prices are shown in RMB.')}
         </p>
       )}
     </Field>
