@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Save } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Save } from 'lucide-react'
 import {
   forwardRef,
   useCallback,
@@ -121,6 +121,8 @@ type ModelPricingSheetProps = {
   onOpenChange: (open: boolean) => void
   editData?: ModelRatioData | null
   onSave?: () => void | Promise<void>
+  onSaveNext?: () => void | Promise<void>
+  saveNextLabel?: string
   isSaving?: boolean
   usageSchema?: BillingUsageSchema
   pluginVariants?: ModelPricingPluginVariant[]
@@ -151,6 +153,8 @@ export const ModelPricingSheet = forwardRef<
     onOpenChange,
     editData,
     onSave,
+    onSaveNext,
+    saveNextLabel,
     isSaving,
     usageSchema,
     pluginVariants,
@@ -181,6 +185,8 @@ export const ModelPricingSheet = forwardRef<
           onDirtyChange={onDirtyChange}
           scrollHeader={scrollHeader}
           onSave={onSave}
+          onSaveNext={onSaveNext}
+          saveNextLabel={saveNextLabel}
           isSaving={isSaving}
           className='h-full rounded-none border-0'
         />
@@ -197,6 +203,8 @@ export const ModelPricingEditorPanel = forwardRef<
     editData,
     className,
     onSave,
+    onSaveNext,
+    saveNextLabel,
     isSaving,
     usageSchema,
     pluginVariants,
@@ -1235,12 +1243,26 @@ export const ModelPricingEditorPanel = forwardRef<
                 {onSave && (
                   <Button
                     type='button'
+                    variant={onSaveNext ? 'outline' : 'default'}
                     onClick={onSave}
                     disabled={isSaving}
                     className='w-full sm:w-auto'
                   >
                     <Save data-icon='inline-start' />
                     {isSaving ? t('Saving...') : t('Save model prices')}
+                  </Button>
+                )}
+                {onSaveNext && (
+                  <Button
+                    type='button'
+                    onClick={onSaveNext}
+                    disabled={isSaving}
+                    className='w-full sm:w-auto'
+                  >
+                    {isSaving
+                      ? t('Saving...')
+                      : saveNextLabel || '保存并进入下一步'}
+                    <ArrowRight data-icon='inline-end' />
                   </Button>
                 )}
               </div>

@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import {
   Copy,
   Loader2,
@@ -269,6 +270,7 @@ function fmtPlanExpiry(ts: number, planTitle: string): string {
 
 /** 管理端用户管理：CRUD + 批量操作 + 列显隐/列宽调整 + Excel 导入 */
 export function UsersPage() {
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [keyword, setKeyword] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('')
@@ -756,8 +758,9 @@ export function UsersPage() {
     })
   }
 
-  const submit = async () => {
+  const submit = async (goNext = false) => {
     if (!editing) return
+    const editingId = editing.id
     if (!editing.id && !editing.username?.trim()) {
       toast.error('请输入用户名')
       return
@@ -787,6 +790,9 @@ export function UsersPage() {
       }
       await refresh()
       setEditing(null)
+      if (goNext && editingId) {
+        void navigate({ to: '/channels' })
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {
@@ -2001,9 +2007,23 @@ export function UsersPage() {
             : '创建用户后会自动为其生成一个默认密钥'
         }
         footer={
-          <Button onClick={() => void submit()} disabled={saving}>
-            {saving ? '保存中…' : '保存'}
-          </Button>
+          <div className='flex flex-wrap items-center justify-end gap-2'>
+            <Button
+              variant='outline'
+              onClick={() => void submit()}
+              disabled={saving}
+            >
+              {saving ? '保存中…' : '保存'}
+            </Button>
+            {editing?.id ? (
+              <Button
+                onClick={() => void submit(true)}
+                disabled={saving}
+              >
+                {saving ? '保存中…' : '保存并进入下一步'}
+              </Button>
+            ) : null}
+          </div>
         }
       >
         {editing && (

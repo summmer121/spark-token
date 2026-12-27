@@ -1,3 +1,4 @@
+import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import {
   Check,
@@ -39,6 +40,7 @@ function emptyGroup(): ModelGroup {
 }
 
 export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
+  const navigate = useNavigate()
   const [groups, setGroups] = useState<ModelGroup[]>([])
   const [candidates, setCandidates] = useState<string[]>([])
   const [channels, setChannels] = useState<ChannelModelInfo[]>([])
@@ -186,7 +188,7 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
     setEditing({ ...group, models: [...group.models] })
   }
 
-  const handleSave = async () => {
+  const handleSave = async (goNext = false) => {
     if (!editing) return
     if (!editing.name.trim()) {
       toast.error('请填写分组名称')
@@ -210,6 +212,9 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
       }
       toast.success('分组已保存')
       await load(res.data?.id)
+      if (goNext) {
+        void navigate({ to: '/users' })
+      }
     } catch {
       toast.error('保存失败')
     } finally {
@@ -631,8 +636,20 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
                 >
                   重置
                 </Button>
-                <Button size='sm' onClick={() => void handleSave()} disabled={saving}>
+                <Button
+                  size='sm'
+                  variant='outline'
+                  onClick={() => void handleSave()}
+                  disabled={saving}
+                >
                   {saving ? '保存中…' : '保存分组'}
+                </Button>
+                <Button
+                  size='sm'
+                  onClick={() => void handleSave(true)}
+                  disabled={saving}
+                >
+                  {saving ? '保存中…' : '保存并去绑定用户'}
                 </Button>
               </div>
             </>

@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useNavigate } from '@tanstack/react-router'
+
 import { DescriptionDialog } from './dialogs/description-dialog'
 import { MissingModelsDialog } from './dialogs/missing-models-dialog'
 import { PrefillGroupManagement } from './dialogs/prefill-group-management'
@@ -26,6 +28,7 @@ import { ModelMutateDrawer } from './drawers/model-mutate-drawer'
 import { useModels } from './models-provider'
 
 export function ModelsDialogs() {
+  const navigate = useNavigate()
   const {
     open,
     setOpen,
@@ -50,6 +53,13 @@ export function ModelsDialogs() {
         }
         initialSection={open === 'price-model' ? 'pricing' : 'metadata'}
         onOpenChange={(v) => !v && setOpen(null)}
+        onPricingSavedNext={() => {
+          setOpen(null)
+          void navigate({
+            to: '/models/$section',
+            params: { section: 'groups' },
+          })
+        }}
         currentRow={currentRow}
       />
 

@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { Settings2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
@@ -45,6 +45,7 @@ import {
 } from '@/features/models/components/models-provider'
 
 function ChannelsPricingDrawerHost() {
+  const navigate = useNavigate()
   const { open, setOpen, currentRow } = useModels()
   return (
     <ModelMutateDrawer
@@ -52,6 +53,13 @@ function ChannelsPricingDrawerHost() {
       initialSection='pricing'
       onOpenChange={(value) => {
         if (!value) setOpen(null)
+      }}
+      onPricingSavedNext={() => {
+        setOpen(null)
+        void navigate({
+          to: '/models/$section',
+          params: { section: 'groups' },
+        })
       }}
       currentRow={currentRow}
     />

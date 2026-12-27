@@ -55,6 +55,7 @@ import { modelPricingDisplay, pricingFromDraft, pricingRow } from './pricing'
 export function ModelPricingPanel(props: {
   modelName: string
   onDirtyChange?: (dirty: boolean) => void
+  onSavedNext?: () => void
 }) {
   const { t } = useTranslation()
   const currencyConfig = useSystemConfigStore((state) => state.config.currency)
@@ -87,7 +88,7 @@ export function ModelPricingPanel(props: {
     }
   }, [query.data, entry, props.modelName])
 
-  const persist = async (reset = false) => {
+  const persist = async (reset = false, goNext = false) => {
     if (!entry) return
     try {
       const draft = reset ? null : await editor.current?.commitDraft()
@@ -108,6 +109,9 @@ export function ModelPricingPanel(props: {
       )
       setResetOpen(false)
       toast.success(t('Model pricing saved'))
+      if (goNext) {
+        props.onSavedNext?.()
+      }
     } catch (error) {
       handleServerError(error)
     }
@@ -167,6 +171,10 @@ export function ModelPricingPanel(props: {
         pluginVariants={entry.plugin_variants}
         onDirtyChange={props.onDirtyChange}
         onSave={() => persist()}
+        onSaveNext={
+          props.onSavedNext ? () => persist(false, true) : undefined
+        }
+        saveNextLabel='保存定价并进入下一步'
         isSaving={save.isPending}
         className='rounded-none border-0'
         scrollHeader={

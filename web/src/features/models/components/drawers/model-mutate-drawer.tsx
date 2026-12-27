@@ -88,6 +88,7 @@ export function ModelMutateDrawer(props: {
   onOpenChange: (open: boolean) => void
   currentRow?: Model | null
   initialSection?: 'metadata' | 'pricing'
+  onPricingSavedNext?: () => void
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -634,6 +635,7 @@ export function ModelMutateDrawer(props: {
               {(savedModel.name_rule === 0 || pricingName) && (
                 <ModelPricingPanel
                   onDirtyChange={setPricingDirty}
+                  onSavedNext={props.onPricingSavedNext}
                   key={
                     savedModel.name_rule === 0
                       ? savedModel.model_name

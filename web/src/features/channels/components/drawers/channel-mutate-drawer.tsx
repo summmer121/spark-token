@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import {
   ArrowLeft,
   AlertCircle,
@@ -378,6 +379,7 @@ export function ChannelMutateDrawer({
 }: ChannelMutateDrawerProps) {
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const { setOpen } = useChannels()
   const currentUser = useAuthStore((s) => s.auth.user)
   const canEditSensitive = hasPermission(
@@ -401,6 +403,7 @@ export function ChannelMutateDrawer({
   const initialModelsRef = useRef<string[]>([])
   const initialModelMappingRef = useRef<string>('')
   const initialStatusCodeMappingRef = useRef<string>('')
+  const submitIntentRef = useRef<'next' | null>(null)
   const [statusCodeRiskOpen, setStatusCodeRiskOpen] = useState(false)
   const [statusCodeRiskDetailItems, setStatusCodeRiskDetailItems] = useState<
     string[]
@@ -1618,6 +1621,8 @@ export function ChannelMutateDrawer({
   // Submit handler
   const onSubmit = useCallback(
     async (data: ChannelFormValues) => {
+      const goNext = submitIntentRef.current === 'next'
+      submitIntentRef.current = null
       if (isEditing && !channelData?.data) return
       if (!isEditing && (!providerTarget || !canEditSensitive)) return
       // Validate key is required when creating
@@ -1772,6 +1777,11 @@ export function ChannelMutateDrawer({
             keyIndex: null,
             plugin: loginPlugin,
           })
+        } else if (goNext) {
+          void navigate({
+            to: '/models/$section',
+            params: { section: 'metadata' },
+          })
         }
       } catch {
         // The mutation reports the server error; keep the draft open for correction.
@@ -1791,12 +1801,14 @@ export function ChannelMutateDrawer({
       confirmMissingModelMappings,
       confirmStatusCodeRisk,
       channelMutation,
+      navigate,
       t,
     ]
   )
 
   const onInvalid: SubmitErrorHandler<ChannelFormValues> = useCallback(
     (errors) => {
+      submitIntentRef.current = null
       const field = Object.keys(errors)[0]
       if (field) {
         setConfigurationSection(getChannelConfigurationSection(field))
@@ -4656,20 +4668,44 @@ export function ChannelMutateDrawer({
               </SheetClose>
             )}
             {!showProviderPicker && (
-              <Button
-                form='channel-form'
-                type='submit'
-                disabled={
-                  isSubmitting ||
-                  (!isEditing && !canEditSensitive) ||
-                  (isEditing && !channelData?.data)
-                }
-              >
-                {isSubmitting && (
-                  <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+              <>
+                <Button
+                  form='channel-form'
+                  type='submit'
+                  variant='outline'
+                  disabled={
+                    isSubmitting ||
+                    (!isEditing && !canEditSensitive) ||
+                    (isEditing && !channelData?.data)
+                  }
+                  onClick={() => {
+                    submitIntentRef.current = null
+                  }}
+                >
+                  {submitLabel}
+                </Button>
+                {!pluginLogin && (
+                  <Button
+                    form='channel-form'
+                    type='submit'
+                    disabled={
+                      isSubmitting ||
+                      (!isEditing && !canEditSensitive) ||
+                      (isEditing && !channelData?.data)
+                    }
+                    onClick={() => {
+                      submitIntentRef.current = 'next'
+                    }}
+                  >
+                    {isSubmitting && (
+                      <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+                    )}
+                    {isEditing
+                      ? '保存并进入下一步'
+                      : '创建渠道并进入下一步'}
+                  </Button>
                 )}
-                {submitLabel}
-              </Button>
+              </>
             )}
           </SheetFooter>
         </SheetContent>
