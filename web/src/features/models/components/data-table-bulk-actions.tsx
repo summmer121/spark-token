@@ -73,7 +73,11 @@ export function DataTableBulkActions<TData>({
 
   return (
     <>
-      <BulkActionsToolbar table={table} entityName='model'>
+      <BulkActionsToolbar
+        table={table}
+        entityName='model'
+        floatingPosition='top'
+      >
         {hasMissingMetadata && (
           <Tooltip>
             <TooltipTrigger

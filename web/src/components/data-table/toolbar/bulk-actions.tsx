@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils'
 type DataTableBulkActionsProps<TData> = {
   table: Table<TData>
   placement?: 'floating' | 'inline'
+  floatingPosition?: 'top' | 'bottom'
   entityName: string
   children: React.ReactNode
 }
@@ -52,6 +53,7 @@ export function DataTableBulkActions<TData>({
   table,
   entityName,
   placement = 'floating',
+  floatingPosition = 'bottom',
   children,
 }: DataTableBulkActionsProps<TData>): React.ReactNode | null {
   const { t } = useTranslation()
@@ -176,7 +178,10 @@ export function DataTableBulkActions<TData>({
         onKeyDown={handleKeyDown}
         className={cn(
           placement === 'floating'
-            ? 'fixed bottom-6 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl transition-all delay-100 duration-300 ease-out hover:scale-105'
+            ? cn(
+                'fixed left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl transition-all delay-100 duration-300 ease-out',
+                floatingPosition === 'top' ? 'top-20' : 'bottom-6'
+              )
             : 'shrink-0 rounded-xl',
           'focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none'
         )}
