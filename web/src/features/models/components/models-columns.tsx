@@ -39,14 +39,10 @@ import {
 } from '@/features/model-pricing/api'
 import { modelPricingDisplay } from '@/features/model-pricing/pricing'
 import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
-import { formatTimestampToDate } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
-import { getNameRuleConfig } from '../constants'
-import { parseModelTags, formatEndpointsDisplay } from '../lib'
 import type { Model } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
-import { DescriptionCell } from './description-cell'
 import { useModels } from './models-provider'
 
 export function useModelsColumns(
@@ -62,7 +58,6 @@ export function useModelsColumns(
     [pricing]
   )
   return useMemo<ColumnDef<Model>[]>(() => {
-    const rules = getNameRuleConfig(t)
     return [
       {
         id: 'select',
@@ -175,17 +170,9 @@ export function useModelsColumns(
                     className='size-6 shrink-0'
                   />
                 </div>
-                {(model.id === 0 || model.name_rule !== 0) && (
-                  <div className='text-muted-foreground mt-1 flex min-w-0 items-center gap-2 text-xs'>
-                    {model.id === 0 && (
-                      <span className='truncate'>{t('Missing metadata')}</span>
-                    )}
-                    {model.name_rule !== 0 && (
-                      <span className='shrink-0'>
-                        {rules[model.name_rule as 0 | 1 | 2 | 3]?.label} ·{' '}
-                        {model.matched_count ?? 0}
-                      </span>
-                    )}
+                {model.id === 0 && (
+                  <div className='text-muted-foreground mt-1 text-xs'>
+                    {t('Missing metadata')}
                   </div>
                 )}
               </div>
@@ -204,13 +191,6 @@ export function useModelsColumns(
             return (
               <span className='text-muted-foreground text-xs'>
                 {t('Super admin')}
-              </span>
-            )
-          }
-          if (row.original.name_rule !== 0) {
-            return (
-              <span className='text-muted-foreground text-xs'>
-                {t('Per matched model')}
               </span>
             )
           }
@@ -278,22 +258,6 @@ export function useModelsColumns(
         },
       },
       {
-        accessorKey: 'tags',
-        header: t('Tags'),
-        size: 180,
-        enableSorting: false,
-        meta: { mobileHidden: true },
-        cell: ({ row }) => (
-          <BadgeListCell
-            expandable
-            max={1}
-            items={parseModelTags(row.original.tags ?? '').map((tag) => (
-              <StatusBadge key={tag} label={tag} variant='neutral' size='sm' />
-            ))}
-          />
-        ),
-      },
-      {
         id: 'actions',
         header: t('Actions'),
         enableSorting: false,
@@ -320,77 +284,6 @@ export function useModelsColumns(
           ) : (
             t('Not listed')
           ),
-      },
-      {
-        accessorKey: 'id',
-        header: t('ID'),
-        cell: ({ row }) => row.original.id || '—',
-        size: 65,
-        meta: { mobileHidden: true },
-      },
-      {
-        accessorKey: 'name_rule',
-        header: t('Match Type'),
-        size: 100,
-        enableSorting: false,
-        cell: ({ row }) =>
-          rules[row.original.name_rule as 0 | 1 | 2 | 3]?.label,
-        meta: { mobileHidden: true },
-      },
-      {
-        accessorKey: 'description',
-        header: t('Description'),
-        size: 180,
-        enableSorting: false,
-        cell: ({ row }) => (
-          <DescriptionCell
-            modelName={row.original.model_name}
-            description={row.original.description ?? ''}
-          />
-        ),
-        meta: { mobileHidden: true },
-      },
-      {
-        accessorKey: 'endpoints',
-        header: t('Custom endpoints'),
-        size: 180,
-        enableSorting: false,
-        cell: ({ row }) => (
-          <BadgeListCell
-            expandable
-            expandLabel={t('Supported endpoints')}
-            items={formatEndpointsDisplay(row.original.endpoints ?? '').map(
-              (endpoint) => (
-                <StatusBadge
-                  key={endpoint}
-                  label={endpoint}
-                  variant='neutral'
-                />
-              )
-            )}
-          />
-        ),
-        meta: { mobileHidden: true },
-      },
-      {
-        accessorKey: 'created_time',
-        header: t('Created'),
-        size: 160,
-        cell: ({ row }) =>
-          row.original.id
-            ? formatTimestampToDate(row.original.created_time)
-            : '—',
-        meta: { mobileHidden: true },
-      },
-      {
-        accessorKey: 'updated_time',
-        header: t('Updated'),
-        size: 160,
-        cell: ({ row }) =>
-          row.original.id
-            ? formatTimestampToDate(row.original.updated_time)
-            : '—',
-        meta: { mobileHidden: true },
       },
     ]
   }, [t, canPrice, priceMap, pricingState, setCurrentRow, setOpen])

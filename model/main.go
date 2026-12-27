@@ -359,7 +359,6 @@ func migrateDB() error {
 		&Model{},
 		&ImageTestTask{},
 		&VideoTestTask{},
-		&Vendor{},
 		&PrefillGroup{},
 		&Setup{},
 		&TwoFA{},

@@ -26,7 +26,6 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ModelsDialogs } from './components/models-dialogs'
 import { ModelsProvider, useModels } from './components/models-provider'
 import { ModelsTable } from './components/models-table'
-import { ModelRoutesPanel } from '@/features/model-routes'
 import { ModelGroupsPanel } from '@/features/model-groups'
 import {
   type ModelsSectionId,
@@ -43,10 +42,6 @@ const SECTION_META: Record<
   metadata: {
     titleKey: 'Model management',
     tabKey: 'Models',
-  },
-  routes: {
-    titleKey: 'Model Routes',
-    tabKey: 'Model Routes',
   },
   groups: {
     titleKey: 'Model Groups',
@@ -98,10 +93,7 @@ function ModelsContent() {
   // 模型页的操作按钮（同步资料/同步价格/价格模式）已移到表格筛选工具栏同一行
   let actions: React.ReactNode = null
   let content = <ModelsTable />
-  if (activeSection === 'routes') {
-    actions = <></>
-    content = <ModelRoutesPanel embedded />
-  } else if (activeSection === 'groups') {
+  if (activeSection === 'groups') {
     actions = <></>
     content = <ModelGroupsPanel embedded />
   }

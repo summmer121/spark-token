@@ -28,11 +28,6 @@ const MODELS_SECTIONS = [
     build: () => null, // Content is rendered directly in the page component
   },
   {
-    id: 'routes',
-    titleKey: 'Model Routes',
-    build: () => null, // Content is rendered directly in the page component
-  },
-  {
     id: 'groups',
     titleKey: 'Model Groups',
     build: () => null, // Content is rendered directly in the page component

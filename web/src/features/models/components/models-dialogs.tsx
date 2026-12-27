@@ -18,21 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useNavigate } from '@tanstack/react-router'
 
-import { DescriptionDialog } from './dialogs/description-dialog'
-import { MissingModelsDialog } from './dialogs/missing-models-dialog'
-import { PrefillGroupManagement } from './dialogs/prefill-group-management'
 import { ModelMutateDrawer } from './drawers/model-mutate-drawer'
 import { useModels } from './models-provider'
 
 export function ModelsDialogs() {
   const navigate = useNavigate()
-  const {
-    open,
-    setOpen,
-    currentRow,
-    descriptionData,
-    setDescriptionData,
-  } = useModels()
+  const { open, setOpen, currentRow } = useModels()
 
   return (
     <>
@@ -55,29 +46,6 @@ export function ModelsDialogs() {
         currentRow={currentRow}
       />
 
-      {/* Missing Models Dialog */}
-      <MissingModelsDialog
-        open={open === 'missing-models'}
-        onOpenChange={(v) => !v && setOpen(null)}
-      />
-
-      <PrefillGroupManagement
-        open={open === 'prefill-groups'}
-        onOpenChange={(v) => !v && setOpen(null)}
-      />
-
-      {/* Description Dialog */}
-      <DescriptionDialog
-        open={open === 'description'}
-        onOpenChange={(v) => {
-          if (!v) {
-            setOpen(null)
-            setDescriptionData(null)
-          }
-        }}
-        modelName={descriptionData?.modelName || ''}
-        description={descriptionData?.description || ''}
-      />
     </>
   )
 }

@@ -92,7 +92,6 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.PUT("/", controller.UpdateOption)
 			optionRoute.GET("/model_pricing", controller.GetModelPricingConfig)
 			optionRoute.PATCH("/model_pricing", controller.UpdateModelPricingConfig)
-			optionRoute.POST("/model_pricing/convert", controller.PreviewModelPricingConversion)
 			optionRoute.POST("/model_pricing/preview", controller.PreviewModelPricing)
 			optionRoute.GET("/channel_affinity_cache", controller.GetChannelAffinityCacheStats)
 			optionRoute.DELETE("/channel_affinity_cache", controller.ClearChannelAffinityCache)
@@ -272,17 +271,6 @@ func SetApiRouter(router *gin.Engine) {
 		planRoute.POST("/reset", middleware.AdminAuth(), controller.ResetPlanSubscription)
 		planRoute.GET("/report", middleware.AdminAuth(), controller.GetPlanUsageReport)
 
-		// 模型路由：对外模型名 → 多后端 + 策略
-		modelRoute := apiRouter.Group("/model-route", middleware.AdminAuth())
-		modelRoute.GET("/list", controller.ListModelRoutes)
-		modelRoute.POST("/save", controller.SaveModelRoute)
-		modelRoute.DELETE("/:id", controller.DeleteModelRoute)
-		modelRoute.POST("/:id/toggle", controller.ToggleModelRoute)
-		modelRoute.GET("/logs", controller.ListModelRouteLogs)
-		modelRoute.GET("/aliases", controller.ListModelAliases)
-		modelRoute.POST("/aliases/save", controller.SaveModelAlias)
-		modelRoute.DELETE("/aliases/:id", controller.DeleteModelAlias)
-
 		// 独立分组管理：分组 → 模型归属
 		modelGroup := apiRouter.Group("/model-group", middleware.AdminAuth())
 		modelGroup.GET("/list", controller.ListModelGroups)
@@ -313,21 +301,6 @@ func SetApiRouter(router *gin.Engine) {
 			systemTaskRoute.GET("/:id", controller.GetSystemTask)
 		}
 
-		// Vendors label the model catalogue; the pricing editor reads them on
-		// every visit, so the routes must exist even though the model square
-		// ordering was removed.
-		vendorRoute := apiRouter.Group("/vendors", middleware.DisableCache(), middleware.AdminAuth())
-		{
-			vendorRoute.GET("/", controller.GetAllVendors)
-			vendorRoute.GET("/search", controller.SearchVendors)
-			vendorRoute.GET("/:id", controller.GetVendorMeta)
-			vendorRoute.POST("/", controller.CreateVendorMeta)
-			vendorRoute.PUT("/", controller.UpdateVendorMeta)
-			vendorRoute.DELETE("/:id", controller.DeleteVendorMeta)
-			vendorRoute.POST("/operations/preview", controller.PreviewVendorOperation)
-			vendorRoute.POST("/operations", controller.ApplyVendorOperation)
-		}
-
 		// Node sync status and instance management back the console's sync
 		// indicator and the system instance panel.
 		systemInfoRoute := apiRouter.Group("/system-info", middleware.DisableCache(), middleware.AdminAuth())
@@ -350,10 +323,7 @@ func SetApiRouter(router *gin.Engine) {
 		modelsRoute := apiRouter.Group("/models")
 		modelsRoute.Use(middleware.AdminAuth())
 		{
-			modelsRoute.GET("/sync_upstream/preview", controller.SyncUpstreamPreview)
-			modelsRoute.POST("/sync_upstream", controller.SyncUpstreamModels)
 			modelsRoute.POST("/delete", controller.BatchDeleteModelMeta)
-			modelsRoute.GET("/missing", controller.GetMissingModels)
 			modelsRoute.GET("/", controller.GetAllModelsMeta)
 			modelsRoute.GET("/search", controller.SearchModelsMeta)
 			modelsRoute.GET("/:id", controller.GetModelMeta)

@@ -5,18 +5,38 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/summmer121/spark-token/common"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-const (
-	NameRuleExact = iota
-	NameRulePrefix
-	NameRuleContains
-	NameRuleSuffix
-)
+var metadataMutationMu sync.Mutex
+
+func metadataTransaction(change func(*gorm.DB) error) error {
+	metadataMutationMu.Lock()
+	defer metadataMutationMu.Unlock()
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := lockMetadataMutation(tx); err != nil {
+			return err
+		}
+		return change(tx)
+	})
+	if err == nil {
+		BumpSyncTopic(SyncTopicModels)
+	}
+	return err
+}
+
+func lockMetadataMutation(tx *gorm.DB) error {
+	anchor := Option{Key: "metadata_sync_lock", Value: ""}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&anchor).Error; err != nil {
+		return err
+	}
+	return lockForUpdate(tx).Where(commonKeyCol+" = ?", anchor.Key).First(&anchor).Error
+}
 
 type ModelSquareState string
 
@@ -38,11 +58,8 @@ type Model struct {
 	Description        string         `json:"description,omitempty" gorm:"type:text"`
 	Icon               string         `json:"icon,omitempty" gorm:"type:varchar(128)"`
 	Tags               string         `json:"tags,omitempty" gorm:"type:varchar(255)"`
-	VendorID           int            `json:"vendor_id,omitempty" gorm:"index"`
-	Endpoints          string         `json:"endpoints,omitempty" gorm:"type:text"`
 	SupportedEndpoints []string       `json:"supported_endpoints,omitempty" gorm:"-"`
 	Status             int            `json:"status" gorm:"default:1"`
-	SyncOfficial       int            `json:"sync_official" gorm:"default:1"`
 	CreatedTime        int64          `json:"created_time" gorm:"bigint"`
 	UpdatedTime        int64          `json:"updated_time" gorm:"bigint"`
 	DeletedAt          gorm.DeletedAt `json:"-" gorm:"index;uniqueIndex:uk_model_name_delete_at,priority:2"`
@@ -50,10 +67,6 @@ type Model struct {
 	BoundChannels []BoundChannel `json:"bound_channels,omitempty" gorm:"-"`
 	EnableGroups  []string       `json:"enable_groups,omitempty" gorm:"-"`
 	QuotaTypes    []int          `json:"quota_types,omitempty" gorm:"-"`
-	NameRule      int            `json:"name_rule" gorm:"default:0"`
-
-	MatchedModels []string `json:"matched_models,omitempty" gorm:"-"`
-	MatchedCount  int      `json:"matched_count,omitempty" gorm:"-"`
 
 	HasMetadata            bool             `json:"has_metadata" gorm:"-"`
 	ConfiguredChannelCount int              `json:"configured_channel_count" gorm:"-"`
@@ -61,114 +74,48 @@ type Model struct {
 	NoPriceDisabled        bool             `json:"no_price_disabled" gorm:"-"`
 }
 
-// MatchesName applies a metadata rule to a concrete channel model name.
+// MatchesName 只支持精确模型名匹配。
 func (mi *Model) MatchesName(name string) bool {
-	switch mi.NameRule {
-	case NameRulePrefix:
-		return strings.HasPrefix(name, mi.ModelName)
-	case NameRuleSuffix:
-		return strings.HasSuffix(name, mi.ModelName)
-	case NameRuleContains:
-		return strings.Contains(name, mi.ModelName)
-	default:
-		return name == mi.ModelName
-	}
+	return name == mi.ModelName
 }
 
-// resolveModelMetadata preserves catalog precedence: exact, prefix, suffix,
-// then contains. The first matching record within a rule type wins.
-func resolveModelMetadata(records []Model, names []string) map[string]*Model {
-	resolved := make(map[string]*Model)
+// resolveModelMetadata returns metadata keyed by exact model name.
+func resolveModelMetadata(records []Model, _ []string) map[string]*Model {
+	resolved := make(map[string]*Model, len(records))
 	for i := range records {
-		if records[i].NameRule == NameRuleExact {
-			resolved[records[i].ModelName] = &records[i]
-		}
-	}
-	for _, rule := range []int{NameRulePrefix, NameRuleSuffix, NameRuleContains} {
-		for i := range records {
-			metadata := &records[i]
-			if metadata.NameRule != rule {
-				continue
-			}
-			for _, name := range names {
-				if _, exists := resolved[name]; !exists && metadata.MatchesName(name) {
-					resolved[name] = metadata
-				}
-			}
-		}
+		resolved[records[i].ModelName] = &records[i]
 	}
 	return resolved
 }
 
-// FillModelSquareStates applies the same metadata policy as the public catalog
-// to live routes, then aggregates concrete models for metadata rule rows.
+// FillModelSquareStates applies catalog visibility to exact model rows.
 func FillModelSquareStates(rows []*Model, configured map[string][]int, connections []ModelConnection) error {
-	var metadata []Model
-	if err := DB.Find(&metadata).Error; err != nil {
-		return err
-	}
-	nameSet := make(map[string]struct{}, len(configured))
-	for name := range configured {
-		nameSet[name] = struct{}{}
-	}
-	for _, row := range rows {
-		if row != nil && row.NameRule == NameRuleExact {
-			nameSet[row.ModelName] = struct{}{}
-		}
-	}
-	names := make([]string, 0, len(nameSet))
-	for name := range nameSet {
-		names = append(names, name)
-	}
-	resolved := resolveModelMetadata(metadata, names)
 	available := make(map[string]bool)
 	for _, connection := range connections {
 		available[connection.Model] = true
 	}
-	states := make(map[string]ModelSquareState, len(names))
-	for _, name := range names {
-		state := ModelSquareUnavailable
-		if policy := resolved[name]; policy != nil && policy.Status != 1 {
-			state = ModelSquareHidden
-		} else if available[name] {
-			state = ModelSquareVisible
-		}
-		states[name] = state
+	metaStatus := make(map[string]int)
+	var metadata []Model
+	if err := DB.Select("model_name", "status").Find(&metadata).Error; err != nil {
+		return err
+	}
+	for _, item := range metadata {
+		metaStatus[item.ModelName] = item.Status
 	}
 	for _, row := range rows {
 		if row == nil {
 			continue
 		}
-		if row.NameRule == NameRuleExact {
-			row.SquareState = states[row.ModelName]
-			continue
+		state := ModelSquareUnavailable
+		if status, ok := metaStatus[row.ModelName]; ok && status != 1 {
+			state = ModelSquareHidden
+		} else if available[row.ModelName] {
+			state = ModelSquareVisible
 		}
-		total, visible, hidden := 0, 0, 0
-		for name := range configured {
-			if !row.MatchesName(name) {
-				continue
-			}
-			total++
-			switch states[name] {
-			case ModelSquareVisible:
-				visible++
-			case ModelSquareHidden:
-				hidden++
-			}
+		if _, ok := configured[row.ModelName]; !ok && !available[row.ModelName] {
+			state = ModelSquareUnavailable
 		}
-		row.SquareState = ModelSquareUnavailable
-		switch {
-		case total == 0:
-			if row.Status != 1 {
-				row.SquareState = ModelSquareHidden
-			}
-		case hidden == total:
-			row.SquareState = ModelSquareHidden
-		case visible == total:
-			row.SquareState = ModelSquareVisible
-		case visible > 0:
-			row.SquareState = ModelSquarePartial
-		}
+		row.SquareState = state
 	}
 	return nil
 }
@@ -189,21 +136,19 @@ func GetConfiguredModelChannels() (map[string][]int, error) {
 }
 
 // SearchModelsWithChannels augments metadata with concrete configured names.
-// Synthetic rows never persist and never affect the public pricing catalog.
-func SearchModelsWithChannels(keyword, vendor, status, syncOfficial string, offset, limit int) ([]*Model, int64, error) {
-	records, _, err := SearchModels(keyword, vendor, status, syncOfficial, 0, -1)
+func SearchModelsWithChannels(keyword, status string, offset, limit int) ([]*Model, int64, error) {
+	records, _, err := SearchModels(keyword, status, 0, -1)
 	if err != nil {
 		return nil, 0, err
 	}
 	_, filterStatus := parseModelStatusFilter(status)
-	_, filterSync := parseModelSyncFilter(syncOfficial)
-	if !filterStatus && !filterSync && (vendor == "" || vendor == "0") {
+	if !filterStatus {
 		configured, err := GetConfiguredModelChannels()
 		if err != nil {
 			return nil, 0, err
 		}
 		var exactNames []string
-		if err := DB.Model(&Model{}).Where("name_rule = ?", NameRuleExact).Pluck("model_name", &exactNames).Error; err != nil {
+		if err := DB.Model(&Model{}).Pluck("model_name", &exactNames).Error; err != nil {
 			return nil, 0, err
 		}
 		for _, name := range exactNames {
@@ -217,11 +162,9 @@ func SearchModelsWithChannels(keyword, vendor, status, syncOfficial string, offs
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			records = append(records, &Model{ModelName: name, NameRule: NameRuleExact})
+			records = append(records, &Model{ModelName: name})
 		}
 	}
-	// Keep one row per model name so the model list never shows the same
-	// model name twice; prefer persisted metadata over an empty shell row.
 	unique := make([]*Model, 0, len(records))
 	indexByName := make(map[string]int, len(records))
 	for _, record := range records {
@@ -254,17 +197,14 @@ func SearchModelsWithChannels(keyword, vendor, status, syncOfficial string, offs
 
 func (mi *Model) Insert() error {
 	return metadataTransaction(func(tx *gorm.DB) error {
-		if err := validateModelVendor(tx, mi.VendorID); err != nil {
-			return err
-		}
 		now := common.GetTimestamp()
 		mi.CreatedTime, mi.UpdatedTime = now, now
-		status, syncOfficial := mi.Status, mi.SyncOfficial
+		status := mi.Status
 		if err := tx.Create(mi).Error; err != nil {
 			return err
 		}
-		mi.Status, mi.SyncOfficial = status, syncOfficial
-		return tx.Model(&Model{}).Where("id = ?", mi.Id).Updates(map[string]any{"status": status, "sync_official": syncOfficial}).Error
+		mi.Status = status
+		return tx.Model(&Model{}).Where("id = ?", mi.Id).Update("status", status).Error
 	})
 }
 
@@ -279,12 +219,9 @@ func IsModelNameDuplicated(id int, name string) (bool, error) {
 
 func (mi *Model) Update() error {
 	return metadataTransaction(func(tx *gorm.DB) error {
-		if err := validateModelVendor(tx, mi.VendorID); err != nil {
-			return err
-		}
 		mi.UpdatedTime = common.GetTimestamp()
 		return tx.Model(&Model{}).Where("id = ?", mi.Id).
-			Select("model_name", "description", "icon", "tags", "vendor_id", "endpoints", "status", "sync_official", "name_rule", "updated_time").Updates(mi).Error
+			Select("model_name", "status", "updated_time").Updates(mi).Error
 	})
 }
 
@@ -328,9 +265,6 @@ func DeleteModelMetadata(ids []int, removeFromChannels, removePricing bool) (Mod
 			return errors.New("selected models changed; reload before deleting")
 		}
 		for _, record := range records {
-			if removeFromChannels && record.NameRule != NameRuleExact {
-				return errors.New("only exact-match models can be removed from channels")
-			}
 			names[record.ModelName] = struct{}{}
 		}
 		if removeFromChannels {
@@ -406,26 +340,8 @@ func DeleteModelMetadata(ids []int, removeFromChannels, removePricing bool) (Mod
 	return result, nil
 }
 
-func GetVendorModelCounts() (map[int64]int64, error) {
-	var stats []struct {
-		VendorID int64
-		Count    int64
-	}
-	if err := DB.Model(&Model{}).
-		Select("vendor_id as vendor_id, count(*) as count").
-		Group("vendor_id").
-		Scan(&stats).Error; err != nil {
-		return nil, err
-	}
-	m := make(map[int64]int64, len(stats))
-	for _, s := range stats {
-		m[s.VendorID] = s.Count
-	}
-	return m, nil
-}
-
 func GetAllModels(offset int, limit int) ([]*Model, error) {
-	models, _, err := SearchModels("", "", "", "", offset, limit)
+	models, _, err := SearchModels("", "", offset, limit)
 	return models, err
 }
 
@@ -502,25 +418,15 @@ func GetPreferredModelOwnerChannelTypes(modelNames []string, groups []string) (m
 	return result, nil
 }
 
-func SearchModels(keyword string, vendor string, status string, syncOfficial string, offset int, limit int) ([]*Model, int64, error) {
+func SearchModels(keyword string, status string, offset int, limit int) ([]*Model, int64, error) {
 	var models []*Model
 	db := DB.Model(&Model{})
 	if keyword != "" {
 		like := "%" + keyword + "%"
-		db = db.Where("model_name LIKE ? OR description LIKE ? OR tags LIKE ?", like, like, like)
-	}
-	if vendor != "" {
-		if vid, err := strconv.Atoi(vendor); err == nil {
-			db = db.Where("models.vendor_id = ?", vid)
-		} else {
-			db = db.Joins("JOIN vendors ON vendors.id = models.vendor_id").Where("vendors.name LIKE ?", "%"+vendor+"%")
-		}
+		db = db.Where("model_name LIKE ?", like)
 	}
 	if statusValue, ok := parseModelStatusFilter(status); ok {
 		db = db.Where("models.status = ?", statusValue)
-	}
-	if syncValue, ok := parseModelSyncFilter(syncOfficial); ok {
-		db = db.Where("models.sync_official = ?", syncValue)
 	}
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
@@ -544,25 +450,6 @@ func parseModelStatusFilter(status string) (value int, ok bool) {
 		return 0, true
 	default:
 		n, err := strconv.Atoi(status)
-		if err != nil {
-			return 0, false
-		}
-		return n, true
-	}
-}
-
-// parseModelSyncFilter maps UI/API sync values to the models.sync_official column.
-// Returns ok=false when no sync filter should be applied.
-func parseModelSyncFilter(syncOfficial string) (value int, ok bool) {
-	switch strings.ToLower(strings.TrimSpace(syncOfficial)) {
-	case "", "all":
-		return 0, false
-	case "yes", "1":
-		return 1, true
-	case "no", "0":
-		return 0, true
-	default:
-		n, err := strconv.Atoi(syncOfficial)
 		if err != nil {
 			return 0, false
 		}

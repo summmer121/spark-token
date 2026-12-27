@@ -34,7 +34,6 @@ import { getModels, searchModels } from '../api'
 import { DEFAULT_PAGE_SIZE } from '../constants'
 import { modelsQueryKeys } from '../lib'
 import { DataTableBulkActions } from './data-table-bulk-actions'
-import { ModelsPrimaryButtons } from './models-primary-buttons'
 import { PricingPresetsButton } from '@/features/model-pricing/presets-dialog'
 import { useModelsColumns } from './models-columns'
 
@@ -118,9 +117,7 @@ export function ModelsTable() {
 
   // Columns configuration
   const pricingQuery = useModelPricing(
-    models
-      .filter((item) => item.name_rule === 0)
-      .map((item) => item.model_name),
+    models.map((item) => item.model_name),
     models.length > 0
   )
   let pricingState: 'loading' | 'error' | undefined
@@ -135,14 +132,6 @@ export function ModelsTable() {
       model.id > 0 ? `metadata:${model.id}` : `channel:${model.model_name}`,
     columns,
     totalCount,
-    initialColumnVisibility: {
-      description: false,
-      id: false,
-      name_rule: false,
-      endpoints: false,
-      created_time: false,
-      updated_time: false,
-    },
     columnFilters,
     pagination,
     globalFilter,
@@ -189,7 +178,6 @@ export function ModelsTable() {
         customSearch: null,
         preActions: (
           <div className='flex flex-wrap items-center gap-2'>
-            <ModelsPrimaryButtons />
             <PricingPresetsButton />
           </div>
         ),

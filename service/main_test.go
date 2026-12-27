@@ -59,7 +59,6 @@ func setupTestDatabase() error {
 		&model.AuditLog{},
 		&model.QuotaData{},
 		&model.Model{},
-		&model.Vendor{},
 		&model.PrefillGroup{},
 		&model.Setup{},
 		&model.PerfMetric{},

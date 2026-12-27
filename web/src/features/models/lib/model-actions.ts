@@ -23,7 +23,6 @@ import { toast } from 'sonner'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { updateModelStatus } from '../api'
-import { invalidateVendorData } from '../vendor-api'
 
 // ============================================================================
 // Model Status Actions
@@ -34,14 +33,13 @@ import { invalidateVendorData } from '../vendor-api'
  */
 export async function handleEnableModel(
   id: number,
-  queryClient?: QueryClient,
+  _queryClient?: QueryClient,
   onSuccess?: () => void
 ): Promise<void> {
   try {
     const response = await updateModelStatus(id, 1)
     if (response.success) {
       toast.success(i18next.t('Model is now listed'))
-      if (queryClient) await invalidateVendorData(queryClient)
       onSuccess?.()
     } else {
       handleServerError(
@@ -59,14 +57,13 @@ export async function handleEnableModel(
  */
 export async function handleDisableModel(
   id: number,
-  queryClient?: QueryClient,
+  _queryClient?: QueryClient,
   onSuccess?: () => void
 ): Promise<void> {
   try {
     const response = await updateModelStatus(id, 0)
     if (response.success) {
       toast.success(i18next.t('Model is no longer listed'))
-      if (queryClient) await invalidateVendorData(queryClient)
       onSuccess?.()
     } else {
       handleServerError(
@@ -88,13 +85,13 @@ export async function handleDisableModel(
 export async function handleToggleModelStatus(
   id: number,
   currentStatus: number,
-  queryClient?: QueryClient,
+  _queryClient?: QueryClient,
   onSuccess?: () => void
 ): Promise<void> {
   if (currentStatus === 1) {
-    await handleDisableModel(id, queryClient, onSuccess)
+    await handleDisableModel(id, _queryClient, onSuccess)
   } else {
-    await handleEnableModel(id, queryClient, onSuccess)
+    await handleEnableModel(id, _queryClient, onSuccess)
   }
 }
 
@@ -107,7 +104,7 @@ export async function handleToggleModelStatus(
  */
 export async function handleBatchEnableModels(
   ids: number[],
-  queryClient?: QueryClient,
+  _queryClient?: QueryClient,
   onSuccess?: () => void
 ): Promise<void> {
   if (ids.length === 0) {
@@ -136,7 +133,6 @@ export async function handleBatchEnableModels(
           count: successCount,
         })
       )
-      if (queryClient) await invalidateVendorData(queryClient)
       onSuccess?.()
     }
 
@@ -155,7 +151,7 @@ export async function handleBatchEnableModels(
  */
 export async function handleBatchDisableModels(
   ids: number[],
-  queryClient?: QueryClient,
+  _queryClient?: QueryClient,
   onSuccess?: () => void
 ): Promise<void> {
   if (ids.length === 0) {
@@ -184,7 +180,6 @@ export async function handleBatchDisableModels(
           count: successCount,
         })
       )
-      if (queryClient) await invalidateVendorData(queryClient)
       onSuccess?.()
     }
 

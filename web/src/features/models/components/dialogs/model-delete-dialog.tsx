@@ -33,7 +33,6 @@ import { createServerError, getServerMessage } from '@/lib/server-error-message'
 
 import { deleteModel, deleteModels } from '../../api'
 import type { Model } from '../../types'
-import { invalidateVendorData } from '../../vendor-api'
 
 interface ModelDeleteDialogProps {
   models: Pick<Model, 'id' | 'model_name' | 'name_rule'>[]
@@ -73,7 +72,6 @@ export function ModelDeleteDialog(props: ModelDeleteDialogProps) {
       return response.data
     },
     onSuccess: async (result) => {
-      await invalidateVendorData(client)
       if (removePricing) await invalidateModelPricing(client)
       if (removeFromChannels) {
         await client.invalidateQueries({ queryKey: ['channels'] })

@@ -14,15 +14,15 @@ import (
 
 // GetAllModelsMeta 获取模型列表（分页）
 func GetAllModelsMeta(c *gin.Context) {
-	listModelsMeta(c, "", "")
+	listModelsMeta(c, "")
 }
 
 // SearchModelsMeta 搜索模型列表
 func SearchModelsMeta(c *gin.Context) {
-	listModelsMeta(c, c.Query("keyword"), c.Query("vendor"))
+	listModelsMeta(c, c.Query("keyword"))
 }
 
-func listModelsMeta(c *gin.Context, keyword, vendor string) {
+func listModelsMeta(c *gin.Context, keyword string) {
 	squareState := model.ModelSquareState(c.Query("square_state"))
 	switch squareState {
 	case "", model.ModelSquareVisible, model.ModelSquareUnavailable, model.ModelSquareHidden, model.ModelSquarePartial:
@@ -46,7 +46,7 @@ func listModelsMeta(c *gin.Context, keyword, vendor string) {
 	if c.Query("include_channel_models") == "true" {
 		search = model.SearchModelsWithChannels
 	}
-	modelsMeta, total, err := search(keyword, vendor, c.Query("status"), c.Query("sync_official"), offset, limit)
+	modelsMeta, total, err := search(keyword, c.Query("status"), offset, limit)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -71,15 +71,13 @@ func listModelsMeta(c *gin.Context, keyword, vendor string) {
 		modelsMeta = filtered[start:end]
 	}
 
-	vendorCounts, _ := model.GetVendorModelCounts()
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(modelsMeta)
 	common.ApiSuccess(c, gin.H{
-		"items":         modelsMeta,
-		"total":         total,
-		"page":          pageInfo.GetPage(),
-		"page_size":     pageInfo.GetPageSize(),
-		"vendor_counts": vendorCounts,
+		"items":     modelsMeta,
+		"total":     total,
+		"page":      pageInfo.GetPage(),
+		"page_size": pageInfo.GetPageSize(),
 	})
 }
 
@@ -112,10 +110,6 @@ func CreateModelMeta(c *gin.Context) {
 	}
 	if m.ModelName == "" {
 		common.ApiErrorT(c, "Model name cannot be empty")
-		return
-	}
-	if err := model.ValidateMetadataValues(model.MetadataValues{Endpoints: m.Endpoints, Status: m.Status, NameRule: m.NameRule}); err != nil {
-		common.ApiError(c, err)
 		return
 	}
 	// 名称冲突检查
@@ -175,11 +169,7 @@ func UpdateModelMeta(c *gin.Context) {
 			common.ApiErrorT(c, "Model name cannot be empty")
 			return
 		}
-		if err := model.ValidateMetadataValues(model.MetadataValues{Endpoints: m.Endpoints, Status: m.Status, NameRule: m.NameRule}); err != nil {
-			common.ApiError(c, err)
-			return
-		}
-		if m.Status == 1 && m.NameRule == model.NameRuleExact && !model.IsModelPriced(m.ModelName) {
+		if m.Status == 1 && !model.IsModelPriced(m.ModelName) {
 			common.ApiErrorT(c, "模型未配置价格，已处于无价格禁用状态，请先补充模型定价")
 			return
 		}
@@ -260,19 +250,7 @@ func modelNoPriceDisabled(metadata *model.Model) bool {
 	if metadata == nil {
 		return false
 	}
-	if metadata.NameRule == model.NameRuleExact {
-		return !model.IsModelPriced(metadata.ModelName)
-	}
-	names := metadata.MatchedModels
-	if len(names) == 0 {
-		return !model.IsModelPriced(metadata.ModelName)
-	}
-	for _, name := range names {
-		if model.IsModelPriced(name) {
-			return false
-		}
-	}
-	return true
+	return !model.IsModelPriced(metadata.ModelName)
 }
 
 // enrichModels keeps configured endpoints intact and derives connections from
@@ -316,7 +294,6 @@ func enrichModels(models []*model.Model) error {
 			continue
 		}
 		channels := make(map[int]model.BoundChannel)
-		names := make(map[string]bool)
 		endpoints := make(map[string]bool)
 		quotas := make(map[int]bool)
 		for _, connection := range connections {
@@ -324,7 +301,6 @@ func enrichModels(models []*model.Model) error {
 			if !metadata.MatchesName(name) {
 				continue
 			}
-			names[name] = true
 			channels[connection.ChannelId] = model.BoundChannel{Name: connection.ChannelName, Type: connection.ChannelType}
 			for _, endpoint := range model.GetModelSupportEndpointTypes(name) {
 				endpoints[string(endpoint)] = true
@@ -337,7 +313,6 @@ func enrichModels(models []*model.Model) error {
 		metadata.EnableGroups = nil
 		metadata.SupportedEndpoints = nil
 		metadata.QuotaTypes = nil
-		metadata.MatchedModels = nil
 		for _, channel := range channels {
 			metadata.BoundChannels = append(metadata.BoundChannels, channel)
 		}
@@ -366,13 +341,6 @@ func enrichModels(models []*model.Model) error {
 		sort.Strings(metadata.EnableGroups)
 		sort.Strings(metadata.SupportedEndpoints)
 		sort.Ints(metadata.QuotaTypes)
-		if metadata.NameRule != model.NameRuleExact {
-			for name := range names {
-				metadata.MatchedModels = append(metadata.MatchedModels, name)
-			}
-			sort.Strings(metadata.MatchedModels)
-			metadata.MatchedCount = len(names)
-		}
 		metadata.NoPriceDisabled = modelNoPriceDisabled(metadata)
 	}
 	return nil
