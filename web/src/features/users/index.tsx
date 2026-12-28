@@ -1098,9 +1098,11 @@ export function UsersPage() {
         {label}
       </DropdownMenuTrigger>
       <DropdownMenuContent align='start' className='w-44'>
-        <DropdownMenuLabel className='max-w-40 truncate'>
-          {u.username}
-        </DropdownMenuLabel>
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className='max-w-40 truncate'>
+            {u.username}
+          </DropdownMenuLabel>
+        </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => setKeysUser(u)}>
           查看密钥
