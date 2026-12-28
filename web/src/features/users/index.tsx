@@ -1092,7 +1092,6 @@ export function UsersPage() {
             type='button'
             className='hover:text-primary max-w-full cursor-pointer truncate text-left font-medium hover:underline'
             title='联动查看该用户关联页面'
-            onClick={(event) => event.stopPropagation()}
           />
         }
       >
