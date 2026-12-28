@@ -139,6 +139,44 @@ func DeleteBenchmark(id int) error {
 	return err
 }
 
+// RetryBenchmark clears the previous run results and resets a finished task
+// so it can be executed again with the same configuration.
+func RetryBenchmark(id int) (*Benchmark, error) {
+	if id <= 0 {
+		return nil, errors.New("invalid benchmark id")
+	}
+	var result Benchmark
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.First(&result, "id = ?", id).Error; err != nil {
+			return err
+		}
+		if result.Status == BenchmarkStatusRunning {
+			return errors.New("压测任务正在运行")
+		}
+		if err := tx.Where("benchmark_id = ?", id).Delete(&BenchmarkPoint{}).Error; err != nil {
+			return err
+		}
+		now := common.GetTimestamp()
+		if err := tx.Model(&Benchmark{}).Where("id = ?", id).Updates(map[string]any{
+			"status":           BenchmarkStatusRunning,
+			"error":            "",
+			"stop_reason":      "",
+			"best_concurrency": 0,
+			"best_output_tps":  0,
+			"summary":          "",
+			"started_at":       now,
+			"finished_at":      0,
+		}).Error; err != nil {
+			return err
+		}
+		return tx.First(&result, "id = ?", id).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 func CreateBenchmarkPoint(p *BenchmarkPoint) error {
 	if p == nil {
 		return errors.New("benchmark point is nil")

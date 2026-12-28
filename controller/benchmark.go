@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/model"
 	"github.com/summmer121/spark-token/service"
-	"github.com/gin-gonic/gin"
 )
 
 type benchmarkPayload struct {
@@ -184,6 +184,55 @@ func CreateBenchmark(c *gin.Context) {
 	}
 	service.StartBenchmarkRun(benchmark)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": benchmark})
+}
+
+func RetryBenchmark(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "id 不合法"})
+		return
+	}
+	benchmark, err := model.GetBenchmarkById(id)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "压测任务不存在"})
+		return
+	}
+	if benchmark.Status == model.BenchmarkStatusRunning || service.IsBenchmarkRunning(id) {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "任务正在运行，无需重新测试"})
+		return
+	}
+	running, err := model.HasRunningBenchmark()
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if running {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "已有压测任务正在运行，请等待完成或取消后再重新测试"})
+		return
+	}
+	channel, err := model.GetChannelById(benchmark.ChannelId, false)
+	if err != nil || channel == nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "渠道不存在或已删除"})
+		return
+	}
+	found := false
+	for _, name := range channel.GetModels() {
+		if strings.TrimSpace(name) == benchmark.ModelName {
+			found = true
+			break
+		}
+	}
+	if !found {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "该渠道已不包含这个模型"})
+		return
+	}
+	updated, err := model.RetryBenchmark(id)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	service.StartBenchmarkRun(updated)
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": updated})
 }
 
 func CancelBenchmark(c *gin.Context) {

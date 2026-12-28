@@ -284,6 +284,7 @@ func SetApiRouter(router *gin.Engine) {
 		benchmarkRoute.GET("/:id", controller.GetBenchmark)
 		benchmarkRoute.POST("/", controller.CreateBenchmark)
 		benchmarkRoute.POST("/:id/cancel", controller.CancelBenchmark)
+		benchmarkRoute.POST("/:id/retry", controller.RetryBenchmark)
 		benchmarkRoute.DELETE("/:id", controller.DeleteBenchmark)
 		planRoute.GET("/quota-overview", middleware.AdminAuth(), controller.GetPlanQuotaOverview)
 		planRoute.GET("/billing-overview", middleware.AdminAuth(), controller.GetBillingOverview)

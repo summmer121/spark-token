@@ -112,6 +112,15 @@ export async function cancelBenchmark(id: number) {
   return res.data
 }
 
+export async function retryBenchmark(id: number) {
+  const res = await api.post<{
+    success: boolean
+    data?: Benchmark
+    message?: string
+  }>(`/api/benchmark/${id}/retry`)
+  return res.data
+}
+
 export async function deleteBenchmark(id: number) {
   const res = await api.delete<{ success: boolean; message?: string }>(
     `/api/benchmark/${id}`

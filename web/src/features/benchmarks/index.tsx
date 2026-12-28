@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dayjs from 'dayjs'
-import { Gauge, Loader2, Plus, Trash2, X } from 'lucide-react'
+import { Gauge, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Badge } from '@/components/ui/badge'
@@ -12,6 +12,7 @@ import {
   cancelBenchmark,
   deleteBenchmark,
   fetchBenchmarks,
+  retryBenchmark,
   type Benchmark,
 } from './api'
 import { BenchmarkCreateDialog } from './benchmark-create'
@@ -49,6 +50,7 @@ export function BenchmarkPage() {
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [detailId, setDetailId] = useState<number | null>(null)
+  const [retryingId, setRetryingId] = useState<number | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -91,6 +93,27 @@ export function BenchmarkPage() {
     }
     toast.success('已发送取消请求')
     void load()
+  }
+
+  const handleRetry = async (item: Benchmark) => {
+    if (hasRunning) {
+      toast.error('已有压测任务正在运行，请等待完成或取消后再重新测试')
+      return
+    }
+    setRetryingId(item.id)
+    try {
+      const res = await retryBenchmark(item.id)
+      if (!res.success) {
+        toast.error(res.message ?? '重新测试失败')
+        return
+      }
+      toast.success('已重新开始测试')
+      await load()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '重新测试失败')
+    } finally {
+      setRetryingId(null)
+    }
   }
 
   const handleDelete = async (item: Benchmark) => {
@@ -168,9 +191,26 @@ export function BenchmarkPage() {
                         <X className='mr-1 size-3.5' /> 取消
                       </Button>
                     ) : (
-                      <Button size='icon' variant='ghost' onClick={() => void handleDelete(item)}>
-                        <Trash2 className='size-4' />
-                      </Button>
+                      <>
+                        {item.status === 'failed' && (
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            disabled={hasRunning || retryingId === item.id}
+                            onClick={() => void handleRetry(item)}
+                          >
+                            {retryingId === item.id ? (
+                              <Loader2 className='mr-1 size-3.5 animate-spin' />
+                            ) : (
+                              <RotateCcw className='mr-1 size-3.5' />
+                            )}
+                            重新测试
+                          </Button>
+                        )}
+                        <Button size='icon' variant='ghost' onClick={() => void handleDelete(item)}>
+                          <Trash2 className='size-4' />
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>
