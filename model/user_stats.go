@@ -23,21 +23,19 @@ type UserUsageModelRow struct {
 
 // UserUsageSummary 普通用户用量监控：日 / 周 / 月 + 模型分布。
 type UserUsageSummary struct {
-	Today  UserUsageBucket  `json:"today"`
-	Week   UserUsageBucket  `json:"week"`
-	Month  UserUsageBucket  `json:"month"`
+	Today  UserUsageBucket     `json:"today"`
+	Week   UserUsageBucket     `json:"week"`
+	Month  UserUsageBucket     `json:"month"`
 	Models []UserUsageModelRow `json:"models"`
 }
 
 func queryUserUsageBucket(userId int, start, end int64) UserUsageBucket {
 	bucket := UserUsageBucket{}
-	ids := UserTokenIDs(userId)
-	if len(ids) == 0 {
+	if userId <= 0 {
 		return bucket
 	}
-	query := LOG_DB.Model(&Log{}).
-		Where("logs.type = ?", LogTypeConsume).
-		Where("logs.token_id IN ?", ids)
+	query := scopeLogsToUser(LOG_DB.Model(&Log{}), userId).
+		Where("logs.type = ?", LogTypeConsume)
 	if start > 0 {
 		query = query.Where("logs.created_at >= ?", start)
 	}
@@ -100,6 +98,21 @@ func GetUsersTodayTokenUsage(userIds []int, now int64) map[int]int64 {
 	for _, r := range rows {
 		out[ownerByToken[r.TokenId]] += r.Tokens
 	}
+	// 模型测试日志的 token_id=0，按 playground_user_id 归属。
+	var playgroundRows []struct {
+		PlaygroundUserId int
+		Tokens           int64
+	}
+	if err := LOG_DB.Model(&Log{}).
+		Where("type = ? AND token_id = 0 AND playground_user_id IN ?", LogTypeConsume, userIds).
+		Where("created_at >= ?", cstDayStart(now)).
+		Select("playground_user_id, COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens").
+		Group("playground_user_id").
+		Scan(&playgroundRows).Error; err == nil {
+		for _, r := range playgroundRows {
+			out[r.PlaygroundUserId] += r.Tokens
+		}
+	}
 	return out
 }
 
@@ -117,25 +130,20 @@ func GetUserUsageSummary(userId int, now int64) (*UserUsageSummary, error) {
 	summary.Week = queryUserUsageBucket(userId, weekStart, now+1)
 	summary.Month = queryUserUsageBucket(userId, monthStart, now+1)
 
-	ids := UserTokenIDs(userId)
-	if len(ids) > 0 {
-		var rows []UserUsageModelRow
-		LOG_DB.Model(&Log{}).
-			Where("logs.type = ?", LogTypeConsume).
-			Where("logs.token_id IN ?", ids).
-			Where("logs.created_at >= ?", monthStart).
-			Select("model_name, COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens, COUNT(*) AS requests").
-			Group("model_name").
-			Order("tokens desc").
-			Limit(20).
-			Scan(&rows)
-		if rows != nil {
-			summary.Models = rows
-		}
+	var rows []UserUsageModelRow
+	scopeLogsToUser(LOG_DB.Model(&Log{}), userId).
+		Where("logs.type = ?", LogTypeConsume).
+		Where("logs.created_at >= ?", monthStart).
+		Select("model_name, COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens, COUNT(*) AS requests").
+		Group("model_name").
+		Order("tokens desc").
+		Limit(20).
+		Scan(&rows)
+	if rows != nil {
+		summary.Models = rows
 	}
 	return summary, nil
 }
-
 
 type UserUsageDailyRow struct {
 	Date             string  `json:"date"`
@@ -234,8 +242,7 @@ func GetUserUsageInsights(userId int, days int, now int64) (*UserUsageInsights, 
 		}
 	}
 	modelMap := make(map[string]*UserUsageModelInsight)
-	ids := UserTokenIDs(userId)
-	if len(ids) == 0 {
+	if userId <= 0 {
 		for _, key := range dayOrder {
 			out.Daily = append(out.Daily, *dailyMap[key])
 		}
@@ -252,9 +259,9 @@ func GetUserUsageInsights(userId int, days int, now int64) (*UserUsageInsights, 
 		ModelName        string
 		Other            string
 	}
-	err = LOG_DB.Model(&Log{}).
+	err = scopeLogsToUser(LOG_DB.Model(&Log{}), userId).
 		Select("created_at, COALESCE(prompt_tokens,0) AS prompt_tokens, COALESCE(completion_tokens,0) AS completion_tokens, COALESCE(use_time,0) AS use_time, COALESCE(model_name,'') AS model_name, COALESCE(other,'') AS other").
-		Where("type = ? AND token_id IN ? AND created_at >= ? AND created_at < ?", LogTypeConsume, ids, startTs, endTs).
+		Where("logs.type = ? AND logs.created_at >= ? AND logs.created_at < ?", LogTypeConsume, startTs, endTs).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err

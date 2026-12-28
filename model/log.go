@@ -197,20 +197,22 @@ func sanitizeClickHouseLikePattern(input string) (string, error) {
 }
 
 type Log struct {
-	Id                int    `json:"id" gorm:"index:idx_created_at_id,priority:2"`
-	CreatedAt         int64  `json:"created_at" gorm:"bigint;index:idx_created_at_id,priority:1;index:idx_created_at_type"`
-	Type              int    `json:"type" gorm:"index:idx_created_at_type"`
-	Content           string `json:"content"`
-	TokenName         string `json:"token_name" gorm:"index;default:''"`
-	ModelName         string `json:"model_name" gorm:"index;default:''"`
-	Quota             int    `json:"quota" gorm:"default:0"`
-	PromptTokens      int    `json:"prompt_tokens" gorm:"default:0"`
-	CompletionTokens  int    `json:"completion_tokens" gorm:"default:0"`
-	UseTime           int    `json:"use_time" gorm:"default:0"`
-	IsStream          bool   `json:"is_stream"`
-	ChannelId         int    `json:"channel" gorm:"index"`
-	ChannelName       string `json:"channel_name" gorm:"->"`
-	TokenId           int    `json:"token_id" gorm:"default:0;index"`
+	Id               int    `json:"id" gorm:"index:idx_created_at_id,priority:2"`
+	CreatedAt        int64  `json:"created_at" gorm:"bigint;index:idx_created_at_id,priority:1;index:idx_created_at_type"`
+	Type             int    `json:"type" gorm:"index:idx_created_at_type"`
+	Content          string `json:"content"`
+	TokenName        string `json:"token_name" gorm:"index;default:''"`
+	ModelName        string `json:"model_name" gorm:"index;default:''"`
+	Quota            int    `json:"quota" gorm:"default:0"`
+	PromptTokens     int    `json:"prompt_tokens" gorm:"default:0"`
+	CompletionTokens int    `json:"completion_tokens" gorm:"default:0"`
+	UseTime          int    `json:"use_time" gorm:"default:0"`
+	IsStream         bool   `json:"is_stream"`
+	ChannelId        int    `json:"channel" gorm:"index"`
+	ChannelName      string `json:"channel_name" gorm:"->"`
+	TokenId          int    `json:"token_id" gorm:"default:0;index"`
+	// PlaygroundUserId 仅用于模型测试（临时 Key token_id=0）日志归属，避免“平台测试”记录无法计入个人用量。
+	PlaygroundUserId  int    `json:"playground_user_id,omitempty" gorm:"default:0;index:idx_logs_playground_user_id"`
 	Group             string `json:"group" gorm:"index"`
 	Ip                string `json:"ip" gorm:"index;default:''"`
 	RequestId         string `json:"request_id,omitempty" gorm:"type:varchar(64);index:idx_logs_request_id;default:''"`
@@ -485,6 +487,10 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	otherStr := other.JSONString()
 	// 记录 IP 由管理员统一控制，默认全开；不再读取用户级开关
 	needRecordIp := true
+	playgroundUserId := 0
+	if isPlayground && params.TokenId == 0 {
+		playgroundUserId = userId
+	}
 	log := &Log{
 		CreatedAt:        createdAt,
 		Type:             LogTypeConsume,
@@ -496,6 +502,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		Quota:            params.Quota,
 		ChannelId:        params.ChannelId,
 		TokenId:          params.TokenId,
+		PlaygroundUserId: playgroundUserId,
 		UseTime:          params.UseTimeSeconds,
 		IsStream:         params.IsStream,
 		Group:            params.Group,
@@ -851,14 +858,17 @@ type Stat struct {
 }
 
 func SumUsedQuota(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, modelRouteId string, callKind string, isStream string) (stat Stat, err error) {
-	tx := LOG_DB.Table("logs").Where("token_id > 0").Select("COALESCE(sum(quota), 0) quota")
+	tx := LOG_DB.Table("logs").Select("COALESCE(sum(quota), 0) quota")
 
 	// 为rpm和tpm创建单独的查询
-	rpmTpmQuery := LOG_DB.Table("logs").Where("token_id > 0").Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
-	// 普通用户的统计必须限制在自己名下的密钥，否则会泄露全局用量/RPM/TPM。
+	rpmTpmQuery := LOG_DB.Table("logs").Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
+	// 普通用户的统计必须限制在自己的密钥/模型测试，否则会泄露全局用量/RPM/TPM。
 	if userId > 0 {
 		tx = scopeLogsToUser(tx, userId)
 		rpmTpmQuery = scopeLogsToUser(rpmTpmQuery, userId)
+	} else {
+		tx = tx.Where("token_id > 0")
+		rpmTpmQuery = rpmTpmQuery.Where("token_id > 0")
 	}
 
 	// 密钥即用户：用户名筛选同时匹配历史快照名与当前密钥名。
@@ -1092,13 +1102,19 @@ func UserTokenIDs(userId int) []int {
 	return ids
 }
 
-// scopeLogsToUser 把日志查询限定在该用户名下的密钥。
-func scopeLogsToUser(tx *gorm.DB, userId int) *gorm.DB {
+// userLogScopeWhere 返回用户日志归属条件：名下密钥的日志，或该用户发起的模型测试日志。
+func userLogScopeWhere(userId int) (string, []any) {
 	ids := UserTokenIDs(userId)
 	if len(ids) == 0 {
-		return tx.Where("1 = 0")
+		return "logs.token_id = 0 AND logs.playground_user_id = ?", []any{userId}
 	}
-	return tx.Where("logs.token_id IN ?", ids)
+	return "(logs.token_id IN ? OR (logs.token_id = 0 AND logs.playground_user_id = ?))", []any{ids, userId}
+}
+
+// scopeLogsToUser 把日志查询限定在该用户名下的密钥或该用户发起的模型测试。
+func scopeLogsToUser(tx *gorm.DB, userId int) *gorm.DB {
+	cond, args := userLogScopeWhere(userId)
+	return tx.Where(cond, args...)
 }
 
 // HideUserLogContent 普通用户日志不允许看到输入输出内容与请求详情入口。
