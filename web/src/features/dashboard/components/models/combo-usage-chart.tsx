@@ -615,6 +615,7 @@ export function ComboUsageChart({
                   xs.length <= 16 ? 1 : Math.max(1, Math.ceil(xs.length / 10))
                 if (index % step !== 0 && index !== xs.length - 1) return null
                 const long = x.length > 8
+                const clickable = !multiLine && !!onSelectX
                 return (
                   <text
                     key={`x-${x}`}
@@ -626,7 +627,17 @@ export function ComboUsageChart({
                         ? `rotate(-28 ${xForIndex(index)} ${bottomY + 14})`
                         : undefined
                     }
-                    style={axisLabelStyle}
+                    className={clickable ? 'cursor-pointer' : undefined}
+                    onClick={(event) => {
+                      if (!clickable) return
+                      event.stopPropagation()
+                      onSelectX(x)
+                    }}
+                    style={
+                      selectedX === x
+                        ? { ...axisLabelStyle, fill: 'var(--primary)', fontWeight: 600 }
+                        : axisLabelStyle
+                    }
                   >
                     {x}
                   </text>
