@@ -31,7 +31,8 @@ import { SettingsSection } from '../components/settings-section'
 import { useSettingsForm } from '../hooks/use-settings-form'
 import { useUpdateOption } from '../hooks/use-update-option'
 
-const MAX_LOGO_FILE_BYTES = 512 * 1024
+const MAX_LOGO_FILE_BYTES = 5 * 1024 * 1024
+const MAX_LOGO_DATA_URL_CHARS = 7_000_000
 const ALLOWED_LOGO_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -50,7 +51,7 @@ const brandingSchema = z.object({
   Logo: z
     .string()
     .trim()
-    .max(2_000_000, { error: 'Logo is too large' })
+    .max(MAX_LOGO_DATA_URL_CHARS, { error: 'Logo image must be 5 MB or smaller' })
     .refine(
       (value) =>
         value === '' ||
@@ -103,7 +104,7 @@ export function BrandingSection({ defaultValues }: BrandingSectionProps) {
       return
     }
     if (file.size > MAX_LOGO_FILE_BYTES) {
-      toast.error(t('Logo image must be 512 KB or smaller'))
+      toast.error(t('Logo image must be 5 MB or smaller'))
       return
     }
     const reader = new FileReader()
@@ -159,7 +160,7 @@ export function BrandingSection({ defaultValues }: BrandingSectionProps) {
                 <p className='text-sm font-medium'>{t('Logo')}</p>
                 <p className='text-muted-foreground text-xs'>
                   {t(
-                    'Upload a square image (recommended 128×128) or paste an image URL.'
+                    'Upload a square image (recommended 128×128, max 5 MB) or paste an image URL.'
                   )}
                 </p>
               </div>

@@ -175,7 +175,7 @@ func UpdateOption(c *gin.Context) {
 		option.Value = name
 	case "Logo":
 		logo := strings.TrimSpace(option.Value.(string))
-		if len(logo) > 2_000_000 ||
+		if len(logo) > 7_000_000 ||
 			(logo != "" && !strings.HasPrefix(logo, "/") && !strings.HasPrefix(logo, "http://") && !strings.HasPrefix(logo, "https://") && !strings.HasPrefix(logo, "data:image/")) {
 			common.ApiErrorT(c, "Invalid parameters")
 			return
