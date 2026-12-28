@@ -149,7 +149,7 @@ export function MyKeysCard() {
       {
         id: 'actions',
         header: () => <span className='block text-right'>操作</span>,
-        size: 100,
+        size: 120,
         enableSorting: false,
         enableHiding: false,
         meta: { label: '操作', mobileHidden: true },

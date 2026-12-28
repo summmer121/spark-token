@@ -54,7 +54,11 @@ function getColumnWidth<TData>(
   totalSize: number
 ) {
   if (isContentSizedColumn(columnId)) {
-    return '1%'
+    // 固定布局下 '1%' 会被压成十几像素，导致操作列（尤其最后一列）显示不全；
+    // 改为使用列定义里的 size，保留内容的自适应意图同时保证最小可点击宽度。
+    return table.options.enableColumnResizing === true
+      ? `${columnSize}px`
+      : '1%'
   }
 
   if (table.options.enableColumnResizing === true) {

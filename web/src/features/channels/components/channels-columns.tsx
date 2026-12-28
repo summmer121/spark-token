@@ -1281,6 +1281,7 @@ export function useChannelsColumns(
       {
         id: 'actions',
         header: () => t('Actions'),
+        size: 180,
         cell: ({ row }) => {
           // Check if this is a tag row (has children)
           const isTagRow = isTagAggregateRow(row.original)

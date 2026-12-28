@@ -226,7 +226,7 @@ const COLUMN_DEFS: ColumnDef[] = [
   { id: 'plan', label: '套餐', minWidth: 100 },
   { id: 'created_at', label: '创建时间', minWidth: 150 },
   { id: 'plan_expires_at', label: '到期时间', minWidth: 150 },
-  { id: 'actions', label: '操作', align: 'right', hideable: false, minWidth: 170 },
+  { id: 'actions', label: '操作', align: 'right', hideable: false, minWidth: 230 },
 ]
 
 const CHECKBOX_COL_WIDTH = 40
@@ -254,7 +254,17 @@ function loadColumnWidths(): Record<string, number> {
     if (raw) {
       const parsed = JSON.parse(raw)
       if (parsed && typeof parsed === 'object') {
-        return parsed as Record<string, number>
+        const mins = new Map(COLUMN_DEFS.map((d) => [d.id, d.minWidth]))
+        const normalized: Record<string, number> = {}
+        for (const [id, value] of Object.entries(parsed)) {
+          const min = mins.get(id as ColumnId)
+          if (min === undefined) continue
+          const width = Number(value)
+          if (Number.isFinite(width) && width > 0) {
+            normalized[id] = Math.max(min, width)
+          }
+        }
+        return normalized
       }
     }
   } catch {
@@ -601,7 +611,8 @@ export function UsersPage() {
   const tableWidth = useMemo(() => {
     if (!fixedLayout) return undefined
     return visibleColumns.reduce(
-      (sum, col) => sum + (colWidths[col.id] ?? col.minWidth),
+      (sum, col) =>
+        sum + Math.max(colWidths[col.id] ?? col.minWidth, col.minWidth),
       CHECKBOX_COL_WIDTH
     )
   }, [fixedLayout, visibleColumns, colWidths])
@@ -1691,7 +1702,12 @@ export function UsersPage() {
                   {visibleColumns.map((col) => (
                     <col
                       key={col.id}
-                      style={{ width: colWidths[col.id] ?? col.minWidth }}
+                      style={{
+                        width: Math.max(
+                          colWidths[col.id] ?? col.minWidth,
+                          col.minWidth
+                        ),
+                      }}
                     />
                   ))}
                 </colgroup>
