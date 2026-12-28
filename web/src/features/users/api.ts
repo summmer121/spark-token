@@ -151,6 +151,13 @@ export async function resetAdminUserPassword(id: number, password?: string) {
   return body.data as { password: string }
 }
 
+export async function resetAdminUserKey(id: number) {
+  const res = await api.post(`/api/user/admin/${id}/reset-key`)
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '重置失败')
+  return body.data as { id: number; key: string }
+}
+
 export type ImportUserRow = {
   username: string
   display_name?: string

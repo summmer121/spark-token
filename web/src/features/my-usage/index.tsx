@@ -172,10 +172,14 @@ function UsageProgress({ pct, tone }: { pct: number; tone: 'ok' | 'warn' | 'dang
 /** 用户进入面板时的重点提醒：当前套餐 / Token 包 / 钱包余额使用情况 */
 function PlanUsageReminder({
   billing,
+  packTotal,
+  packUsed,
   packRemaining,
   loading,
 }: {
   billing?: TokenSnapshot | null
+  packTotal: number
+  packUsed: number
   packRemaining: number
   loading: boolean
 }) {
@@ -197,6 +201,7 @@ function PlanUsageReminder({
     billing && billing.token_pack_total > 0
       ? billing.token_pack_used / billing.token_pack_total
       : 0
+  const addonPct = packTotal > 0 ? Math.min(1, Math.max(0, packUsed / packTotal)) : 0
   const walletUsd =
     billing?.wallet_balance_usd ??
     (billing ? billing.wallet_balance / 500000 : 0)
@@ -292,45 +297,88 @@ function PlanUsageReminder({
               </div>
               {windows.length === 0 ? (
                 <div className='text-muted-foreground text-xs'>当前套餐未配置窗口限额。</div>
-              ) : (
-                <div className='grid gap-3 sm:grid-cols-2'>
-                  {windows.map((w) => {
-                    const pct = w.limit > 0 ? w.used / w.limit : 0
-                    const wTone = pct >= 1 ? 'danger' : pct >= 0.8 ? 'warn' : 'ok'
-                    const remaining = Math.max(0, w.limit - w.used)
-                    return (
-                      <div key={w.kind} className='bg-background/70 rounded-lg border px-3 py-2'>
-                        <div className='flex items-center justify-between gap-2 text-xs'>
-                          <span className='font-medium'>
-                            {WINDOW_LABEL[w.kind] ?? w.kind}
-                          </span>
-                          <span className={wTone === 'danger' ? 'text-destructive font-semibold' : wTone === 'warn' ? 'font-semibold text-amber-600' : 'text-muted-foreground'}>
-                            {(pct * 100).toFixed(0)}%
-                          </span>
-                        </div>
-                        <UsageProgress pct={pct} tone={wTone} />
-                        <div className='text-muted-foreground mt-1 flex flex-wrap justify-between gap-x-2 text-[11px]'>
-                          <span className='tabular-nums'>
-                            已用 {fmtTokens(w.used)} / {fmtTokens(w.limit)}（剩余{' '}
-                            {fmtTokens(remaining)}）
-                          </span>
-                          <span>重置：{fmtTime(w.reset_at)}</span>
-                        </div>
+              ) : null}
+              <div className='grid gap-3 sm:grid-cols-2'>
+                {windows.map((w) => {
+                  const pct = w.limit > 0 ? w.used / w.limit : 0
+                  const wTone = pct >= 1 ? 'danger' : pct >= 0.8 ? 'warn' : 'ok'
+                  const remaining = Math.max(0, w.limit - w.used)
+                  return (
+                    <div key={w.kind} className='bg-background/70 rounded-lg border px-3 py-2'>
+                      <div className='flex items-center justify-between gap-2 text-xs'>
+                        <span className='font-medium'>
+                          {WINDOW_LABEL[w.kind] ?? w.kind}
+                        </span>
+                        <span className={wTone === 'danger' ? 'text-destructive font-semibold' : wTone === 'warn' ? 'font-semibold text-amber-600' : 'text-muted-foreground'}>
+                          {(pct * 100).toFixed(0)}%
+                        </span>
                       </div>
-                    )
-                  })}
+                      <UsageProgress pct={pct} tone={wTone} />
+                      <div className='text-muted-foreground mt-1 flex flex-wrap justify-between gap-x-2 text-[11px]'>
+                        <span className='tabular-nums'>
+                          已用 {fmtTokens(w.used)} / {fmtTokens(w.limit)}（剩余{' '}
+                          {fmtTokens(remaining)}）
+                        </span>
+                        <span>重置：{fmtTime(w.reset_at)}</span>
+                      </div>
+                    </div>
+                  )
+                })}
+                <div
+                  className={`rounded-lg border px-3 py-2 ${
+                    packRemaining > 0 && planExhausted
+                      ? 'border-amber-500/70 bg-amber-50/60 dark:bg-amber-950/20'
+                      : packTotal > 0
+                        ? 'bg-background/70'
+                        : 'border-dashed'
+                  }`}
+                >
+                  <div className='flex items-center justify-between gap-2 text-xs'>
+                    <span className='flex items-center gap-1.5 font-medium'>
+                      Token 叠加包
+                      {packRemaining > 0 && planExhausted ? (
+                        <Badge variant='outline' className='border-amber-500/70 text-amber-700 dark:text-amber-400'>
+                          使用中
+                        </Badge>
+                      ) : null}
+                    </span>
+                    {packTotal > 0 ? (
+                      <span
+                        className={
+                          addonPct >= 1
+                            ? 'text-destructive font-semibold'
+                            : addonPct >= 0.8
+                              ? 'font-semibold text-amber-600'
+                              : 'text-muted-foreground'
+                        }
+                      >
+                        {(addonPct * 100).toFixed(0)}%
+                      </span>
+                    ) : null}
+                  </div>
+                  {packTotal > 0 ? (
+                    <>
+                      <UsageProgress
+                        pct={addonPct}
+                        tone={addonPct >= 1 ? 'danger' : addonPct >= 0.8 ? 'warn' : 'ok'}
+                      />
+                      <div className='text-muted-foreground mt-1 text-[11px] tabular-nums'>
+                        已用 {fmtTokens(packUsed)} / {fmtTokens(packTotal)}（剩余{' '}
+                        {fmtTokens(packRemaining)}）
+                      </div>
+                    </>
+                  ) : (
+                    <div className='text-muted-foreground mt-2 text-xs'>暂无可用叠加包</div>
+                  )}
+                  <div className='text-muted-foreground mt-1.5 text-[11px]'>
+                    {packRemaining > 0 && planExhausted
+                      ? '套餐余额已用完，当前优先扣除 Token 叠加包。'
+                      : packTotal > 0
+                        ? '默认优先使用套餐余额，套餐余额用完后自动使用叠加包。'
+                        : '默认优先使用套餐余额；暂无叠加包，套餐用完后可在「Token 叠加包」申请。'}
+                  </div>
                 </div>
-              )}
-              {packRemaining > 0 ? (
-                <div className='text-xs'>
-                  <span className='text-muted-foreground'>套餐额度用尽后自动使用 Token 叠加包，当前剩余：</span>
-                  <b className='tabular-nums'>{fmtTokens(packRemaining)}</b>
-                </div>
-              ) : (
-                <div className='text-muted-foreground text-xs'>
-                  当前无可用叠加包，套餐用尽后将无法继续调用；可在「Token 叠加包」提交申请。
-                </div>
-              )}
+              </div>
             </>
           )
         ) : mode === 'token_pack' ? (
@@ -467,6 +515,8 @@ export function MyUsagePage() {
           {/* 进入页面重点提醒套餐使用情况 */}
           <PlanUsageReminder
             billing={status?.billing ?? status?.items?.[0]?.snapshot}
+            packTotal={status?.pack_total ?? 0}
+            packUsed={status?.pack_used ?? 0}
             packRemaining={status?.pack_remaining ?? 0}
             loading={statusLoading}
           />

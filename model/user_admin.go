@@ -438,6 +438,18 @@ func DeleteTokenForAdmin(tokenId int) error {
 	return DB.Delete(&Token{}, tokenId).Error
 }
 
+// ResetUserPrimaryKeyForAdmin 重置指定用户的主密钥（列表展示的第一把）。
+func ResetUserPrimaryKeyForAdmin(userId int) (*Token, error) {
+	tokens, err := ListUserTokensForAdmin(userId)
+	if err != nil {
+		return nil, err
+	}
+	if len(tokens) == 0 {
+		return nil, errors.New("该用户还没有密钥")
+	}
+	return ResetTokenKey(tokens[0].Id, userId)
+}
+
 // SetUserLoginDisabled 设置是否禁止该用户登录平台。禁用时会踢掉其现有登录会话，
 // 但不会影响其名下密钥调用模型（密钥走 TokenAuth，不看登录状态）。
 func SetUserLoginDisabled(userId int, disabled bool) error {

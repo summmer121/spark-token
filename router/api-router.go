@@ -147,6 +147,7 @@ func SetApiRouter(router *gin.Engine) {
 			adminUserRoute.PUT("", controller.AdminUpdateUser)
 			adminUserRoute.DELETE("/:id", controller.AdminDeleteUser)
 			adminUserRoute.POST("/:id/password", controller.AdminResetUserPassword)
+			adminUserRoute.POST("/:id/reset-key", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.AdminResetUserKey)
 			adminUserRoute.GET("/:id/tokens", controller.AdminListUserTokens)
 			adminUserRoute.POST("/:id/tokens", controller.AdminCreateUserToken)
 			adminUserRoute.PUT("/token", controller.AdminUpdateUserToken)

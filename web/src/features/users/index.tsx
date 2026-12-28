@@ -5,6 +5,7 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  KeyRound,
   Pencil,
   Plus,
   RefreshCw,
@@ -69,6 +70,7 @@ import {
   type LdapSyncSchedule,
   fetchGroups,
   importAdminUsers,
+  resetAdminUserKey,
   resetAdminUserPassword,
   setAdminUserLoginAccess,
   updateAdminUser,
@@ -300,7 +302,7 @@ export function UsersPage() {
   const [saving, setSaving] = useState(false)
   const [created, setCreated] = useState<{
     username: string
-    password: string
+    password?: string
     key?: string
   } | null>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -843,6 +845,26 @@ export function UsersPage() {
     }
   }
 
+  const resetKey = async (u: AdminUser) => {
+    if (!u.key_id) {
+      toast.error('该用户还没有密钥')
+      return
+    }
+    if (
+      !window.confirm(
+        `确认重置 ${u.username} 的密钥？旧密钥将立即失效，调用方需要换成新密钥。`
+      )
+    )
+      return
+    try {
+      const res = await resetAdminUserKey(u.id)
+      setCreated({ username: u.username, key: `sk-${res.key}` })
+      await refresh()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    }
+  }
+
   const toggleLogin = async (u: AdminUser) => {
     const allow = u.login_disabled === true
     if (
@@ -1259,13 +1281,23 @@ export function UsersPage() {
                 <Lock className='size-4' />
               )}
             </Button>
+            {u.source !== 'ldap' && u.source !== 'cas' && (
+              <Button
+                size='icon'
+                variant='ghost'
+                title='重置密码'
+                onClick={() => void resetPassword(u)}
+              >
+                <RefreshCw className='size-4' />
+              </Button>
+            )}
             <Button
               size='icon'
               variant='ghost'
-              title='重置密码'
-              onClick={() => void resetPassword(u)}
+              title='重置密钥'
+              onClick={() => void resetKey(u)}
             >
-              <RefreshCw className='size-4' />
+              <KeyRound className='size-4' />
             </Button>
             <Button
               size='icon'
@@ -2230,7 +2262,7 @@ export function UsersPage() {
         open={created !== null}
         onOpenChange={(open) => !open && setCreated(null)}
         title='请保存以下信息'
-        description='密码与默认密钥只展示这一次'
+        description='密码与密钥只展示这一次'
         footer={<Button onClick={() => setCreated(null)}>我已保存</Button>}
       >
         {created && (
@@ -2239,13 +2271,15 @@ export function UsersPage() {
               <span className='text-muted-foreground'>用户名：</span>
               <span className='font-mono'>{created.username}</span>
             </div>
-            <div>
-              <span className='text-muted-foreground'>密码：</span>
-              <span className='font-mono'>{created.password}</span>
-            </div>
+            {created.password && (
+              <div>
+                <span className='text-muted-foreground'>密码：</span>
+                <span className='font-mono'>{created.password}</span>
+              </div>
+            )}
             {created.key && (
               <div>
-                <span className='text-muted-foreground'>默认密钥：</span>
+                <span className='text-muted-foreground'>密钥：</span>
                 <span className='font-mono break-all'>{created.key}</span>
               </div>
             )}

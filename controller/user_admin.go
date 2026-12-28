@@ -424,6 +424,10 @@ func AdminResetUserPassword(c *gin.Context) {
 		common.ApiErrorT(c, "无权重置同级或更高级别账号密码")
 		return
 	}
+	if target.Source == "ldap" || target.Source == "cas" {
+		common.ApiErrorT(c, "CAS/LDAP 用户不支持重置密码，仅支持重置密钥")
+		return
+	}
 	var payload adminResetPasswordPayload
 	if err := c.ShouldBindJSON(&payload); err != nil {
 		common.ApiError(c, err)
@@ -442,6 +446,37 @@ func AdminResetUserPassword(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": gin.H{"password": password}})
+}
+
+// AdminResetUserKey 管理端：重置用户主密钥（旧密钥立即失效）。
+func AdminResetUserKey(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "无效的用户 ID")
+		return
+	}
+	target, err := model.GetUserForAdmin(id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !canManageTargetRole(c.GetInt("role"), target.Role) {
+		common.ApiErrorT(c, "无权重置同级或更高级别账号的密钥")
+		return
+	}
+	token, err := model.ResetUserPrimaryKeyForAdmin(id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"id":  token.Id,
+			"key": token.GetFullKey(),
+		},
+	})
 }
 
 // excelColumnAliases 列名别名（小写匹配）。
