@@ -271,6 +271,17 @@ func SetApiRouter(router *gin.Engine) {
 		planRoute.POST("/reset", middleware.AdminAuth(), controller.ResetPlanSubscription)
 		planRoute.GET("/report", middleware.AdminAuth(), controller.GetPlanUsageReport)
 
+		// 模型路由：对外模型名 → 多后端 + 策略
+		modelRoute := apiRouter.Group("/model-route", middleware.AdminAuth())
+		modelRoute.GET("/list", controller.ListModelRoutes)
+		modelRoute.POST("/save", controller.SaveModelRoute)
+		modelRoute.DELETE("/:id", controller.DeleteModelRoute)
+		modelRoute.POST("/:id/toggle", controller.ToggleModelRoute)
+		modelRoute.GET("/logs", controller.ListModelRouteLogs)
+		modelRoute.GET("/aliases", controller.ListModelAliases)
+		modelRoute.POST("/aliases/save", controller.SaveModelAlias)
+		modelRoute.DELETE("/aliases/:id", controller.DeleteModelAlias)
+
 		// 独立分组管理：分组 → 模型归属
 		modelGroup := apiRouter.Group("/model-group", middleware.AdminAuth())
 		modelGroup.GET("/list", controller.ListModelGroups)

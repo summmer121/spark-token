@@ -11,6 +11,7 @@ import {
   Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react'
 import {
   useCallback,
@@ -1522,10 +1523,25 @@ export function UsersPage() {
           </div>
 
           {selectedIds.size > 0 && (
-            <div className='bg-muted/30 mb-3 flex flex-wrap items-center gap-2 rounded-lg border p-2 text-xs'>
-              <span className='font-medium'>
-                已选 {selectedIds.size} 人（可跨页批量操作）
-              </span>
+            <div className='fixed top-20 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl transition-all delay-100 duration-300 ease-out'>
+              <div className='bg-background/95 supports-[backdrop-filter]:bg-background/60 flex flex-wrap items-center gap-2 rounded-xl border p-2 shadow-xl backdrop-blur-lg'>
+                <Button
+                  variant='outline'
+                  size='icon'
+                  onClick={() => setSelectedIds(new Set())}
+                  disabled={bulkBusy}
+                  className='size-6'
+                  aria-label='取消选择'
+                  title='取消选择 (Esc)'
+                >
+                  <X />
+                </Button>
+                <div className='flex items-center gap-x-1 text-sm'>
+                  <Badge variant='default' className='min-w-8 rounded-lg'>
+                    {selectedIds.size}
+                  </Badge>
+                  <span>用户已选</span>
+                </div>
               <Button
                 size='sm'
                 variant='outline'
@@ -1583,14 +1599,7 @@ export function UsersPage() {
               >
                 禁止登录
               </Button>
-              <Button
-                size='sm'
-                variant='ghost'
-                disabled={bulkBusy}
-                onClick={() => setSelectedIds(new Set())}
-              >
-                取消选择
-              </Button>
+              </div>
             </div>
           )}
 

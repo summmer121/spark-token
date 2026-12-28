@@ -379,8 +379,8 @@ func DeleteUserForAdmin(id int) error {
 	if err := DB.First(&user, id).Error; err != nil {
 		return err
 	}
-	if user.Role >= common.RoleAdminUser {
-		return errors.New("不能删除管理员账号")
+	if user.Role >= common.RoleRootUser {
+		return errors.New("不能删除超级管理员账号")
 	}
 	var tokens []Token
 	if err := DB.Select("id", "key").Where("user_id = ?", id).Find(&tokens).Error; err == nil {

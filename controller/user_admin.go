@@ -380,6 +380,23 @@ func AdminDeleteUser(c *gin.Context) {
 		common.ApiErrorT(c, "无效的用户 ID")
 		return
 	}
+	if id == c.GetInt("id") {
+		common.ApiErrorT(c, "不能删除当前登录账号")
+		return
+	}
+	target, err := model.GetUserForAdmin(id)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if target.Role >= common.RoleRootUser {
+		common.ApiErrorT(c, "不能删除超级管理员账号")
+		return
+	}
+	if !canManageTargetRole(c.GetInt("role"), target.Role) {
+		common.ApiErrorT(c, "无权删除同级或更高级别账号")
+		return
+	}
 	if err := model.DeleteUserForAdmin(id); err != nil {
 		common.ApiError(c, err)
 		return
