@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { getRouteApi } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
 import { RefreshCw, XCircle } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -71,7 +72,7 @@ function isRowActive(row: Row): boolean {
   return row.status === 1 && !expired
 }
 
-export function SubscriptionsContent() {
+export function SubscriptionsContent(props: { initialKeyword?: string } = {}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const quotaPerUnit = useSystemConfigStore(
@@ -79,7 +80,7 @@ export function SubscriptionsContent() {
   )
   // 默认只看生效中的订阅
   const [status, setStatus] = useState('1')
-  const [keyword, setKeyword] = useState('')
+  const [keyword, setKeyword] = useState(() => props.initialKeyword ?? '')
   const [planKeyword, setPlanKeyword] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -450,13 +451,16 @@ export function SubscriptionsContent() {
 }
 
 /** 独立路由版本（保留深链兼容） */
+const subscriptionsRoute = getRouteApi('/_authenticated/subscriptions')
+
 export function SubscriptionsPage() {
+  const search = subscriptionsRoute.useSearch()
   const { t } = useTranslation()
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Subscription details')}</SectionPageLayout.Title>
       <SectionPageLayout.Content>
-        <SubscriptionsContent />
+        <SubscriptionsContent initialKeyword={search.keyword} />
       </SectionPageLayout.Content>
     </SectionPageLayout>
   )

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { getRouteApi } from '@tanstack/react-router'
 import { ArrowLeft, Download, RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -121,11 +122,14 @@ function formatDate(unix: number): string {
   return new Date(unix * 1000).toLocaleDateString('zh-CN')
 }
 
+const reportRoute = getRouteApi('/_authenticated/plans/report')
+
 export function PlanUsageReportPage() {
   const { t } = useTranslation()
   const [days, setDays] = useState(7)
   const [planId, setPlanId] = useState(0)
-  const [keyword, setKeyword] = useState('')
+  const reportSearch = reportRoute.useSearch()
+  const [keyword, setKeyword] = useState(() => reportSearch.keyword ?? '')
 
   const range = useMemo(() => {
     const end = Math.floor(Date.now() / 1000)

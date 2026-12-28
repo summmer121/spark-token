@@ -33,7 +33,9 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -76,6 +78,7 @@ import {
 } from './api'
 import { PlanBindDialog } from '@/features/keys/components/plan-bind-dialog'
 import { formatM } from '@/features/plans/format'
+import { UserKeysDialog } from './user-keys-dialog'
 
 const EMPTY_FORM: AdminUserPayload = {
   username: '',
@@ -342,6 +345,7 @@ export function UsersPage() {
   const [editingPlanNote, setEditingPlanNote] = useState('')
   const [cancelPlanBusy, setCancelPlanBusy] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [keysUser, setKeysUser] = useState<AdminUser | null>(null)
 
   useEffect(() => {
     if (selectedIds.size === 0) return
@@ -1080,12 +1084,69 @@ export function UsersPage() {
     }
   }
 
+  const renderUserLink = (u: AdminUser, label: ReactNode) => (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger
+        render={
+          <button
+            type='button'
+            className='hover:text-primary max-w-full cursor-pointer truncate text-left font-medium hover:underline'
+            title='联动查看该用户关联页面'
+            onClick={(event) => event.stopPropagation()}
+          />
+        }
+      >
+        {label}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align='start' className='w-44'>
+        <DropdownMenuLabel className='max-w-40 truncate'>
+          {u.username}
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => setKeysUser(u)}>
+          查看密钥
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() =>
+            void navigate({
+              to: '/usage-logs/$section',
+              params: { section: 'common' },
+              search: { username: u.username },
+            })
+          }
+        >
+          用量日志
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() =>
+            void navigate({
+              to: '/plans/report',
+              search: { keyword: u.username },
+            })
+          }
+        >
+          计费报表
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() =>
+            void navigate({
+              to: '/subscriptions',
+              search: { keyword: u.username },
+            })
+          }
+        >
+          套餐订阅
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
   const renderCell = (id: ColumnId, u: AdminUser): ReactNode => {
     switch (id) {
       case 'username':
         return (
           <span className='inline-flex items-center gap-1.5 font-medium'>
-            <span className='truncate'>{u.username}</span>
+            {renderUserLink(u, <span className='truncate'>{u.username}</span>)}
             {u.login_disabled && (
               <Badge variant='outline' className='text-destructive shrink-0'>
                 禁止登录
@@ -1094,7 +1155,7 @@ export function UsersPage() {
           </span>
         )
       case 'display_name':
-        return u.display_name || '-'
+        return u.display_name ? renderUserLink(u, u.display_name) : '-'
       case 'email':
         return u.email || '-'
       case 'phone':
@@ -2343,6 +2404,9 @@ export function UsersPage() {
           )}
         </div>
       </Dialog>
+
+      {/* 用户关联：密钥管理 */}
+      <UserKeysDialog user={keysUser} onClose={() => setKeysUser(null)} />
 
       {/* 复制 curl（支持选协议与模型 ID） */}
       <CopyConnectionDialog
