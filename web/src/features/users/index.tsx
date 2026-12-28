@@ -331,10 +331,6 @@ export function UsersPage() {
   const [bulkGroupOpen, setBulkGroupOpen] = useState(false)
   const [bulkGroups, setBulkGroups] = useState<string[]>([])
   const [bulkBillingOpen, setBulkBillingOpen] = useState(false)
-  const [bulkPlanOpen, setBulkPlanOpen] = useState(false)
-  const [bulkPlanId, setBulkPlanId] = useState(0)
-  const [bulkPlanDays, setBulkPlanDays] = useState('30')
-  const [bulkPlanNote, setBulkPlanNote] = useState('')
   const [editingPlanInfo, setEditingPlanInfo] = useState<{
     subscription_id: number
     title: string
@@ -937,34 +933,6 @@ export function UsersPage() {
     try {
       const res = await bulkRevokeAdminUserPlans([...selectedIds])
       toast.success(`已取消 ${res.revoked} 份套餐`)
-      await refresh()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBulkBusy(false)
-    }
-  }
-
-  const runBulkPlan = async () => {
-    if (bulkPlanId <= 0) {
-      toast.error('请选择套餐')
-      return
-    }
-    if (selectedIds.size === 0) {
-      toast.error('请先选择用户')
-      return
-    }
-    setBulkBusy(true)
-    try {
-      const created = await assignAdminPlan({
-        userIds: [...selectedIds],
-        planId: bulkPlanId,
-        days: Math.max(0, Number(bulkPlanDays) || 0),
-        note: bulkPlanNote.trim(),
-      })
-      const count = Array.isArray(created) ? created.length : selectedIds.size
-      toast.success(`已为 ${count} 位用户修改套餐`)
-      setBulkPlanOpen(false)
       await refresh()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
@@ -1652,19 +1620,6 @@ export function UsersPage() {
               <Button
                 size='sm'
                 variant='outline'
-                disabled={bulkBusy}
-                onClick={() => {
-                  setBulkPlanId(0)
-                  setBulkPlanDays('30')
-                  setBulkPlanNote('')
-                  setBulkPlanOpen(true)
-                }}
-              >
-                批量修改套餐
-              </Button>
-              <Button
-                size='sm'
-                variant='outline'
                 className='text-destructive'
                 disabled={bulkBusy}
                 onClick={() => void runBulkRevokePlan()}
@@ -1879,55 +1834,6 @@ export function UsersPage() {
               </button>
             )
           })}
-        </div>
-      </Dialog>
-
-      {/* 批量分配套餐 */}
-      <Dialog
-        open={bulkPlanOpen}
-        onOpenChange={setBulkPlanOpen}
-        title='批量修改套餐'
-        description={`为所选 ${selectedIds.size} 位用户修改/分配套餐（支持跨页/全选筛选结果；管理员会自动跳过）`}
-        footer={
-          <Button onClick={() => void runBulkPlan()} disabled={bulkBusy}>
-            {bulkBusy ? '分配中…' : '确认分配'}
-          </Button>
-        }
-      >
-        <div className='grid gap-3'>
-          <label className='grid gap-1.5'>
-            <span className='text-sm font-medium'>套餐</span>
-            <select
-              value={bulkPlanId}
-              onChange={(e) => setBulkPlanId(Number(e.target.value))}
-              className={fieldClass()}
-            >
-              <option value={0}>请选择套餐</option>
-              {planList.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title || `套餐 #${p.id}`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className='grid gap-1.5'>
-            <span className='text-sm font-medium'>有效天数（0 = 永不过期）</span>
-            <input
-              type='number'
-              min={0}
-              value={bulkPlanDays}
-              onChange={(e) => setBulkPlanDays(e.target.value)}
-              className={fieldClass()}
-            />
-          </label>
-          <label className='grid gap-1.5'>
-            <span className='text-sm font-medium'>备注（可选）</span>
-            <input
-              value={bulkPlanNote}
-              onChange={(e) => setBulkPlanNote(e.target.value)}
-              className={fieldClass()}
-            />
-          </label>
         </div>
       </Dialog>
 
