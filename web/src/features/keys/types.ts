@@ -92,9 +92,6 @@ export interface ApiKeyFormData {
   model_limits_enabled: boolean
   model_limits: string
   allow_ips: string
-  group: string
-  auto_groups: string[]
-  cross_group_retry: boolean
   /** 创建时必传：绑定套餐（套餐模式） */
   plan_id?: number
   /** 0 = 不限时（永久） */

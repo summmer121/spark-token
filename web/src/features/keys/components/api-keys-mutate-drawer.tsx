@@ -61,12 +61,8 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { useStatus } from '@/hooks/use-status'
-import { getUserGroups } from '@/lib/api'
 import { handleServerError } from '@/lib/handle-server-error'
-import {
-  requireServerSuccess,
-  translateServerText,
-} from '@/lib/server-error-message'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { fetchModelsForGroups } from '../lib/api-key-models'
 
@@ -74,7 +70,6 @@ import {
   createApiKey,
   updateApiKey,
   getApiKey,
-  getTokenAutoGroups,
 } from '../api'
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
@@ -85,8 +80,6 @@ import {
   transformApiKeyToFormDefaults,
 } from '../lib'
 import type { ApiKey } from '../types'
-import type { ApiKeyGroupOption } from './api-key-group-combobox'
-import { ApiKeyGroupsMultiCombobox } from './api-key-groups-multi-combobox'
 import { useApiKeys } from './api-keys-provider'
 
 type ApiKeyMutateDrawerProps = {
@@ -105,25 +98,13 @@ export function ApiKeysMutateDrawer({
   const currentRowId = currentRow?.id
   const queryClient = useQueryClient()
   const { triggerRefresh } = useApiKeys()
-  const { status, loading: statusLoading } = useStatus()
+  const { loading: statusLoading } = useStatus()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [initializedTarget, setInitializedTarget] = useState<string | null>(
     null
   )
-  const defaultUseAutoGroup = status?.default_use_auto_group === true
 
-  // Fetch groups
-  const {
-    data: groupsData,
-    isFetched: groupsFetched,
-    isFetching: groupsFetching,
-  } = useQuery({
-    queryKey: ['user-groups'],
-    queryFn: async () => requireServerSuccess(await getUserGroups()),
-    enabled: open,
-    staleTime: 0,
-  })
 
   const {
     data: apiKeyData,
@@ -137,69 +118,20 @@ export function ApiKeysMutateDrawer({
     staleTime: 0,
   })
 
-
-  const {
-    data: autoGroupsData,
-    isFetched: autoGroupsFetched,
-    isFetching: autoGroupsFetching,
-  } = useQuery({
-    queryKey: ['token-auto-groups'],
-    queryFn: async () => requireServerSuccess(await getTokenAutoGroups()),
-    enabled: open,
-    staleTime: 0,
-  })
-
-  const groups = useMemo<ApiKeyGroupOption[]>(
-    () =>
-      Object.entries(groupsData?.data || {}).map(([key, info]) => ({
-        value: key,
-        label: key,
-        desc: info.desc ? translateServerText(t, info.desc) : key,
-        ratio: info.ratio,
-      })),
-    [groupsData, t]
-  )
-  const backendHasAuto = groups.some((g) => g.value === 'auto')
-  const availableAutoGroupNames = useMemo(
-    () => groups.filter((group) => group.value !== 'auto').map((g) => g.value),
-    [groups]
-  )
-  const globalAutoGroups = useMemo(() => {
-    const available = new Set(availableAutoGroupNames)
-    return (autoGroupsData?.data?.groups || []).filter((group) =>
-      available.has(group)
-    )
-  }, [autoGroupsData, availableAutoGroupNames])
-  const maxAutoGroups =
-    Number.isInteger(autoGroupsData?.data?.max_count) &&
-    Number(autoGroupsData?.data?.max_count) > 0
-      ? Number(autoGroupsData?.data?.max_count)
-      : 5
-  const schema = useMemo(
-    () => getApiKeyFormSchema(t, maxAutoGroups),
-    [t, maxAutoGroups]
-  )
+  const schema = useMemo(() => getApiKeyFormSchema(t), [t])
 
   const form = useForm<ApiKeyFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: getApiKeyFormDefaultValues(defaultUseAutoGroup),
+    defaultValues: getApiKeyFormDefaultValues(),
   })
 
   // Load existing data when updating
   useEffect(() => {
     if (!open) {
       form.reset(
-        getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
+        getApiKeyFormDefaultValues()
       )
       setInitializedTarget(null)
-      return
-    }
-    if (
-      !groupsFetched ||
-      groupsFetching ||
-      !autoGroupsFetched ||
-      autoGroupsFetching
-    ) {
       return
     }
     if (isUpdate && (!apiKeyFetched || apiKeyFetching)) return
@@ -209,18 +141,12 @@ export function ApiKeysMutateDrawer({
     if (initializedTarget === target) return
     if (isUpdate && currentRow) {
       if (apiKeyData?.success && apiKeyData.data) {
-        form.reset(
-          transformApiKeyToFormDefaults(
-            apiKeyData.data,
-            availableAutoGroupNames,
-            maxAutoGroups
-          )
-        )
+        form.reset(transformApiKeyToFormDefaults(apiKeyData.data))
         setInitializedTarget(target)
       }
     } else {
       form.reset(
-        getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
+        getApiKeyFormDefaultValues()
       )
       setInitializedTarget(target)
     }
@@ -229,112 +155,25 @@ export function ApiKeysMutateDrawer({
     isUpdate,
     currentRow,
     form,
-    defaultUseAutoGroup,
     statusLoading,
-    backendHasAuto,
-    groupsFetched,
-    groupsFetching,
-    autoGroupsFetched,
-    autoGroupsFetching,
     apiKeyData,
     apiKeyFetched,
     apiKeyFetching,
-    availableAutoGroupNames,
-    maxAutoGroups,
     initializedTarget,
   ])
 
   const formTarget =
     isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
   const isFormInitialized = initializedTarget === formTarget
-  const selectedGroup = form.watch('group')
-  const watchedAutoGroups = form.watch('auto_groups')
-  // 模型限选项跟随当前表单选择的分组（多分组 auto 密钥取 auto_groups 快照）
-  const watchedGroup = form.watch('group')
-  const watchedAutoGroupsMode = form.watch('auto_groups_mode')
-  const watchedAutoGroupsKey = Array.isArray(watchedAutoGroups)
-    ? watchedAutoGroups.join(',')
-    : ''
-  const modelGroups = useMemo(() => {
-    if (watchedGroup === 'auto') {
-      if (watchedAutoGroupsMode === 'custom') {
-        const custom = watchedAutoGroupsKey.split(',').filter(Boolean)
-        return custom.length ? custom : ['auto']
-      }
-      return globalAutoGroups.length ? globalAutoGroups : ['auto']
-    }
-    return [watchedGroup || '']
-  }, [watchedGroup, watchedAutoGroupsMode, watchedAutoGroupsKey, globalAutoGroups])
   const { data: modelsData } = useQuery({
-    queryKey: ['user-models', modelGroups.join(',')],
-    queryFn: () => fetchModelsForGroups(modelGroups),
+    queryKey: ['api-key-models-options'],
+    queryFn: () => fetchModelsForGroups(['']),
     enabled: open,
     staleTime: 0,
     retry: false,
     meta: { errorToast: false },
   })
   const models = modelsData ?? []
-
-  const selectedGroups = useMemo(() => {
-    if (selectedGroup === 'auto') {
-      return watchedAutoGroups.length > 0
-        ? watchedAutoGroups
-        : globalAutoGroups
-    }
-    return selectedGroup ? [selectedGroup] : []
-  }, [globalAutoGroups, selectedGroup, watchedAutoGroups])
-  const handleGroupsChange = (nextGroups: string[]) => {
-    const cleaned = nextGroups.filter(
-      (group, index) =>
-        group !== 'auto' && nextGroups.indexOf(group) === index
-    )
-    if (cleaned.length === 0) return
-    if (cleaned.length === 1) {
-      form.setValue('group', cleaned[0], {
-        shouldDirty: true,
-        shouldValidate: true,
-      })
-      form.setValue('auto_groups', [], { shouldDirty: true })
-      form.setValue('auto_groups_mode', 'inherit', {
-        shouldDirty: true,
-        shouldValidate: false,
-      })
-      form.setValue('cross_group_retry', false, { shouldDirty: true })
-      return
-    }
-    form.setValue('group', 'auto', {
-      shouldDirty: true,
-      shouldValidate: true,
-    })
-    form.setValue('auto_groups', cleaned.slice(0, maxAutoGroups), {
-      shouldDirty: true,
-      shouldValidate: true,
-    })
-    form.setValue('auto_groups_mode', 'custom', {
-      shouldDirty: true,
-      shouldValidate: false,
-    })
-    form.setValue('cross_group_retry', true, { shouldDirty: true })
-  }
-
-  // Correct group after groups load: if the form value is not in available groups, fall back
-  useEffect(() => {
-    if (groups.length === 0) return
-    const currentGroup = selectedGroup
-    if (currentGroup === 'auto') return
-    if (currentGroup && !groups.some((g) => g.value === currentGroup)) {
-      const fallback =
-        groups.find((g) => g.value === 'default')?.value ??
-        groups[0]?.value ??
-        ''
-      form.setValue('group', fallback)
-      if (currentGroup === 'auto') {
-        form.setValue('auto_groups', [])
-        form.setValue('auto_groups_mode', 'inherit')
-        form.setValue('cross_group_retry', false)
-      }
-    }
-  }, [groups, form, selectedGroup])
 
   const onSubmit = async (data: ApiKeyFormValues) => {
     setIsSubmitting(true)
@@ -459,31 +298,6 @@ export function ApiKeysMutateDrawer({
                     <FormControl>
                       <Input {...field} placeholder={t('Enter a name')} />
                     </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name='group'
-                render={() => (
-                  <FormItem>
-                    <FormLabel>{t('Group')}</FormLabel>
-                    <FormControl>
-                      <ApiKeyGroupsMultiCombobox
-                        options={groups}
-                        value={selectedGroups}
-                        onValueChange={handleGroupsChange}
-                        maxCount={maxAutoGroups}
-                        placeholder={t('Select a group')}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {t(
-                        'Supports selecting multiple groups. This API key can access channels in all selected groups.'
-                      )}
-                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}

@@ -78,6 +78,24 @@ func getTokenRequestUserGroup(c *gin.Context) (string, error) {
 	return model.GetUserGroup(c.GetInt("id"), false)
 }
 
+// applyOwnerGroupBinding 让密钥分组完全继承所属用户的分组绑定：
+// 用户绑定了分组时密钥使用 auto + 用户分组列表，未绑定分组时回退 default。
+func applyOwnerGroupBinding(c *gin.Context, token *model.Token) {
+	if token == nil {
+		return
+	}
+	groups := model.GetUserAutoGroups(c.GetInt("id"))
+	if len(groups) > 0 {
+		token.Group = "auto"
+		token.CrossGroupRetry = len(groups) > 1
+		_ = token.SetAutoGroups(groups)
+		return
+	}
+	token.Group = "default"
+	token.CrossGroupRetry = false
+	_ = token.SetAutoGroups(nil)
+}
+
 func setTokenAutoGroups(c *gin.Context, token *model.Token, groups []string) bool {
 	if len(groups) == 0 {
 		if err := token.SetAutoGroups(nil); err != nil {
@@ -329,30 +347,8 @@ func AddToken(c *gin.Context) {
 		common.ApiErrorT(c, "Maximum number of tokens reached ({{max}})", map[string]any{"max": maxTokens})
 		return
 	}
-	// 普通用户若绑定了分组：密钥分组固定跟随用户绑定，不能自选。
-	useUserGroups := false
-	if c.GetInt("role") < common.RoleAdminUser {
-		if userGroups := model.GetUserAutoGroups(c.GetInt("id")); len(userGroups) > 0 {
-			useUserGroups = true
-			token.Group = "auto"
-			if !setTokenAutoGroups(c, &token, userGroups) {
-				return
-			}
-		}
-	}
-	if !useUserGroups {
-		if token.Group == "auto" {
-			if !setTokenAutoGroups(c, &token, request.AutoGroups.Groups) {
-				return
-			}
-			if !ensureAutoTokenGroups(c, &token) {
-				return
-			}
-		} else {
-			token.CrossGroupRetry = false
-			_ = token.SetAutoGroups(nil)
-		}
-	}
+	// 密钥分组完全继承所属用户的分组绑定，不按密钥单独设置。
+	applyOwnerGroupBinding(c, &token)
 	key, err := common.GenerateKey()
 	if err != nil {
 		common.ApiErrorT(c, "Failed to generate token")
@@ -464,32 +460,8 @@ func UpdateToken(c *gin.Context) {
 		cleanToken.ModelLimitsEnabled = token.ModelLimitsEnabled
 		cleanToken.ModelLimits = token.ModelLimits
 		cleanToken.AllowIps = token.AllowIps
-		cleanToken.Group = token.Group
-		cleanToken.CrossGroupRetry = token.CrossGroupRetry
-		// 普通用户若绑定了分组：密钥分组固定跟随用户绑定，不能自选。
-		useUserGroups := false
-		if c.GetInt("role") < common.RoleAdminUser {
-			if userGroups := model.GetUserAutoGroups(c.GetInt("id")); len(userGroups) > 0 {
-				useUserGroups = true
-				cleanToken.Group = "auto"
-				if !setTokenAutoGroups(c, cleanToken, userGroups) {
-					return
-				}
-			}
-		}
-		if !useUserGroups {
-			if token.Group != "auto" {
-				cleanToken.CrossGroupRetry = false
-				_ = cleanToken.SetAutoGroups(nil)
-			} else if request.AutoGroups.Set {
-				if !setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups) {
-					return
-				}
-			}
-			if !ensureAutoTokenGroups(c, cleanToken) {
-				return
-			}
-		}
+		// 密钥分组完全继承所属用户的分组绑定。
+		applyOwnerGroupBinding(c, cleanToken)
 	}
 	err = cleanToken.Update()
 	if err != nil {
@@ -511,9 +483,6 @@ func UpdateToken(c *gin.Context) {
 			{"model_limits", previous.ModelLimits != cleanToken.ModelLimits},
 			{"allow_ips", (previous.AllowIps == nil) != (cleanToken.AllowIps == nil) ||
 				(previous.AllowIps != nil && cleanToken.AllowIps != nil && *previous.AllowIps != *cleanToken.AllowIps)},
-			{"group", previous.Group != cleanToken.Group},
-			{"cross_group_retry", previous.CrossGroupRetry != cleanToken.CrossGroupRetry},
-			{"auto_groups", previous.AutoGroups != cleanToken.AutoGroups},
 		} {
 			if field.changed {
 				changedFields = append(changedFields, field.name)
