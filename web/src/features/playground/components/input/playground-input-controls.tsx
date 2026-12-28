@@ -69,6 +69,7 @@ export function PlaygroundInputControls({
 
   const renderSelector = () => (
     <ModelGroupSelector
+      hideGroups
       selectedModel={modelValue}
       models={models}
       onModelChange={onModelChange}

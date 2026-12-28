@@ -168,12 +168,6 @@ function ChatPlayground() {
     }
   }
 
-  const visibleModels = (() => {
-    const groupModels = modelsByGroup[config.group]
-    if (!groupModels) return models
-    const allowed = new Set(groupModels)
-    return models.filter((model) => allowed.has(model.value))
-  })()
 
   return (
     <div className='relative flex size-full min-h-0 flex-col overflow-hidden'>
@@ -227,7 +221,7 @@ function ChatPlayground() {
           isGenerating={isGenerating}
           isModelLoading={isLoadingModels}
           modelValue={config.model}
-          models={visibleModels}
+          models={models}
           onGroupChange={handleGroupChange}
           onConfigChange={updateConfig}
           onClearMessages={handleClearMessages}

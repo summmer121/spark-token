@@ -545,6 +545,7 @@ GroupSelector.displayName = 'GroupSelector'
 // Export combined selector component
 export interface ModelGroupSelectorProps {
   // Model props
+  hideGroups?: boolean
   selectedModel: string
   models: ModelOption[]
   onModelChange: (value: string) => void
@@ -562,6 +563,7 @@ export interface ModelGroupSelectorProps {
  * Provides both model and group selection in a unified interface
  */
 export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
+  hideGroups = false,
   selectedModel,
   models,
   onModelChange,
@@ -663,9 +665,11 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
       <span className='min-w-0 truncate text-xs'>
         {currentModel?.label || t('Model')}
       </span>
-      <span className='bg-muted text-muted-foreground hidden max-w-20 shrink-0 rounded px-1.5 py-0.5 text-[10px] sm:inline-flex'>
-        {currentGroup?.label || t('Group')}
-      </span>
+      {!hideGroups && (
+        <span className='bg-muted text-muted-foreground hidden max-w-20 shrink-0 rounded px-1.5 py-0.5 text-[10px] sm:inline-flex'>
+          {currentGroup?.label || t('Group')}
+        </span>
+      )}
       <ChevronsUpDown className='text-muted-foreground ml-auto size-3.5 shrink-0 opacity-60' />
     </Button>
   )
@@ -787,25 +791,34 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
     </Command>
   )
 
-  const renderContent = () => (
-    <div
-      className={
-        isMobile
-          ? 'grid gap-3 p-2 md:grid-cols-[9.5rem_minmax(0,1fr)]'
-          : modelGroupSelectorLayoutClasses.desktopContent
-      }
-    >
-      {renderGroupList()}
+  const renderContent = () => {
+    if (hideGroups) {
+      return (
+        <div className='min-w-0 overflow-hidden rounded-lg border'>
+          {renderModelList()}
+        </div>
+      )
+    }
+    return (
       <div
-        className={cn(
-          'min-w-0 overflow-hidden rounded-lg border',
-          !isMobile && modelGroupSelectorLayoutClasses.modelColumn
-        )}
+        className={
+          isMobile
+            ? 'grid gap-3 p-2 md:grid-cols-[9.5rem_minmax(0,1fr)]'
+            : modelGroupSelectorLayoutClasses.desktopContent
+        }
       >
-        {renderModelList()}
+        {renderGroupList()}
+        <div
+          className={cn(
+            'min-w-0 overflow-hidden rounded-lg border',
+            !isMobile && modelGroupSelectorLayoutClasses.modelColumn
+          )}
+        >
+          {renderModelList()}
+        </div>
       </div>
-    </div>
-  )
+    )
+  }
 
   return isMobile ? (
     <Drawer open={open} onOpenChange={setOpen}>
@@ -825,7 +838,8 @@ export const ModelGroupSelector: React.FC<ModelGroupSelectorProps> = ({
       <PopoverContent
         align='end'
         className={cn(
-          'bg-popover z-50 w-[34rem] max-w-[calc(100vw-2rem)] rounded-xl border p-0 shadow-lg',
+          'bg-popover z-50 max-w-[calc(100vw-2rem)] rounded-xl border p-0 shadow-lg',
+          hideGroups ? 'w-[22rem]' : 'w-[34rem]',
           modelGroupSelectorLayoutClasses.desktopPanel
         )}
         collisionPadding={8}
