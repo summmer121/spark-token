@@ -454,7 +454,7 @@ function PlansTable(props: {
         size: 100,
         enableSorting: false,
         enableHiding: false,
-        meta: { label: t('Actions'), mobileHidden: true },
+        meta: { label: t('Actions'), mobileHidden: true, pinned: 'right' as const },
         cell: ({ row }) => (
           <div className='flex justify-end gap-1'>
             <Button

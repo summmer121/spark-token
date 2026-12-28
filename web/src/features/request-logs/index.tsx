@@ -204,7 +204,7 @@ export function RequestLogs() {
         size: 80,
         enableSorting: false,
         enableHiding: false,
-        meta: { label: t('Actions'), mobileHidden: true },
+        meta: { label: t('Actions'), mobileHidden: true, pinned: 'right' as const },
         cell: ({ row }) => (
           <div className='flex justify-end'>
             <Button

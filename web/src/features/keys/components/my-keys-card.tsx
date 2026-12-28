@@ -152,7 +152,7 @@ export function MyKeysCard() {
         size: 120,
         enableSorting: false,
         enableHiding: false,
-        meta: { label: '操作', mobileHidden: true },
+        meta: { label: '操作', mobileHidden: true, pinned: 'right' as const },
         cell: ({ row }) => (
           <div className='flex justify-end'>
             <Button

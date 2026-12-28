@@ -1734,8 +1734,8 @@ export function UsersPage() {
                         (col.align === 'right' ? 'text-right ' : '') +
                         (col.id === 'actions'
                           ? 'bg-background sticky right-0 z-10 border-l shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.35)] '
-                          : '') +
-                        'group relative select-none whitespace-nowrap'
+                          : 'group relative ') +
+                        'select-none whitespace-nowrap'
                       }
                     >
                       {renderHeaderFilter(col.id, col.label) ?? (

@@ -853,7 +853,7 @@ export function useCommonLogsColumns(
             {
               id: 'request_detail',
               header: t('Details'),
-              meta: { label: t('Details') },
+              meta: { label: t('Details'), pinned: 'right' as const },
               cell: ({ row }: { row: { original: UsageLog } }) => (
                 <RequestDetailCell
                   requestDetailId={row.original.request_detail_id}

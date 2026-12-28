@@ -219,7 +219,7 @@ function UserKeysDialogContent({
         size: 190,
         enableSorting: false,
         enableHiding: false,
-        meta: { label: '操作', mobileHidden: true },
+        meta: { label: '操作', mobileHidden: true, pinned: 'right' as const },
         cell: ({ row }) => (
           <div className='flex justify-end gap-1'>
             <Button size='sm' variant='ghost' onClick={() => void rename(row.original)} aria-label='改名'>

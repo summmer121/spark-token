@@ -300,7 +300,7 @@ export function SubscriptionsContent(props: { initialKeyword?: string } = {}) {
         size: 150,
         enableSorting: false,
         enableHiding: false,
-        meta: { label: t('Actions'), mobileHidden: true },
+        meta: { label: t('Actions'), mobileHidden: true, pinned: 'right' as const },
         cell: ({ row }) =>
           isRowActive(row.original) ? (
             <div className='flex items-center justify-end gap-1'>

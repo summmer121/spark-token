@@ -251,7 +251,7 @@ function PackRequestsTable(props: {
               size: 290,
               enableSorting: false,
               enableHiding: false,
-              meta: { label: '操作', mobileHidden: true },
+              meta: { label: '操作', mobileHidden: true, pinned: 'right' as const },
               cell: ({ row }) => (
                 <div className='flex items-center justify-end gap-1'>
                   {row.original.status === 0 ? (
