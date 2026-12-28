@@ -10,6 +10,7 @@ import {
   DataTableViewOptions,
   useDataTable,
 } from '@/components/data-table'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { SectionPageLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -94,7 +95,7 @@ function PackRequestsTable(props: {
   noteMap?: Record<number, string>
   onNoteChange?: (id: number, value: string) => void
   onReview?: (req: PackRequest, approve: boolean, note?: string) => Promise<void>
-  onDelete?: (req: PackRequest) => Promise<void>
+  onDelete?: (req: PackRequest) => void
 }) {
   const [localStatus, setLocalStatus] = useState(-1)
   const [localKeyword, setLocalKeyword] = useState('')
@@ -416,6 +417,8 @@ export function PackRequestsPage() {
   const [adminKeyword, setAdminKeyword] = useState('')
   const [adminPageIndex, setAdminPageIndex] = useState(0)
   const [adminPageSize, setAdminPageSize] = useState(20)
+  const [deleteTarget, setDeleteTarget] = useState<PackRequest | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const deferredAdminKeyword = useDeferredValue(adminKeyword)
   const noteRef = useRef<Record<number, string>>({})
 
@@ -503,31 +506,31 @@ export function PackRequestsPage() {
     [queryClient]
   )
 
-  const deleteRequest = useCallback(
-    async (req: PackRequest) => {
-      if (
-        !window.confirm(
-          `确认删除申请记录 #${req.id}？删除记录不会影响已经到账的叠加包额度。`
-        )
-      ) {
-        return
-      }
-      try {
-        requireServerSuccess(
-          (await api.delete(`/api/pack-request/${req.id}`)).data
-        )
-        toast.success('申请记录已删除')
-        await queryClient.invalidateQueries({ queryKey: ['all-pack-requests'] })
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : String(error))
-      }
-    },
-    [queryClient]
-  )
+  const requestDelete = useCallback((req: PackRequest) => {
+    setDeleteTarget(req)
+  }, [])
+
+  const deleteRequest = useCallback(async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    try {
+      requireServerSuccess(
+        (await api.delete(`/api/pack-request/${deleteTarget.id}`)).data
+      )
+      toast.success('申请记录已删除')
+      setDeleteTarget(null)
+      await queryClient.invalidateQueries({ queryKey: ['all-pack-requests'] })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    } finally {
+      setDeleting(false)
+    }
+  }, [deleteTarget, queryClient])
 
   const fieldClass = 'border-border bg-background h-8 rounded-md border px-2 text-sm'
 
   return (
+    <>
     <SectionPageLayout>
       <SectionPageLayout.Title>{isAdmin ? '叠加包审核' : 'Token 叠加包'}</SectionPageLayout.Title>
       <SectionPageLayout.Content>
@@ -626,12 +629,32 @@ export function PackRequestsPage() {
                 noteMap={noteRef.current}
                 onNoteChange={noteChange}
                 onReview={review}
-                onDelete={deleteRequest}
+                onDelete={requestDelete}
               />
             </div>
           )}
         </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>
+    <ConfirmDialog
+      open={deleteTarget !== null}
+      onOpenChange={(open) => {
+        if (!open && !deleting) setDeleteTarget(null)
+      }}
+      title='删除申请记录'
+      desc={
+        <>
+          确认删除申请记录 <b>#{deleteTarget?.id}</b>？
+          <br />
+          删除记录不会影响已经到账的叠加包额度。
+        </>
+      }
+      cancelBtnText='取消'
+      confirmText='确认删除'
+      destructive
+      isLoading={deleting}
+      handleConfirm={() => void deleteRequest()}
+    />
+    </>
   )
 }
