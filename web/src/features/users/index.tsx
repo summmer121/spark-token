@@ -44,6 +44,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Separator } from '@/components/ui/separator'
 import { CopyConnectionDialog } from '@/features/keys/components/dialogs/copy-connection-dialog'
 import { resolveApiKeyModels } from '@/features/keys/lib/api-key-models'
 import { getServerAddress } from '@/lib/server-address'
@@ -341,6 +342,25 @@ export function UsersPage() {
   const [editingPlanNote, setEditingPlanNote] = useState('')
   const [cancelPlanBusy, setCancelPlanBusy] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
+
+  useEffect(() => {
+    if (selectedIds.size === 0) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        const target = event.target as HTMLElement | null
+        if (
+          target?.closest('[role="dialog"]') ||
+          target?.closest('[data-slot="dropdown-menu-content"]') ||
+          target?.closest('[data-slot="select-content"]')
+        ) {
+          return
+        }
+        setSelectedIds(new Set())
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedIds.size])
 
   // 列显隐 / 列宽
   const [hiddenColumns, setHiddenColumns] = useState<
@@ -1536,12 +1556,18 @@ export function UsersPage() {
                 >
                   <X />
                 </Button>
+                <Separator orientation='vertical' className='h-5' aria-hidden='true' />
                 <div className='flex items-center gap-x-1 text-sm'>
-                  <Badge variant='default' className='min-w-8 rounded-lg'>
+                  <Badge
+                    variant='default'
+                    className='min-w-8 rounded-lg'
+                    aria-label={`已选择 ${selectedIds.size} 位用户`}
+                  >
                     {selectedIds.size}
                   </Badge>
-                  <span>用户已选</span>
+                  <span>用户已选（可跨页批量操作）</span>
                 </div>
+                <Separator orientation='vertical' className='h-5' aria-hidden='true' />
               <Button
                 size='sm'
                 variant='outline'
