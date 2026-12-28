@@ -16,12 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
+import { useChartFadeKey } from '../../hooks/use-chart-motion'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 export type ContextBucket = {
@@ -92,6 +93,7 @@ export function ContextDistribution({
       return res.data.data ?? []
     },
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
   })
 
   const buckets = useMemo(() => data ?? [], [data])
@@ -113,6 +115,12 @@ export function ContextDistribution({
     slices.length > 0
       ? slices.reduce((best, item) => (item.count > best.count ? item : best)).label
       : ''
+
+  const sliceSignature = useMemo(
+    () => originalSlices.map((bucket) => `${bucket.label}:${bucket.count}`).join('|'),
+    [originalSlices]
+  )
+  const fadeKey = useChartFadeKey(sliceSignature)
 
   const topLabels = new Set(
     [...slices]
@@ -158,14 +166,17 @@ export function ContextDistribution({
         </span>
       </div>
 
-      {isLoading ? (
+      {isLoading && !data ? (
         <Skeleton className='h-[320px] w-full' />
       ) : slices.length === 0 ? (
         <div className='text-muted-foreground flex flex-1 items-center justify-center py-10 text-sm'>
           {t('No data')}
         </div>
       ) : (
-        <div className='grid flex-1 grid-cols-1 items-center gap-3 sm:grid-cols-[170px_minmax(0,1fr)]'>
+        <div
+          key={fadeKey}
+          className='dashboard-chart-fade grid flex-1 grid-cols-1 items-center gap-3 sm:grid-cols-[170px_minmax(0,1fr)]'
+        >
           <div className='relative mx-auto h-[170px] w-[170px]'>
             <svg
               width={170}

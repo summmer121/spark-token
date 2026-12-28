@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
+import { useChartFadeKey } from '../../hooks/use-chart-motion'
 
 import type { ModelMetric, QuotaDataItem } from '../../types'
 
@@ -106,7 +107,17 @@ export function ModelShareDonut({
   const selectedIndex = selectedModel
     ? slices.findIndex((slice) => slice.name === selectedModel)
     : -1
-  const activeIndex = hovered !== null ? hovered : selectedIndex >= 0 ? selectedIndex : null
+  const candidateIndex =
+    hovered !== null ? hovered : selectedIndex >= 0 ? selectedIndex : null
+  const activeIndex =
+    candidateIndex !== null && candidateIndex < slices.length
+      ? candidateIndex
+      : null
+  const sliceSignature = useMemo(
+    () => slices.map((slice) => `${slice.name}:${Math.round(slice.value * 1000)}`).join('|'),
+    [slices]
+  )
+  const fadeKey = useChartFadeKey(sliceSignature)
 
   const metricLabel =
     metric === 'tokens'
@@ -129,14 +140,17 @@ export function ModelShareDonut({
         </span>
       </div>
 
-      {loading ? (
+      {loading && slices.length === 0 ? (
         <Skeleton className='h-[230px] w-full' />
       ) : slices.length === 0 ? (
         <div className='text-muted-foreground flex flex-1 items-center justify-center py-10 text-sm'>
           {t('No data')}
         </div>
       ) : (
-        <div className='grid flex-1 grid-cols-1 items-center gap-3 sm:grid-cols-[180px_minmax(0,1fr)]'>
+        <div
+          key={fadeKey}
+          className='dashboard-chart-fade grid flex-1 grid-cols-1 items-center gap-3 sm:grid-cols-[180px_minmax(0,1fr)]'
+        >
           <div className='relative mx-auto h-[180px] w-[180px]'>
             <svg
               viewBox='0 0 200 200'

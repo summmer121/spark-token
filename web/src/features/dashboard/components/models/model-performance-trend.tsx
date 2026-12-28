@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -46,6 +46,7 @@ export function ModelPerformanceTrend({
       return res.data.data ?? []
     },
     staleTime: 30_000,
+    placeholderData: keepPreviousData,
   })
 
   const lines = useMemo(() => {

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { VChart } from '@visactor/react-vchart'
 import { KeyRound, Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState, useRef, useCallback } from 'react'
@@ -161,6 +161,7 @@ export function UserCharts(props: UserChartsProps) {
       requireServerSuccess(await getQuotaDataByKeys(timeRange)),
     select: (res) => (res.success ? res.data : []),
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
   })
 
   const chartData = useMemo(

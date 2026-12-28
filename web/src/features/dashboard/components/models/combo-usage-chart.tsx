@@ -20,6 +20,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+  useChartFadeKey,
+  useTweenedSeries,
+} from '@/features/dashboard/hooks/use-chart-motion'
 
 export type ComboBar = { x: string; series: string; value: number }
 export type ComboLine = { x: string; value: number }
@@ -67,6 +71,32 @@ const PALETTE = [
 ]
 
 const PAD = { top: 22, right: 48, bottom: 52, left: 56 }
+const EMPTY_BARS: ComboBar[] = []
+const EMPTY_LINES: ComboLine[] = []
+const EMPTY_SERIES_LINES: ComboSeriesLine[] = []
+
+const barKeyOf = (bar: ComboBar) => `${bar.x}\u0000${bar.series}`
+const lineKeyOf = (point: ComboLine) => point.x
+const seriesLineKeyOf = (point: ComboSeriesLine) =>
+  `${point.x}\u0000${point.series}`
+
+function seriesSignature<T extends { x: string; value: number; series?: string }>(
+  items: T[],
+  keyOf: (item: T) => string
+): string {
+  let hash = 2166136261
+  for (const item of items) {
+    const text = `${keyOf(item)}:${Math.round(item.value * 1000)}`
+    for (let i = 0; i < text.length; i += 1) {
+      hash ^= text.charCodeAt(i)
+      hash = Math.imul(hash, 16777619)
+    }
+    hash ^= 124
+    hash = Math.imul(hash, 16777619)
+  }
+  return String(hash >>> 0)
+}
+
 
 function compactNumber(value: number): string {
   const abs = Math.abs(value)
@@ -98,9 +128,9 @@ function niceMax(value: number): number {
 export function ComboUsageChart({
   title,
   subtitle,
-  bars = [],
-  line = [],
-  lines,
+  bars: barsTarget = EMPTY_BARS,
+  line: lineTarget = EMPTY_LINES,
+  lines: linesTarget,
   barLabel,
   lineLabel,
   loading = false,
@@ -128,7 +158,34 @@ export function ComboUsageChart({
   const [hover, setHover] = useState<number | null>(null)
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null)
 
-  const multiLine = (lines?.length ?? 0) > 0
+  const barsSignature = useMemo(
+    () => seriesSignature(barsTarget, barKeyOf),
+    [barsTarget]
+  )
+  const lineSignature = useMemo(
+    () => seriesSignature(lineTarget, lineKeyOf),
+    [lineTarget]
+  )
+  const linesSignature = useMemo(
+    () =>
+      linesTarget
+        ? seriesSignature(linesTarget, seriesLineKeyOf)
+        : '',
+    [linesTarget]
+  )
+  const bars = useTweenedSeries(barsTarget, barKeyOf, barsSignature)
+  const line = useTweenedSeries(lineTarget, lineKeyOf, lineSignature)
+  const tweenedLines = useTweenedSeries(
+    linesTarget ?? EMPTY_SERIES_LINES,
+    seriesLineKeyOf,
+    linesSignature
+  )
+  const lines = linesTarget ? tweenedLines : undefined
+  const fadeKey = useChartFadeKey(
+    `${barsSignature}|${lineSignature}|${linesSignature}`
+  )
+
+  const multiLine = (linesTarget?.length ?? 0) > 0
 
   // 骨架屏阶段容器还没挂载，用回调 ref 在节点出现时立即观察宽度
   const observerRef = useRef<ResizeObserver | null>(null)
@@ -328,7 +385,7 @@ export function ComboUsageChart({
         </div>
       </div>
 
-      {loading ? (
+      {loading && empty ? (
         <Skeleton style={{ height: chartHeight }} className='w-full' />
       ) : empty ? (
         <div ref={attachWrap} className='relative min-h-0 w-full flex-1' style={{ minHeight: height }}>
@@ -385,11 +442,13 @@ export function ComboUsageChart({
             }}
           >
             <svg
+              key={fadeKey}
               width={Math.max(width, 240)}
               height={chartHeight}
               viewBox={`0 0 ${Math.max(width, 240)} ${chartHeight}`}
               role='img'
               aria-label={title}
+              className='dashboard-chart-fade'
               style={{ display: 'block' }}
             >
               {Array.from({ length: ticks + 1 }, (_, i) => {

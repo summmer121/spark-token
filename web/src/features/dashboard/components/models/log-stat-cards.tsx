@@ -16,12 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getUserQuotaDates } from '@/features/dashboard/api'
+import { useAnimatedNumber } from '@/features/dashboard/hooks/use-chart-motion'
 import { useModelStatCardsConfig } from '@/features/dashboard/hooks/use-dashboard-config'
 import {
   buildQueryParams,
@@ -61,6 +62,22 @@ function formatStatNumber(value: number, locale: Intl.LocalesArgument) {
   }
 }
 
+function AnimatedStatValue(props: {
+  value: number
+  format: (value: number) => string
+  title: string
+}) {
+  const animatedValue = useAnimatedNumber(props.value)
+  return (
+    <div
+      className='text-foreground mt-1 max-w-full truncate font-mono text-base leading-tight font-bold tracking-tight tabular-nums sm:mt-2 sm:text-2xl sm:leading-normal'
+      title={props.title}
+    >
+      {props.format(animatedValue)}
+    </div>
+  )
+}
+
 export function LogStatCards(props: LogStatCardsProps) {
   const { i18n } = useTranslation()
   const statCardsConfig = useModelStatCardsConfig()
@@ -69,6 +86,7 @@ export function LogStatCards(props: LogStatCardsProps) {
   const [rawData, setRawData] = useState<QuotaDataItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const hasDataRef = useRef(false)
 
   const [timeRangeMinutes, setTimeRangeMinutes] = useState(0)
 
@@ -89,11 +107,15 @@ export function LogStatCards(props: LogStatCardsProps) {
 
   useEffect(() => {
     const abortController = new AbortController()
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLoading(true)
-
+    // Keep the previous data visible while a linked filter refetches; only the
+    // very first load shows skeletons.
+    const initialLoad = !hasDataRef.current
+    if (initialLoad) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLoading(true)
+      onDataUpdate?.([], true)
+    }
     setError(false)
-    onDataUpdate?.([], true)
 
     const timeRange = computeTimeRange(
       getDefaultDays(filters?.time_granularity),
@@ -111,14 +133,17 @@ export function LogStatCards(props: LogStatCardsProps) {
       .then((res) => {
         if (abortController.signal.aborted) return
         const data = res?.data || []
+        hasDataRef.current = true
         setRawData(data)
         onDataUpdate?.(data, false)
       })
       .catch(() => {
         if (abortController.signal.aborted) return
-        setRawData([])
-        setError(true)
-        onDataUpdate?.([], false)
+        if (!hasDataRef.current) {
+          setRawData([])
+          setError(true)
+          onDataUpdate?.([], false)
+        }
       })
       .finally(() => {
         if (!abortController.signal.aborted) {
@@ -154,6 +179,11 @@ export function LogStatCards(props: LogStatCardsProps) {
       key: config.key,
       title: config.title,
       value: formatted.displayValue,
+      rawValue,
+      formatValue: (value: number) =>
+        config.key === 'quota'
+          ? formatQuota(value)
+          : formatStatNumber(value, locale).displayValue,
       fullValue: formatted.fullValue,
       desc: config.description,
       icon: config.icon,
@@ -188,12 +218,11 @@ export function LogStatCards(props: LogStatCardsProps) {
           } else {
             valueContent = (
               <>
-                <div
-                  className='text-foreground mt-1 max-w-full truncate font-mono text-base leading-tight font-bold tracking-tight tabular-nums sm:mt-2 sm:text-2xl sm:leading-normal'
+                <AnimatedStatValue
+                  value={it.rawValue}
+                  format={it.formatValue}
                   title={it.fullValue}
-                >
-                  {it.value}
-                </div>
+                />
                 <div className='text-muted-foreground/60 mt-1 hidden text-xs md:block'>
                   {it.desc}
                 </div>

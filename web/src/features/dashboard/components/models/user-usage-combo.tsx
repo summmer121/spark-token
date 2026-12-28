@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -79,6 +79,7 @@ export function UserUsageCombo({
       return res.data.data ?? []
     },
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
   })
 
   const { bars, line, users } = useMemo(() => {

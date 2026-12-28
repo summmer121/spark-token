@@ -66,7 +66,7 @@ export function ModelCacheHit({
         <span className='text-muted-foreground text-xs'>PCT</span>
       </div>
 
-      {loading ? (
+      {loading && rows.length === 0 ? (
         <Skeleton className='h-[230px] w-full' />
       ) : rows.length === 0 ? (
         <div className='text-muted-foreground flex flex-1 items-center justify-center py-10 text-sm'>
@@ -109,7 +109,7 @@ export function ModelCacheHit({
                 </div>
                 <div className='bg-muted flex h-2 overflow-hidden rounded-full'>
                   <div
-                    className='h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-500'
+                    className='h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-300'
                     style={{ width: `${width}%` }}
                   />
                 </div>
