@@ -34,7 +34,6 @@ import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Combobox } from '@/components/ui/combobox'
 import {
   Form,
   FormControl,
@@ -90,11 +89,7 @@ export function ModelMutateDrawer(props: {
   const isEditing = Boolean(currentRow?.id)
   const hasModelName = Boolean(currentRow?.model_name)
   const pricingSectionRef = useRef<HTMLElement | null>(null)
-  const [pricingName, setPricingName] = useState('')
   const [pricingDirty, setPricingDirty] = useState(false)
-  const [pendingPricingName, setPendingPricingName] = useState<string | null>(
-    null
-  )
   const [closeConfirm, setCloseConfirm] = useState(false)
   const loadedKey = useRef('')
   const form = useForm({
@@ -117,9 +112,7 @@ export function ModelMutateDrawer(props: {
 
   useEffect(() => {
     if (!props.open) return
-    setPricingName('')
     setPricingDirty(false)
-    setPendingPricingName(null)
     setCloseConfirm(false)
   }, [
     props.open,
@@ -301,51 +294,12 @@ export function ModelMutateDrawer(props: {
                   className='border-border/60 space-y-4 border-t px-4 py-4 sm:px-6 sm:py-5'
                 >
                   <h3 className='text-sm font-semibold'>{t('Pricing')}</h3>
-                  {savedModel.name_rule !== 0 && (
-                    <div className='space-y-2'>
-                      <p className='text-muted-foreground text-sm'>
-                        {t(
-                          'Select a concrete model to configure pricing. Metadata matching does not propagate prices.'
-                        )}
-                      </p>
-                      <Combobox
-                        value={pricingName}
-                        onValueChange={(value) => {
-                          if (pricingDirty) {
-                            setPendingPricingName(value ?? '')
-                            setCloseConfirm(true)
-                          } else {
-                            setPricingName(value ?? '')
-                          }
-                        }}
-                        options={(savedModel.matched_models ?? []).map(
-                          (name) => ({
-                            value: name,
-                            label: name,
-                          })
-                        )}
-                        aria-label={t('Select model')}
-                        className='w-full'
-                        placeholder={t('Select model')}
-                      />
-                    </div>
-                  )}
-                  {(savedModel.name_rule === 0 || pricingName) && (
-                    <ModelPricingPanel
-                      onDirtyChange={setPricingDirty}
-                      onSavedNext={props.onPricingSavedNext}
-                      key={
-                        savedModel.name_rule === 0
-                          ? savedModel.model_name
-                          : pricingName
-                      }
-                      modelName={
-                        savedModel.name_rule === 0
-                          ? savedModel.model_name
-                          : pricingName
-                      }
-                    />
-                  )}
+                  <ModelPricingPanel
+                    onDirtyChange={setPricingDirty}
+                    onSavedNext={props.onPricingSavedNext}
+                    key={savedModel.model_name}
+                    modelName={savedModel.model_name}
+                  />
                 </section>
               </>
             )}
@@ -387,13 +341,7 @@ export function ModelMutateDrawer(props: {
         confirmText={t('Discard changes')}
         handleConfirm={() => {
           setCloseConfirm(false)
-          if (pendingPricingName !== null) {
-            setPricingName(pendingPricingName)
-            setPendingPricingName(null)
-            setPricingDirty(false)
-          } else {
-            props.onOpenChange(false)
-          }
+          props.onOpenChange(false)
         }}
       />
     </>
