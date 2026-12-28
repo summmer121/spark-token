@@ -8056,7 +8056,8 @@
     "Account status": "账号状态",
     "Account bindings": "绑定账号",
     "Linked filters": "联动筛选",
-    "Click a day bar or model legend to filter linked charts": "点击日期柱或模型图例，联动筛选其他图表",
+    "Click a day bar or model legend to filter linked charts": "点击日期柱、模型图例或用户名，联动筛选其他图表",
+    "Click a day bar, model legend, or user name to filter linked charts": "点击日期柱、模型图例或用户名，联动筛选其他图表",
     "Channel availability is derived from enabled channels. Importing metadata does not create a callable channel.": "渠道可用性由已启用渠道决定。导入资料不会创建可调用的渠道。",
     "Prices are displayed in RMB. Raw billing expressions use RMB.": "价格统一以 RMB 显示，原始计费表达式也使用 RMB。"
   }

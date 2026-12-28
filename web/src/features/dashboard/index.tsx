@@ -206,6 +206,7 @@ export function Dashboard() {
   // 图表联动：点击消耗分布柱选择某一天；点击模型图例/占比/缓存行选择模型。
   const [selectedDay, setSelectedDay] = useState<DaySelection | null>(null)
   const [selectedModel, setSelectedModel] = useState<string | null>(null)
+  const [selectedUser, setSelectedUser] = useState<string | null>(null)
 
   // 用户图与模型图共用同一时间窗：优先用筛选器的起始时间，退回到数据里的最早一条。
   const modelWindowStart = useMemo(() => {
@@ -232,12 +233,14 @@ export function Dashboard() {
     setModelFilters(filters)
     setSelectedDay(null)
     setSelectedModel(null)
+    setSelectedUser(null)
   }, [])
 
   const handleResetFilters = useCallback(() => {
     setModelFilters(buildDefaultDashboardFilters(chartPreferences))
     setSelectedDay(null)
     setSelectedModel(null)
+    setSelectedUser(null)
   }, [chartPreferences])
 
   const handleDataUpdate = useCallback(
@@ -254,6 +257,7 @@ export function Dashboard() {
       setModelFilters(buildDefaultDashboardFilters(preferences))
       setSelectedDay(null)
       setSelectedModel(null)
+      setSelectedUser(null)
       saveChartPreferences(preferences)
     },
     []
@@ -273,6 +277,10 @@ export function Dashboard() {
 
   const handleSelectModel = useCallback((modelName: string) => {
     setSelectedModel((prev) => (prev === modelName ? null : modelName))
+  }, [])
+
+  const handleSelectUser = useCallback((username: string) => {
+    setSelectedUser((prev) => (prev === username ? null : username))
   }, [])
 
   const meta = SECTION_META[activeSection] ?? SECTION_META.models
@@ -362,6 +370,7 @@ export function Dashboard() {
                     onDataUpdate={handleDataUpdate}
                     selectedDay={selectedDay}
                     selectedModel={selectedModel}
+                    selectedUser={selectedUser}
                   />
                 </Suspense>
               </FadeIn>
@@ -377,9 +386,9 @@ export function Dashboard() {
                   <span className='text-muted-foreground font-medium'>
                     {t('Linked filters')}
                   </span>
-                  {!selectedDay && !selectedModel ? (
+                  {!selectedDay && !selectedModel && !selectedUser ? (
                     <span className='text-muted-foreground/70'>
-                      {t('Click a day bar or model legend to filter linked charts')}
+                      {t('Click a day bar, model legend, or user name to filter linked charts')}
                     </span>
                   ) : (
                     <>
@@ -401,11 +410,21 @@ export function Dashboard() {
                           {t('Model')}: {selectedModel} ×
                         </button>
                       )}
+                      {selectedUser && (
+                        <button
+                          type='button'
+                          onClick={() => setSelectedUser(null)}
+                          className='bg-primary/10 text-primary hover:bg-primary/20 inline-flex items-center gap-1 rounded-full px-2 py-0.5 transition-colors'
+                        >
+                          {t('User')}: {selectedUser} ×
+                        </button>
+                      )}
                       <button
                         type='button'
                         onClick={() => {
                           setSelectedDay(null)
                           setSelectedModel(null)
+                          setSelectedUser(null)
                         }}
                         className='text-muted-foreground hover:text-foreground ml-auto underline'
                       >
@@ -442,6 +461,8 @@ export function Dashboard() {
                     startTimestamp={selectedDay?.start ?? modelWindowStart}
                     endTimestamp={selectedDay?.end ?? modelWindowEnd}
                     modelName={selectedModel ?? undefined}
+                    selectedUser={selectedUser}
+                    onSelectUser={handleSelectUser}
                     metric={modelMetric}
                   />
                   <ModelCacheHit

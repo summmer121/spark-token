@@ -41,6 +41,9 @@ interface UserUsageComboProps {
   endTimestamp?: number
   /** Optional model filter for linked model selection. */
   modelName?: string
+  /** Selected user for linked filtering across dashboard charts. */
+  selectedUser?: string | null
+  onSelectUser?: (user: string) => void
   metric: ModelMetric
 }
 
@@ -52,6 +55,8 @@ export function UserUsageCombo({
   startTimestamp,
   endTimestamp = 0,
   modelName,
+  selectedUser,
+  onSelectUser,
   metric,
 }: UserUsageComboProps) {
   const { t } = useTranslation()
@@ -139,6 +144,8 @@ export function UserUsageCombo({
       loading={isLoading}
       height={260}
       colorByX
+      selectedX={selectedUser}
+      onSelectX={onSelectUser}
     />
   )
 }

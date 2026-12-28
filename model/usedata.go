@@ -284,12 +284,33 @@ func tokenIDsByNameContains(keyword string) []int {
 	return ids
 }
 
+// tokenIDsByUsernameContains resolves a username filter to token IDs. The
+// dashboard user chart labels rows by the token owner's username, while the
+// legacy metric dialog matched key names; accept both so linked filtering by
+// username works for owner names as well as legacy key names.
+func tokenIDsByUsernameContains(keyword string) []int {
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return nil
+	}
+	escaped := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword)
+	pattern := "%" + escaped + "%"
+	userIDs := DB.Table("users").Select("id").Where("username LIKE ? ESCAPE '!'", pattern)
+	var ids []int
+	if err := DB.Unscoped().Table("tokens").
+		Where("name LIKE ? ESCAPE '!' OR user_id IN (?)", pattern, userIDs).
+		Pluck("id", &ids).Error; err != nil {
+		return nil
+	}
+	return ids
+}
+
 // GetQuotaDataByUsername is kept for the legacy /api/data endpoint. In the
 // key-as-user model its username argument matches key names, and rows are
 // grouped per key instead of per administrator account.
 func GetQuotaDataByUsername(username string, startTime int64, endTime int64) (quotaData []*QuotaData, err error) {
 	var quotaDatas []*QuotaData
-	ids := tokenIDsByNameContains(username)
+	ids := tokenIDsByUsernameContains(username)
 	if len(ids) == 0 {
 		return quotaDatas, nil
 	}

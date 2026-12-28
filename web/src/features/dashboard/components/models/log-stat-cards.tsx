@@ -43,6 +43,7 @@ interface LogStatCardsProps {
   onDataUpdate?: (data: QuotaDataItem[], loading: boolean) => void
   selectedDay?: { start: number; end: number } | null
   selectedModel?: string | null
+  selectedUser?: string | null
 }
 
 const MAX_INLINE_STAT_CHARS = 7
@@ -71,7 +72,7 @@ export function LogStatCards(props: LogStatCardsProps) {
 
   const [timeRangeMinutes, setTimeRangeMinutes] = useState(0)
 
-  const { filters, onDataUpdate, selectedDay, selectedModel } = props
+  const { filters, onDataUpdate, selectedDay, selectedModel, selectedUser } = props
   const stats = useMemo(() => {
     let rows = rawData
     if (selectedDay) {
@@ -102,7 +103,11 @@ export function LogStatCards(props: LogStatCardsProps) {
     const timeDiff = (timeRange.end_timestamp - timeRange.start_timestamp) / 60
     setTimeRangeMinutes(timeDiff)
 
-    void getUserQuotaDates(buildQueryParams(timeRange, filters), isAdmin)
+    const queryFilters = {
+      ...filters,
+      username: selectedUser ?? filters?.username,
+    }
+    void getUserQuotaDates(buildQueryParams(timeRange, queryFilters), isAdmin)
       .then((res) => {
         if (abortController.signal.aborted) return
         const data = res?.data || []
@@ -124,7 +129,7 @@ export function LogStatCards(props: LogStatCardsProps) {
     return () => {
       abortController.abort()
     }
-  }, [filters, isAdmin, onDataUpdate])
+  }, [filters, isAdmin, onDataUpdate, selectedUser])
 
   const adaptedStats = {
     rpm: stats?.totalCount ?? 0,
