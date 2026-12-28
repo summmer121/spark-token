@@ -32,9 +32,7 @@ import { ModelsFilter } from './components/models/models-filter-dialog'
 import { DEFAULT_TIME_GRANULARITY } from './constants'
 import {
   buildDefaultDashboardFilters,
-  getDefaultDays,
   getSavedChartPreferences,
-  getSavedGranularity,
   saveChartPreferences,
 } from './lib'
 import {
@@ -42,7 +40,7 @@ import {
   DASHBOARD_DEFAULT_SECTION,
   DASHBOARD_SECTION_IDS,
 } from './section-registry'
-import type { DashboardChartPreferences, DashboardFilters, QuotaDataItem, UserChartsFilters, ModelMetric } from './types'
+import type { DashboardChartPreferences, DashboardFilters, QuotaDataItem, ModelMetric } from './types'
 
 const route = getRouteApi('/_authenticated/dashboard/$section')
 
@@ -91,12 +89,6 @@ const LazyPerformanceOverview = lazy(() =>
   }))
 )
 
-const LazyUserCharts = lazy(() =>
-  import('./components/users/user-charts').then((m) => ({
-    default: m.UserCharts,
-  }))
-)
-
 function LogStatCardsFallback() {
   return (
     <div className='overflow-hidden rounded-lg border'>
@@ -121,20 +113,6 @@ function LogStatCardsFallback() {
       </div>
       <div className='border-t px-3 py-2'>
         <Skeleton className='h-4 w-full max-w-md' />
-      </div>
-    </div>
-  )
-}
-
-function ModelChartsFallback() {
-  return (
-    <div className='overflow-hidden rounded-lg border'>
-      <div className='flex items-center justify-between border-b px-4 py-3 sm:px-5'>
-        <Skeleton className='h-5 w-32' />
-        <Skeleton className='h-8 w-72' />
-      </div>
-      <div className='h-96 p-2'>
-        <Skeleton className='h-full w-full' />
       </div>
     </div>
   )
@@ -167,9 +145,6 @@ const SECTION_META: Record<DashboardSectionId, { titleKey: string }> = {
   models: {
     titleKey: 'Model Call Analytics',
   },
-  users: {
-    titleKey: 'User Analytics',
-  },
   'token-data': {
     titleKey: 'Token Data',
   },
@@ -189,16 +164,6 @@ export function Dashboard() {
     useState<DashboardChartPreferences>(() => getSavedChartPreferences())
   const [modelFilters, setModelFilters] = useState<DashboardFilters>(() =>
     buildDefaultDashboardFilters(getSavedChartPreferences())
-  )
-  const [userChartsFilters, setUserChartsFilters] = useState<UserChartsFilters>(
-    () => {
-      const granularity = getSavedGranularity()
-      return {
-        timeGranularity: granularity,
-        selectedRange: getDefaultDays(granularity),
-        topUserLimit: 10,
-      }
-    }
   )
   // Which dimension the model charts show: cost, tokens or requests. Token
   // volume is the default because "消耗" reads as usage, not spend.
@@ -285,13 +250,7 @@ export function Dashboard() {
 
   const meta = SECTION_META[activeSection] ?? SECTION_META.models
   const isAdmin = Boolean(userRole && userRole >= ROLE.ADMIN)
-  const visibleSections = useMemo(
-    () =>
-      DASHBOARD_SECTION_IDS.filter(
-        (section) => section !== 'users' || isAdmin
-      ),
-    [isAdmin]
-  )
+  const visibleSections = DASHBOARD_SECTION_IDS
   const handleSectionChange = useCallback(
     (section: string) => {
       void navigate({
@@ -496,16 +455,6 @@ export function Dashboard() {
           {activeSection === 'token-data' && (
             <FadeIn>
               <UsageOverviewContent />
-            </FadeIn>
-          )}
-          {activeSection === 'users' && (
-            <FadeIn>
-              <Suspense fallback={<ModelChartsFallback />}>
-                <LazyUserCharts
-                  filters={userChartsFilters}
-                  onFiltersChange={setUserChartsFilters}
-                />
-              </Suspense>
             </FadeIn>
           )}
         </div>
