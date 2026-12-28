@@ -7837,6 +7837,9 @@
     "Linked filters": "Linked filters",
     "Click a day bar, model legend, or user name to filter linked charts": "Click a day bar, model legend, or user name to filter linked charts",
     "Channel availability is derived from enabled channels. Importing metadata does not create a callable channel.": "Channel availability is derived from enabled channels. Importing metadata does not create a callable channel.",
-    "Prices are displayed in RMB. Raw billing expressions use RMB.": "Prices are displayed in RMB. Raw billing expressions use RMB."
+    "Prices are displayed in RMB. Raw billing expressions use RMB.": "Prices are displayed in RMB. Raw billing expressions use RMB.",
+    "Model-level aggregate (all users)": "Model-level aggregate (all users)",
+    "Not queried": "Not queried",
+    "Balance not queried yet; click to update": "Balance not queried yet; click to update"
   }
 }

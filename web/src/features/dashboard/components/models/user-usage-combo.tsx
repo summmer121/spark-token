@@ -21,6 +21,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import type { ModelMetric } from '../../types'
 import { ComboUsageChart, type ComboBar } from './combo-usage-chart'
@@ -74,6 +75,7 @@ export function UserUsageCombo({
           },
         }
       )
+      requireServerSuccess(res.data)
       return res.data.data ?? []
     },
     staleTime: 60_000,

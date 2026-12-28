@@ -237,6 +237,16 @@ export function ApiKeysTable() {
 
   const tokenFilter =
     (columnFilters.find((f) => f.id === 'key')?.value as string) || ''
+  const rawStatusFilter = columnFilters.find((f) => f.id === 'status')?.value
+  const statusFilter = (
+    Array.isArray(rawStatusFilter)
+      ? rawStatusFilter
+      : rawStatusFilter
+        ? [rawStatusFilter]
+        : []
+  )
+    .map((value) => String(value))
+    .filter(Boolean)
   const shouldSearch = Boolean(globalFilter?.trim() || tokenFilter.trim())
 
   // Fetch data with React Query
@@ -248,6 +258,7 @@ export function ApiKeysTable() {
       pagination.pageSize,
       globalFilter,
       tokenFilter,
+      statusFilter.join(','),
       refreshTrigger,
     ],
     queryFn: async () => {
@@ -257,6 +268,7 @@ export function ApiKeysTable() {
             token: tokenFilter,
             p: pagination.pageIndex + 1,
             size: pagination.pageSize,
+            status: statusFilter,
           })
         : await getApiKeys({
             p: pagination.pageIndex + 1,

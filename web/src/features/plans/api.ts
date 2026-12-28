@@ -55,6 +55,7 @@ export async function fetchTokenPlanStatus(tokenIds: number[]) {
     '/api/plan/token-status',
     { params: { token_ids: tokenIds.join(',') } }
   )
+  requireServerSuccess(res.data)
   return res.data.data ?? {}
 }
 
@@ -64,11 +65,13 @@ export async function fetchUserPlanStatus(userIds: number[]) {
     '/api/plan/user-status',
     { params: { user_ids: userIds.join(',') } }
   )
+  requireServerSuccess(res.data)
   return res.data.data ?? {}
 }
 
 export async function fetchPlans() {
   const res = await api.get<{ success: boolean; data: Plan[] }>('/api/plan/plans')
+  requireServerSuccess(res.data)
   return res.data.data ?? []
 }
 

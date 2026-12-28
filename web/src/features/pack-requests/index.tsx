@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ColumnDef } from '@tanstack/react-table'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import type { ColumnDef, OnChangeFn, PaginationState } from '@tanstack/react-table'
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import {
@@ -82,12 +82,24 @@ function PackRequestsTable(props: {
   isAdmin: boolean
   isLoading?: boolean
   isFetching?: boolean
+  total?: number
+  statusValue?: number
+  onStatusValueChange?: (value: number) => void
+  keywordValue?: string
+  onKeywordValueChange?: (value: string) => void
+  manualPagination?: boolean
+  pagination?: PaginationState
+  onPaginationChange?: OnChangeFn<PaginationState>
   noteMap?: Record<number, string>
   onNoteChange?: (id: number, value: string) => void
   onReview?: (req: PackRequest, approve: boolean, note?: string) => Promise<void>
 }) {
-  const [status, setStatus] = useState(-1)
-  const [keyword, setKeyword] = useState('')
+  const [localStatus, setLocalStatus] = useState(-1)
+  const [localKeyword, setLocalKeyword] = useState('')
+  const status = props.statusValue ?? localStatus
+  const keyword = props.keywordValue ?? localKeyword
+  const setStatus = props.onStatusValueChange ?? setLocalStatus
+  const setKeyword = props.onKeywordValueChange ?? setLocalKeyword
   const [busy, setBusy] = useState(false)
   const [reviewingId, setReviewingId] = useState<number | null>(null)
 
@@ -105,17 +117,19 @@ function PackRequestsTable(props: {
 
   const filtered = useMemo(
     () =>
-      props.items.filter((item) => {
-        if (status !== -1 && item.status !== status) return false
-        if (!keyword.trim()) return true
-        const kw = keyword.trim().toLowerCase()
-        return (
-          (item.username ?? '').toLowerCase().includes(kw) ||
-          (item.reason ?? '').toLowerCase().includes(kw) ||
-          String(item.id).includes(kw)
-        )
-      }),
-    [props.items, status, keyword]
+      props.manualPagination
+        ? props.items
+        : props.items.filter((item) => {
+            if (status !== -1 && item.status !== status) return false
+            if (!keyword.trim()) return true
+            const kw = keyword.trim().toLowerCase()
+            return (
+              (item.username ?? '').toLowerCase().includes(kw) ||
+              (item.reason ?? '').toLowerCase().includes(kw) ||
+              String(item.id).includes(kw)
+            )
+          }),
+    [props.items, props.manualPagination, status, keyword]
   )
 
   const columns = useMemo<ColumnDef<PackRequest>[]>(() => {
@@ -282,6 +296,10 @@ function PackRequestsTable(props: {
     columnVisibilityStorageKey: props.isAdmin ? 'pack-requests:admin:visibility' : 'pack-requests:mine:visibility',
     columnSizingStorageKey: props.isAdmin ? 'pack-requests:admin:sizing' : 'pack-requests:mine:sizing',
     initialPagination: { pageIndex: 0, pageSize: 20 },
+    manualPagination: props.manualPagination,
+    totalCount: props.total ?? filtered.length,
+    pagination: props.pagination,
+    onPaginationChange: props.onPaginationChange,
   })
 
   const runBulk = async (approve: boolean) => {
@@ -335,7 +353,9 @@ function PackRequestsTable(props: {
         onChange={(e) => setKeyword(e.target.value)}
         aria-label='搜索申请记录'
       />
-      <span className='text-muted-foreground text-xs'>{filtered.length} 条记录</span>
+      <span className='text-muted-foreground text-xs'>
+        {props.total ?? filtered.length} 条记录
+      </span>
       <div className='ms-auto'>
         <DataTableViewOptions table={table} />
       </div>
@@ -377,6 +397,11 @@ export function PackRequestsPage() {
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [adminStatus, setAdminStatus] = useState(-1)
+  const [adminKeyword, setAdminKeyword] = useState('')
+  const [adminPageIndex, setAdminPageIndex] = useState(0)
+  const [adminPageSize, setAdminPageSize] = useState(20)
+  const deferredAdminKeyword = useDeferredValue(adminKeyword)
   const noteRef = useRef<Record<number, string>>({})
 
   const { data: mine, isLoading } = useQuery<MyPackData>({
@@ -384,16 +409,33 @@ export function PackRequestsPage() {
     enabled: !isAdmin,
     queryFn: async () => {
       const res = await api.get('/api/pack-request/my')
+      requireServerSuccess(res.data)
       return res.data?.data ?? { billing_mode: 'plan', items: [], pack_total: 0, pack_used: 0, remaining: 0 }
     },
   })
 
   const { data: all, isFetching: allFetching } = useQuery<AllPackData>({
-    queryKey: ['all-pack-requests'],
+    queryKey: [
+      'all-pack-requests',
+      adminPageIndex,
+      adminPageSize,
+      adminStatus,
+      deferredAdminKeyword,
+    ],
     enabled: isAdmin,
     queryFn: async () => {
-      const res = await api.get('/api/pack-request/list?p=1&page_size=100')
-      return res.data?.data ?? { items: [], total: 0 }
+      const params = new URLSearchParams({
+        p: String(adminPageIndex + 1),
+        page_size: String(adminPageSize),
+      })
+      if (adminStatus >= 0) params.set('status', String(adminStatus))
+      if (deferredAdminKeyword.trim()) {
+        params.set('keyword', deferredAdminKeyword.trim())
+      }
+      const res = await api.get(`/api/pack-request/list?${params.toString()}`)
+      requireServerSuccess(res.data)
+      const payload = res.data?.data ?? { items: [], total: 0 }
+      return { items: payload.items ?? [], total: payload.total ?? 0 }
     },
   })
 
@@ -520,6 +562,30 @@ export function PackRequestsPage() {
                 items={all?.items ?? []}
                 isAdmin
                 isFetching={allFetching}
+                total={all?.total ?? 0}
+                statusValue={adminStatus}
+                onStatusValueChange={(value) => {
+                  setAdminStatus(value)
+                  setAdminPageIndex(0)
+                }}
+                keywordValue={adminKeyword}
+                onKeywordValueChange={(value) => {
+                  setAdminKeyword(value)
+                  setAdminPageIndex(0)
+                }}
+                manualPagination
+                pagination={{ pageIndex: adminPageIndex, pageSize: adminPageSize }}
+                onPaginationChange={(updater) => {
+                  const next =
+                    typeof updater === 'function'
+                      ? updater({
+                          pageIndex: adminPageIndex,
+                          pageSize: adminPageSize,
+                        })
+                      : updater
+                  setAdminPageIndex(next.pageIndex)
+                  setAdminPageSize(next.pageSize)
+                }}
                 noteMap={noteRef.current}
                 onNoteChange={noteChange}
                 onReview={review}

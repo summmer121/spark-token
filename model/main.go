@@ -485,6 +485,14 @@ ORDER BY (created_at, request_id)%s`, clickHouseLogTTLClause(ttlDays))
 func syncClickHouseLogTTL(ttlDays int) error {
 	expression := clickHouseLogTTLExpression(ttlDays)
 	if expression != "" {
+		// expression is generated from an integer TTL, but keep a strict
+		// whitelist before interpolating it into DDL.
+		for _, r := range expression {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || strings.ContainsRune("_ ()+-,", r) {
+				continue
+			}
+			return fmt.Errorf("invalid clickhouse ttl expression")
+		}
 		return LOG_DB.Exec("ALTER TABLE logs MODIFY TTL " + expression).Error
 	}
 

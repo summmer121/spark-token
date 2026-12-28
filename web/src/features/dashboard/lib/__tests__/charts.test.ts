@@ -189,8 +189,8 @@ describe('processChartData metric dimension', () => {
     expect(pieValues(tokens.spec_pie)).toEqual([4_000_000, 500_000])
     expect(pieValues(requests.spec_pie)).toEqual([10, 2])
     // Tokens are counts, so the header must not render a currency symbol.
-    expect(quota.totalQuotaDisplay).toContain('$')
-    expect(tokens.totalQuotaDisplay).not.toContain('$')
+    expect(quota.totalQuotaDisplay).toContain('¥')
+    expect(tokens.totalQuotaDisplay).not.toContain('¥')
     expect(tokens.totalQuotaDisplay).toContain('4,500,000')
   })
 })

@@ -18,6 +18,7 @@ import {
   type ComboLine,
 } from '@/features/dashboard/components/models/combo-usage-chart'
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 type Bucket = {
   tokens: number
@@ -373,6 +374,7 @@ export function MyUsagePage() {
     queryKey: ['my-usage-stats'],
     queryFn: async () => {
       const res = await api.get('/api/user/stats')
+      requireServerSuccess(res.data)
       return res.data?.data ?? { today: {}, week: {}, month: {}, models: [] }
     },
   })
@@ -381,6 +383,7 @@ export function MyUsagePage() {
     queryKey: ['my-plan-status'],
     queryFn: async () => {
       const res = await api.get('/api/plan/my-status')
+      requireServerSuccess(res.data)
       return (
         res.data?.data ?? {
           items: [],
@@ -398,6 +401,7 @@ export function MyUsagePage() {
       const res = await api.get('/api/user/usage-insights', {
         params: { days: rangeDays },
       })
+      requireServerSuccess(res.data)
       return (
         res.data?.data ?? {
           days: rangeDays,

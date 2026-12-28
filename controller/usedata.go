@@ -165,7 +165,7 @@ func GetUserModelUsage(c *gin.Context) {
 func GetContextDistribution(c *gin.Context) {
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	buckets, err := model.GetContextDistribution(startTimestamp, endTimestamp, strings.TrimSpace(c.Query("model_name")))
+	buckets, err := model.GetContextDistributionWithUsername(startTimestamp, endTimestamp, strings.TrimSpace(c.Query("model_name")), strings.TrimSpace(c.Query("username")))
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return

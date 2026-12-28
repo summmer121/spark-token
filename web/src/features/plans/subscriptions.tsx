@@ -92,6 +92,7 @@ export function SubscriptionsContent(props: { initialKeyword?: string } = {}) {
         '/api/plan/subscriptions/detail',
         { params: status ? { status } : {} }
       )
+      requireServerSuccess(res.data)
       return res.data.data ?? []
     },
   })

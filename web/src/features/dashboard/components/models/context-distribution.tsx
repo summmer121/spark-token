@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 export type ContextBucket = {
   label: string
@@ -35,6 +36,7 @@ interface ContextDistributionProps {
   startTimestamp: number
   endTimestamp?: number
   modelName?: string
+  selectedUser?: string | null
 }
 
 const PIE_COLORS = [
@@ -68,16 +70,25 @@ export function ContextDistribution({
   startTimestamp,
   endTimestamp = 0,
   modelName,
+  selectedUser,
 }: ContextDistributionProps) {
   const { t } = useTranslation()
   const [hovered, setHovered] = useState<number | null>(null)
   const { data, isLoading } = useQuery({
-    queryKey: ['dashboard', 'context-distribution', startTimestamp, endTimestamp, modelName ?? ''],
+    queryKey: ['dashboard', 'context-distribution', startTimestamp, endTimestamp, modelName ?? '', selectedUser ?? ''],
     queryFn: async () => {
       const res = await api.get<{ success: boolean; data?: ContextBucket[] }>(
         '/api/data/context-distribution',
-        { params: { start_timestamp: startTimestamp || 0, end_timestamp: endTimestamp || 0, model_name: modelName ?? '' } }
+        {
+          params: {
+            start_timestamp: startTimestamp || 0,
+            end_timestamp: endTimestamp || 0,
+            model_name: modelName ?? '',
+            username: selectedUser ?? '',
+          },
+        }
       )
+      requireServerSuccess(res.data)
       return res.data.data ?? []
     },
     staleTime: 30_000,
@@ -137,7 +148,9 @@ export function ContextDistribution({
             {t('Context length distribution')}
           </h3>
           <p className='text-muted-foreground text-xs'>
-            {t('By input tokens per request')}
+            {selectedUser
+              ? `${selectedUser} · ${t('By input tokens per request')}`
+              : t('By input tokens per request')}
           </p>
         </div>
         <span className='text-foreground text-xs font-semibold'>

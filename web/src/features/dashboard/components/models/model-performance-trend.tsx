@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import { formatChartTime } from '@/lib/time'
 
 import { ComboUsageChart, type ComboSeriesLine } from './combo-usage-chart'
@@ -22,6 +23,7 @@ interface ModelPerformanceTrendProps {
   startTimestamp: number
   endTimestamp?: number
   modelName?: string
+  selectedUser?: string | null
 }
 
 /** 延迟与吞吐趋势：按模型展示平均延迟 / 首字延迟 / 吞吐。 */
@@ -29,6 +31,7 @@ export function ModelPerformanceTrend({
   startTimestamp,
   endTimestamp = 0,
   modelName,
+  selectedUser,
 }: ModelPerformanceTrendProps) {
   const { t } = useTranslation()
   const [metric, setMetric] = useState<TrendMetric>('latency')
@@ -39,6 +42,7 @@ export function ModelPerformanceTrend({
         '/api/data/latency-trend',
         { params: { start_timestamp: startTimestamp || 0, end_timestamp: endTimestamp || 0, model_name: modelName ?? '' } }
       )
+      requireServerSuccess(res.data)
       return res.data.data ?? []
     },
     staleTime: 30_000,
@@ -96,7 +100,11 @@ export function ModelPerformanceTrend({
   return (
     <ComboUsageChart
       title={t('Latency & throughput trend')}
-      subtitle={modelName || t('By model')}
+      subtitle={
+        selectedUser
+          ? `${selectedUser} · ${t('Model-level aggregate (all users)')}`
+          : modelName || t('By model')
+      }
       lines={lines}
       bars={[]}
       line={[]}

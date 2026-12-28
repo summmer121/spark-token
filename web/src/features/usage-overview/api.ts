@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 /** One aggregated row of the usage overview. A key is a user in this gateway,
  * so the key table carries no separate owner column. */
@@ -62,5 +63,6 @@ export async function fetchUsageOverview(
   // 只统计当前账号自己创建的密钥，已删除的测试 key 不会出现
   if (self) params.set('self', '1')
   const res = await api.get(`/api/usage-overview/?${params.toString()}`)
+  requireServerSuccess(res.data)
   return res.data.data as UsageOverviewData
 }

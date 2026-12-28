@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 export type BenchmarkStatus = 'running' | 'succeeded' | 'failed' | 'canceled'
 
@@ -86,6 +87,7 @@ export type CreateBenchmarkInput = {
 
 export async function fetchBenchmarks(): Promise<Benchmark[]> {
   const res = await api.get<{ success: boolean; data: Benchmark[] }>('/api/benchmark/')
+  requireServerSuccess(res.data)
   return res.data.data ?? []
 }
 
@@ -93,6 +95,7 @@ export async function fetchBenchmark(id: number): Promise<BenchmarkDetail> {
   const res = await api.get<{ success: boolean; data: BenchmarkDetail }>(
     `/api/benchmark/${id}`
   )
+  requireServerSuccess(res.data)
   return res.data.data
 }
 

@@ -452,6 +452,7 @@ export function Dashboard() {
                     startTimestamp={selectedDay?.start ?? modelWindowStart}
                     endTimestamp={selectedDay?.end ?? modelWindowEnd}
                     modelName={selectedModel ?? undefined}
+                    selectedUser={selectedUser}
                   />
                 </div>
               </FadeIn>
@@ -479,6 +480,7 @@ export function Dashboard() {
                     startTimestamp={selectedDay?.start ?? modelWindowStart}
                     endTimestamp={selectedDay?.end ?? modelWindowEnd}
                     modelName={selectedModel ?? undefined}
+                    selectedUser={selectedUser}
                   />
                   <ModelShareDonut
                     data={dayFilteredData}

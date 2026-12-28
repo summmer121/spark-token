@@ -86,12 +86,25 @@ func ListUserPackRequests(userId int, limit int) ([]*UserPackRequest, error) {
 
 // ListAllPackRequests 管理员查看全部申请。
 func ListAllPackRequests(status *int, limit, offset int) ([]*UserPackRequest, int64, error) {
+	return ListAllPackRequestsFiltered(status, "", limit, offset)
+}
+
+func ListAllPackRequestsFiltered(status *int, keyword string, limit, offset int) ([]*UserPackRequest, int64, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	query := DB.Model(&UserPackRequest{})
 	if status != nil {
 		query = query.Where("status = ?", *status)
+	}
+	if keyword = strings.TrimSpace(keyword); keyword != "" {
+		pattern := containsLikePattern(keyword)
+		userSub := DB.Table("users").Select("id").
+			Where("username LIKE ? ESCAPE '!' OR display_name LIKE ? ESCAPE '!'", pattern, pattern)
+		query = query.Where(
+			"CAST(id AS TEXT) LIKE ? ESCAPE '!' OR reason LIKE ? ESCAPE '!' OR user_id IN (?)",
+			pattern, pattern, userSub,
+		)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {

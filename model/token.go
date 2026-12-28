@@ -107,10 +107,21 @@ func (token *Token) GetIpLimits() []string {
 	return ipLimits
 }
 
+func tokenStatusFilter(q *gorm.DB, statuses []int) *gorm.DB {
+	if len(statuses) == 0 {
+		return q
+	}
+	return q.Where("status IN ?", statuses)
+}
+
 func GetAllUserTokens(userId int, startIdx int, num int) ([]*Token, error) {
+	return GetAllUserTokensByStatus(userId, nil, startIdx, num)
+}
+
+func GetAllUserTokensByStatus(userId int, statuses []int, startIdx int, num int) ([]*Token, error) {
 	var tokens []*Token
-	var err error
-	err = DB.Where("user_id = ?", userId).Order("id desc").Limit(num).Offset(startIdx).Find(&tokens).Error
+	q := tokenStatusFilter(DB.Model(&Token{}).Where("user_id = ?", userId), statuses)
+	err := q.Order("id desc").Limit(num).Offset(startIdx).Find(&tokens).Error
 	return tokens, err
 }
 
@@ -167,6 +178,10 @@ func containsLikePattern(input string) string {
 const searchHardLimit = 100
 
 func SearchUserTokens(userId int, keyword string, token string, offset int, limit int) (tokens []*Token, total int64, err error) {
+	return SearchUserTokensWithStatus(userId, keyword, token, offset, limit, nil)
+}
+
+func SearchUserTokensWithStatus(userId int, keyword string, token string, offset int, limit int, statuses []int) (tokens []*Token, total int64, err error) {
 	// model 层强制截断
 	if limit <= 0 || limit > searchHardLimit {
 		limit = searchHardLimit
@@ -193,7 +208,7 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 		}
 	}
 
-	baseQuery := DB.Model(&Token{}).Where("user_id = ?", userId)
+	baseQuery := tokenStatusFilter(DB.Model(&Token{}).Where("user_id = ?", userId), statuses)
 
 	// 非空才加 LIKE 条件，空则跳过（不过滤该字段）
 	if strings.TrimSpace(keyword) != "" {
@@ -378,8 +393,12 @@ func DecreaseTokenQuota(id int, key string, quota int) (err error) {
 
 // CountUserTokens returns total number of tokens for the given user, used for pagination
 func CountUserTokens(userId int) (int64, error) {
+	return CountUserTokensByStatus(userId, nil)
+}
+
+func CountUserTokensByStatus(userId int, statuses []int) (int64, error) {
 	var total int64
-	err := DB.Model(&Token{}).Where("user_id = ?", userId).Count(&total).Error
+	err := tokenStatusFilter(DB.Model(&Token{}).Where("user_id = ?", userId), statuses).Count(&total).Error
 	return total, err
 }
 

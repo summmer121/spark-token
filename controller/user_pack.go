@@ -73,7 +73,7 @@ func AdminListPackRequests(c *gin.Context) {
 			status = &v
 		}
 	}
-	list, total, err := model.ListAllPackRequests(status, pageInfo.GetPageSize(), pageInfo.GetStartIdx())
+	list, total, err := model.ListAllPackRequestsFiltered(status, c.Query("keyword"), pageInfo.GetPageSize(), pageInfo.GetStartIdx())
 	if err != nil {
 		common.ApiError(c, err)
 		return

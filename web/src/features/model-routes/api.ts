@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 export type RouteStrategy = 'balance' | 'failover' | 'sticky'
 
@@ -40,6 +41,7 @@ export async function fetchModelRoutes(): Promise<ModelRoute[]> {
   const res = await api.get<{ success: boolean; data: ModelRoute[] }>(
     '/api/model-route/list'
   )
+  requireServerSuccess(res.data)
   return res.data.data ?? []
 }
 
@@ -71,6 +73,7 @@ export async function fetchModelAliases(): Promise<ModelAlias[]> {
   const res = await api.get<{ success: boolean; data: ModelAlias[] }>(
     '/api/model-route/aliases'
   )
+  requireServerSuccess(res.data)
   return res.data.data ?? []
 }
 
@@ -122,5 +125,6 @@ export async function fetchModelRouteLogs(routeId?: number, limit = 100) {
   const res = await api.get<{ success: boolean; data: ModelRouteLog[]; message?: string }>(
     `/api/model-route/logs?${params.toString()}`
   )
+  requireServerSuccess(res.data)
   return res.data.data ?? []
 }

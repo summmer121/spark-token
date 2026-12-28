@@ -699,8 +699,22 @@ func resolveLogBillingModelName(modelName, other string) string {
 // GetContextDistribution counts calls per input-context bucket so the dashboard
 // can show where the traffic actually sits.
 func GetContextDistribution(startTime, endTime int64, modelFilter string) ([]ContextBucket, error) {
+	return GetContextDistributionWithUsername(startTime, endTime, modelFilter, "")
+}
+
+func GetContextDistributionWithUsername(startTime, endTime int64, modelFilter, username string) ([]ContextBucket, error) {
 	buckets := make([]ContextBucket, 0, len(contextBucketBounds))
 	base := LOG_DB.Model(&Log{}).Where("type = ?", LogTypeConsume).Where("token_id > 0 AND token_id IN (SELECT id FROM tokens WHERE deleted_at IS NULL)")
+	if username := strings.TrimSpace(username); username != "" {
+		ids := tokenIDsByUsernameContains(username)
+		if len(ids) == 0 {
+			for _, bound := range contextBucketBounds {
+				buckets = append(buckets, ContextBucket{Label: contextBucketLabel(bound[0], bound[1]), Min: bound[0], Max: bound[1]})
+			}
+			return buckets, nil
+		}
+		base = base.Where("token_id IN ?", ids)
+	}
 	if startTime > 0 {
 		base = base.Where("created_at >= ?", startTime)
 	}

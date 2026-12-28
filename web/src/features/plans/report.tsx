@@ -19,6 +19,7 @@ import { HeaderFilterInput } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
 import { api } from '@/lib/api'
 import { formatQuotaWithCurrency } from '@/lib/currency'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { DualAxisChart, StackedDailyChart, TopRankChart, WindowHeatmap } from './charts'
 import { formatM } from './format'
@@ -140,6 +141,7 @@ export function PlanUsageReportPage() {
     queryKey: ['plans'],
     queryFn: async () => {
       const res = await api.get<{ success: boolean; data?: any[] }>('/api/plan/plans')
+      requireServerSuccess(res.data)
       return res.data.data ?? []
     },
   })
@@ -156,6 +158,7 @@ export function PlanUsageReportPage() {
       const res = await api.get<{ success: boolean; data?: BillingOverviewData }>(
         '/api/plan/billing-overview'
       )
+      requireServerSuccess(res.data)
       return (
         res.data.data ?? { subscriptions: [], token_packs: [], wallets: [] }
       )
@@ -222,6 +225,7 @@ export function PlanUsageReportPage() {
           },
         }
       )
+      requireServerSuccess(res.data)
       return res.data.data
     },
   })
@@ -247,6 +251,7 @@ export function PlanUsageReportPage() {
           created_at: number
         }>
       }>('/api/plan/blocked-logs', { params: { limit: 30 } })
+      requireServerSuccess(res.data)
       return res.data.data ?? []
     },
     refetchInterval: 30_000,

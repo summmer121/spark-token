@@ -178,13 +178,6 @@ export function UserKeysDialog({
         ),
       },
       {
-        accessorKey: 'group',
-        header: '分组',
-        size: 100,
-        meta: { label: '分组' },
-        cell: ({ row }) => <Badge variant='outline'>{row.original.group || 'default'}</Badge>,
-      },
-      {
         id: 'status',
         accessorKey: 'status',
         header: '状态',

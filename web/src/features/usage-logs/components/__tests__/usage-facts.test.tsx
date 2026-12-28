@@ -130,10 +130,10 @@ test('shows matching GPT cache duration labels in billing details and the tier t
   expect(
     screen.getByRole('columnheader', { name: 'Cache Write (12h)' })
   ).toBeVisible()
-  expect(screen.getByText('$5/M').previousElementSibling).toHaveTextContent(
+  expect(screen.getByText('¥5/M').previousElementSibling).toHaveTextContent(
     'Cache Write (30m)'
   )
-  expect(screen.getByText('$10/M').previousElementSibling).toHaveTextContent(
+  expect(screen.getByText('¥10/M').previousElementSibling).toHaveTextContent(
     'Cache Write (12h)'
   )
   const billable = within(
@@ -164,8 +164,8 @@ test('shows explicitly free cache writes as zero in the tier table', () => {
     table.getByRole('columnheader', { name: 'Cache Write (12h)' })
   ).toBeVisible()
   expect(table.getAllByRole('cell').slice(-2)).toEqual([
-    expect.objectContaining({ textContent: '$0.0000' }),
-    expect.objectContaining({ textContent: '$0.0000' }),
+    expect.objectContaining({ textContent: '¥0.0000' }),
+    expect.objectContaining({ textContent: '¥0.0000' }),
   ])
   queryClient.clear()
 })

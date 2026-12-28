@@ -359,6 +359,8 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   const usedQuota = channel.used_quota || 0
   const balanceQueryable = useChannelBalanceQueryable(channel)
   const detail = channel.balance_detail
+  const neverQueried =
+    balanceQueryable && balance === 0 && !channel.balance_updated_time && !detail
   const usedPercent = getChannelBalanceUsedPercent(detail?.windows)
   const ownCurrency =
     detail?.amount != null &&
@@ -418,6 +420,9 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   if (!balanceQueryable) {
     remainingFull = '-'
     remainingDisplay = '-'
+  } else if (neverQueried) {
+    remainingFull = t('Not queried')
+    remainingDisplay = remainingFull
   } else if (
     detail?.unlimited ||
     ownCurrency ||
@@ -438,7 +443,9 @@ export function BalanceCell({ channel }: { channel: Channel }) {
         : remainingFull
   }
   const usedLabel = `${t('Used:')} ${usedFull}`
-  const remainingLabel = `${t('Remaining:')} ${remainingFull}`
+  const remainingLabel = neverQueried
+    ? t('Balance not queried yet; click to update')
+    : `${t('Remaining:')} ${remainingFull}`
   const maskedUsedLabel = `${t('Used:')} ${SENSITIVE_MASK}`
   const maskedRemainingLabel = `${t('Remaining:')} ${SENSITIVE_MASK}`
 
@@ -543,6 +550,8 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   let remainingTooltipLabel = remainingLabel
   if (!sensitiveVisible) {
     remainingTooltipLabel = maskedRemainingLabel
+  } else if (neverQueried) {
+    remainingTooltipLabel = t('Balance not queried yet; click to update')
   } else if (channel.type === 57) {
     remainingTooltipLabel = t('Click to view Codex usage')
   } else if (isInferenceChannel) {
@@ -551,7 +560,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   let remainingBadgeVariant: StatusBadgeProps['variant'] = variant
   if (channel.type === 57 || isInferenceChannel) {
     remainingBadgeVariant = 'info'
-  } else if (isUpdating || !balanceQueryable) {
+  } else if (isUpdating || !balanceQueryable || neverQueried) {
     remainingBadgeVariant = 'neutral'
   } else if (detail?.unlimited) {
     remainingBadgeVariant = 'success'
