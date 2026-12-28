@@ -94,6 +94,20 @@ type packReviewPayload struct {
 	Note string `json:"note"`
 }
 
+// AdminDeletePackRequest 删除申请记录（不影响已到账的叠加包额度）。
+func AdminDeletePackRequest(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "无效的申请 ID")
+		return
+	}
+	if err := model.DeleteUserPackRequest(id); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": gin.H{"id": id}})
+}
+
 // AdminApprovePackRequest 管理员通过叠加包申请（额度进入用户共享池）。
 func AdminApprovePackRequest(c *gin.Context) {
 	reviewPackRequest(c, true)

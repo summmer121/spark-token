@@ -37,6 +37,8 @@ function fmtTime(ts: number): string {
   return new Date(ts * 1000).toLocaleString()
 }
 
+const EMPTY_TOKENS: AdminUserToken[] = []
+
 /** 管理端：某个用户名下的密钥管理 + 该用户维度用量摘要 */
 export function UserKeysDialog({
   user,
@@ -45,17 +47,31 @@ export function UserKeysDialog({
   user: AdminUser | null
   onClose: () => void
 }) {
+  // Mount the table/dialog state only while a user is selected. Keeping a
+  // closed instance with its own data-table controller mounted alongside the
+  // users table caused the whole page to lock up on the next interaction.
+  if (!user) return null
+  return <UserKeysDialogContent user={user} onClose={onClose} />
+}
+
+function UserKeysDialogContent({
+  user,
+  onClose,
+}: {
+  user: AdminUser
+  onClose: () => void
+}) {
   const queryClient = useQueryClient()
   const [newName, setNewName] = useState('')
   const [busy, setBusy] = useState(false)
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['admin-user-tokens', user?.id],
-    enabled: user !== null,
-    queryFn: () => fetchAdminUserTokens(user!.id),
+    queryKey: ['admin-user-tokens', user.id],
+    enabled: true,
+    queryFn: () => fetchAdminUserTokens(user.id),
   })
 
-  const items = data?.items ?? []
+  const items = useMemo(() => data?.items ?? EMPTY_TOKENS, [data])
   const usage: AdminUserUsage | undefined = data?.usage ?? undefined
 
   const copyKey = async (key: string) => {
@@ -68,7 +84,6 @@ export function UserKeysDialog({
   }
 
   const create = async () => {
-    if (!user) return
     setBusy(true)
     try {
       await createAdminUserToken(user.id, newName.trim())
@@ -268,9 +283,9 @@ export function UserKeysDialog({
 
   return (
     <Dialog
-      open={user !== null}
+      open={true}
       onOpenChange={(open) => !open && onClose()}
-      title={`${user?.username ?? ''} 的密钥`}
+      title={`${user.username} 的密钥`}
       description='按用户维度管理密钥：新建 / 启用禁用 / 重命名 / 删除，并查看该用户的用量'
       footer={
         <div className='flex w-full items-center gap-2'>

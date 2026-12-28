@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef, OnChangeFn, PaginationState } from '@tanstack/react-table'
+import { Trash2 } from 'lucide-react'
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -93,6 +94,7 @@ function PackRequestsTable(props: {
   noteMap?: Record<number, string>
   onNoteChange?: (id: number, value: string) => void
   onReview?: (req: PackRequest, approve: boolean, note?: string) => Promise<void>
+  onDelete?: (req: PackRequest) => Promise<void>
 }) {
   const [localStatus, setLocalStatus] = useState(-1)
   const [localKeyword, setLocalKeyword] = useState('')
@@ -249,37 +251,50 @@ function PackRequestsTable(props: {
               enableSorting: false,
               enableHiding: false,
               meta: { label: '操作', mobileHidden: true },
-              cell: ({ row }) =>
-                row.original.status === 0 ? (
-                  <div className='flex items-center justify-end gap-1'>
-                    <input
-                      className='border-border bg-background h-8 w-24 rounded-md border px-2 text-xs'
-                      placeholder='备注'
-                      defaultValue={props.noteMap?.[row.original.id] ?? ''}
-                      onChange={(e) => props.onNoteChange?.(row.original.id, e.target.value)}
-                      aria-label='审批备注'
-                    />
-                    <Button
-                      size='sm'
-                      disabled={reviewingId !== null}
-                      onClick={() => void handleSingleReview(row.original, true)}
-                      aria-label='通过'
-                    >
-                      通过
-                    </Button>
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      disabled={reviewingId !== null}
-                      onClick={() => void handleSingleReview(row.original, false)}
-                      aria-label='拒绝'
-                    >
-                      拒绝
-                    </Button>
-                  </div>
-                ) : (
-                  <span className='text-muted-foreground block text-right text-xs'>-</span>
-                ),
+              cell: ({ row }) => (
+                <div className='flex items-center justify-end gap-1'>
+                  {row.original.status === 0 ? (
+                    <>
+                      <input
+                        className='border-border bg-background h-8 w-24 rounded-md border px-2 text-xs'
+                        placeholder='备注'
+                        defaultValue={props.noteMap?.[row.original.id] ?? ''}
+                        onChange={(e) => props.onNoteChange?.(row.original.id, e.target.value)}
+                        aria-label='审批备注'
+                      />
+                      <Button
+                        size='sm'
+                        disabled={reviewingId !== null}
+                        onClick={() => void handleSingleReview(row.original, true)}
+                        aria-label='通过'
+                      >
+                        通过
+                      </Button>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        disabled={reviewingId !== null}
+                        onClick={() => void handleSingleReview(row.original, false)}
+                        aria-label='拒绝'
+                      >
+                        拒绝
+                      </Button>
+                    </>
+                  ) : (
+                    <span className='text-muted-foreground text-xs'>-</span>
+                  )}
+                  <Button
+                    size='icon'
+                    variant='ghost'
+                    className='text-destructive size-8'
+                    title='删除记录（不影响已生效的叠加包）'
+                    aria-label={`删除申请记录 #${row.original.id}`}
+                    onClick={() => void props.onDelete?.(row.original)}
+                  >
+                    <Trash2 className='size-4' />
+                  </Button>
+                </div>
+              ),
             },
           ] as ColumnDef<PackRequest>[])
         : []),
@@ -488,6 +503,28 @@ export function PackRequestsPage() {
     [queryClient]
   )
 
+  const deleteRequest = useCallback(
+    async (req: PackRequest) => {
+      if (
+        !window.confirm(
+          `确认删除申请记录 #${req.id}？删除记录不会影响已经到账的叠加包额度。`
+        )
+      ) {
+        return
+      }
+      try {
+        requireServerSuccess(
+          (await api.delete(`/api/pack-request/${req.id}`)).data
+        )
+        toast.success('申请记录已删除')
+        await queryClient.invalidateQueries({ queryKey: ['all-pack-requests'] })
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : String(error))
+      }
+    },
+    [queryClient]
+  )
+
   const fieldClass = 'border-border bg-background h-8 rounded-md border px-2 text-sm'
 
   return (
@@ -589,6 +626,7 @@ export function PackRequestsPage() {
                 noteMap={noteRef.current}
                 onNoteChange={noteChange}
                 onReview={review}
+                onDelete={deleteRequest}
               />
             </div>
           )}

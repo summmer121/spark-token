@@ -137,6 +137,22 @@ func ListAllPackRequestsFiltered(status *int, keyword string, limit, offset int)
 	return list, total, nil
 }
 
+// DeleteUserPackRequest 删除一条申请记录。只删除记录本身，不回滚用户的
+// pack_total / pack_used，因此已经生效的叠加包额度不受影响。
+func DeleteUserPackRequest(id int) error {
+	if id <= 0 {
+		return errors.New("无效的申请 ID")
+	}
+	res := DB.Delete(&UserPackRequest{}, id)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return errors.New("申请记录不存在")
+	}
+	return nil
+}
+
 // ReviewUserPackRequest 管理员审批：通过时把数量加到用户的共享额度池。
 func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*UserPackRequest, error) {
 	var req UserPackRequest

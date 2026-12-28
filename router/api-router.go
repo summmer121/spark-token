@@ -177,6 +177,7 @@ func SetApiRouter(router *gin.Engine) {
 			packRoute.GET("/list", middleware.AdminAuth(), controller.AdminListPackRequests)
 			packRoute.POST("/:id/approve", middleware.AdminAuth(), controller.AdminApprovePackRequest)
 			packRoute.POST("/:id/reject", middleware.AdminAuth(), controller.AdminRejectPackRequest)
+			packRoute.DELETE("/:id", middleware.AdminAuth(), controller.AdminDeletePackRequest)
 		}
 
 		usageRoute := apiRouter.Group("/usage")
