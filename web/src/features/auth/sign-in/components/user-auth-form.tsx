@@ -70,6 +70,33 @@ import { cn } from '@/lib/utils'
  * when the attempt budget is spent, which the operator must not read as a
  * wrong password.
  */
+type BlockedAccountReason = 'disabled' | 'login_disabled'
+
+function blockedAccountReason(value: unknown): BlockedAccountReason | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  const code = typeof record.code === 'string' ? record.code : ''
+  const message = typeof record.message === 'string' ? record.message : ''
+  if (code === 'AUTH_LOGIN_DISABLED' || message.includes('禁止登录')) {
+    return 'login_disabled'
+  }
+  if (code === 'AUTH_USER_DISABLED' || message.includes('User has been banned')) {
+    return 'disabled'
+  }
+  return null
+}
+
+function redirectToAccountDisabled(
+  reason: BlockedAccountReason,
+  username: string
+): boolean {
+  if (typeof window === 'undefined') return false
+  const params = new URLSearchParams({ reason })
+  if (username.trim()) params.set('username', username.trim())
+  window.location.assign(`/account-disabled?${params.toString()}`)
+  return true
+}
+
 function isRateLimitedError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false
   const record = error as Record<string, unknown>
@@ -245,6 +272,10 @@ export function UserAuthForm({
           toast.success(t('Welcome back!'))
         }
       } else {
+        const blocked = blockedAccountReason(res)
+        if (blocked && redirectToAccountDisabled(blocked, data.username)) {
+          return
+        }
         // 自适应登录：本地账号校验未通过时，若开启 LDAP 则用同一份账号密码再尝试 LDAP 校验
         let ldapHandled = false
         if (ldapLoginEnabled) {
@@ -269,6 +300,14 @@ export function UserAuthForm({
         }
       }
     } catch (error: unknown) {
+      const responseData = (
+        error as { response?: { data?: unknown } } | null
+      )?.response?.data
+      const blocked = blockedAccountReason(responseData)
+      if (blocked) {
+        const username = form.getValues('username')
+        if (redirectToAccountDisabled(blocked, username)) return
+      }
       // A throttled login is not a credential problem: say so, or the operator
       // will keep retrying with a password that was never rejected.
       if (isRateLimitedError(error)) {

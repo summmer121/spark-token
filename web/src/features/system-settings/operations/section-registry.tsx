@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { BrandingSection } from '../general/branding-section'
 import { SystemBehaviorSection } from '../general/system-behavior-section'
 import { LogSettingsSection } from '../maintenance/log-settings-section'
 import { UpdateCheckerSection } from '../maintenance/update-checker-section'
@@ -23,6 +24,18 @@ import type { OperationsSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
 
 const OPERATIONS_SECTIONS = [
+  {
+    id: 'brand',
+    titleKey: 'Branding',
+    build: (settings: OperationsSettings) => (
+      <BrandingSection
+        defaultValues={{
+          SystemName: settings.SystemName,
+          Logo: settings.Logo,
+        }}
+      />
+    ),
+  },
   {
     id: 'behavior',
     titleKey: 'System Behavior',

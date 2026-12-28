@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/model"
@@ -165,6 +166,21 @@ func UpdateOption(c *gin.Context) {
 		return
 	}
 	switch option.Key {
+	case "SystemName":
+		name := strings.TrimSpace(option.Value.(string))
+		if name == "" || utf8.RuneCountInString(name) > 40 || strings.ContainsAny(name, "\r\n\t") {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		option.Value = name
+	case "Logo":
+		logo := strings.TrimSpace(option.Value.(string))
+		if len(logo) > 2_000_000 ||
+			(logo != "" && !strings.HasPrefix(logo, "/") && !strings.HasPrefix(logo, "http://") && !strings.HasPrefix(logo, "https://") && !strings.HasPrefix(logo, "data:image/")) {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		option.Value = logo
 	case "GitHubOAuthEnabled":
 		if option.Value == "true" && common.GitHubClientId == "" {
 			common.ApiErrorT(c, "Cannot enable {{provider}}. Enter the {{provider}} Client ID and Client Secret first.", map[string]any{"provider": "GitHub OAuth"})

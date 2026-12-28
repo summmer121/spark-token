@@ -266,6 +266,39 @@ func ValidateUserToken(key string) (token *Token, err error) {
 	return nil, fmt.Errorf("%w: %v", ErrDatabase, err)
 }
 
+func ResetTokenKey(id int, userId int) (*Token, error) {
+	if id == 0 || userId == 0 {
+		return nil, common.NewMessage("Token ID or user ID is empty")
+	}
+	token, err := GetTokenByIds(id, userId)
+	if err != nil {
+		return nil, err
+	}
+	oldKey := token.Key
+	for attempt := 0; attempt < 5; attempt++ {
+		key, genErr := common.GenerateKey()
+		if genErr != nil {
+			return nil, genErr
+		}
+		var existing int64
+		if countErr := DB.Model(&Token{}).Where(commonKeyCol+" = ?", key).Count(&existing).Error; countErr != nil {
+			return nil, countErr
+		}
+		if existing > 0 {
+			continue
+		}
+		if cacheErr := invalidateTokenCacheForMutation(oldKey); cacheErr != nil {
+			common.SysLog(common.LogText("failed to invalidate token cache before key reset: %s", cacheErr.Error()))
+		}
+		if updateErr := DB.Model(token).UpdateColumn("key", key).Error; updateErr != nil {
+			return nil, updateErr
+		}
+		token.Key = key
+		return token, nil
+	}
+	return nil, common.NewMessage("Failed to generate a unique token key")
+}
+
 func GetTokenByIds(id int, userId int) (*Token, error) {
 	if id == 0 || userId == 0 {
 		return nil, common.NewMessage("Token ID or user ID is empty")

@@ -27,6 +27,15 @@ import { resolveAuthentication } from '@/lib/auth-session'
 export const Route = createFileRoute('/')({
   beforeLoad: async () => {
     const outcome = await resolveAuthentication()
+    if (outcome.kind === 'login_disabled') {
+      throw redirect({
+        to: '/account-disabled',
+        search: {
+          reason: outcome.code === 'AUTH_USER_DISABLED' ? 'disabled' : 'login_disabled',
+        },
+        replace: true,
+      })
+    }
     if (outcome.kind === 'authenticated') {
       throw redirect({
         to: '/dashboard/$section',

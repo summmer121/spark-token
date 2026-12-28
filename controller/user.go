@@ -197,11 +197,11 @@ func setupLogin(user *model.User, c *gin.Context) {
 
 func setupLoginAtAuthVersion(user *model.User, expectedAuthVersion int64, c *gin.Context) {
 	if user == nil || user.Id <= 0 || user.Status != common.UserStatusEnabled {
-		common.ApiErrorT(c, "User has been banned")
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("User has been banned"), gin.H{"code": "AUTH_USER_DISABLED"})
 		return
 	}
 	if user.LoginDisabled {
-		common.ApiErrorT(c, "该账号已被禁止登录")
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("该账号已被禁止登录"), gin.H{"code": "AUTH_LOGIN_DISABLED"})
 		return
 	}
 	// 启用 2FA 的账号必须完成 TOTP/备用码验证后才能签发会话。

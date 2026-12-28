@@ -28,7 +28,16 @@ export const Route = createFileRoute('/_authenticated')({
     // present. That skip is an optimization for public pages and must not
     // decide a protected route, so resolve against the server before
     // redirecting. An in-memory session returns without a request.
-    await resolveAuthentication()
+    const outcome = await resolveAuthentication()
+    if (outcome.kind === 'login_disabled') {
+      throw redirect({
+        to: '/account-disabled',
+        search: {
+          reason: outcome.code === 'AUTH_USER_DISABLED' ? 'disabled' : 'login_disabled',
+        },
+        replace: true,
+      })
+    }
 
     const { auth } = useAuthStore.getState()
 

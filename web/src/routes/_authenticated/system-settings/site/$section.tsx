@@ -25,7 +25,7 @@ export const Route = createFileRoute(
   beforeLoad: () => {
     throw redirect({
       to: '/system-settings/operations/$section',
-      params: { section: 'behavior' },
+      params: { section: 'brand' },
     })
   },
 })

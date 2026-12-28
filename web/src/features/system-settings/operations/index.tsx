@@ -27,6 +27,8 @@ import {
 } from './section-registry.tsx'
 
 const defaultOperationsSettings: OperationsSettings = {
+  SystemName: 'spark-token',
+  Logo: '',
   'log_setting.request_detail_enabled': true,
   'log_setting.detail_retention_days': 30,
   'log_setting.detail_max_storage_mb': 2048,

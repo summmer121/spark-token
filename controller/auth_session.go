@@ -5,12 +5,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/common"
 	"github.com/summmer121/spark-token/logger"
 	"github.com/summmer121/spark-token/middleware"
 	"github.com/summmer121/spark-token/model"
 	"github.com/summmer121/spark-token/service"
-	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
@@ -24,7 +24,7 @@ func RefreshAuth(c *gin.Context) {
 	}
 	bundle, user, err := service.RefreshLoginSession(rawRefreshToken, c.GetHeader("X-Auth-Session"), c.ClientIP(), c.Request.UserAgent())
 	if err != nil {
-		if errors.Is(err, service.ErrRefreshTokenInvalid) || errors.Is(err, service.ErrLoginSessionRevoked) {
+		if errors.Is(err, service.ErrRefreshTokenInvalid) || errors.Is(err, service.ErrLoginSessionRevoked) || errors.Is(err, service.ErrLoginDisabled) {
 			service.ClearRefreshCookie(c)
 		}
 		writeAuthSessionError(c, err)

@@ -436,6 +436,35 @@ func DeleteToken(c *gin.Context) {
 	})
 }
 
+func ResetTokenKey(c *gin.Context) {
+	if c.GetInt("role") < common.RoleAdminUser {
+		common.ApiErrorT(c, "普通用户不能重置密钥，请联系管理员处理")
+		return
+	}
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	params := tokenAuditParams(c)
+	params["id"] = id
+	token, err := model.ResetTokenKey(id, c.GetInt("id"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	params["name"] = token.Name
+	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"id":  token.Id,
+			"key": token.GetFullKey(),
+		},
+	})
+}
+
 func UpdateToken(c *gin.Context) {
 	if c.GetInt("role") < common.RoleAdminUser {
 		common.ApiErrorT(c, "普通用户不能修改密钥，请联系管理员处理")

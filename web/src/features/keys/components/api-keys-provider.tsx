@@ -41,6 +41,7 @@ type ApiKeysContextType = {
   loadingKeys: Record<number, boolean>
   copiedKeyId: number | null
   markKeyCopied: (id: number) => void
+  forgetResolvedKey: (id: number) => void
 }
 
 const ApiKeysContext = React.createContext<ApiKeysContextType | null>(null)
@@ -71,6 +72,16 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
 
   const triggerRefresh = useCallback(() => {
     setRefreshTrigger((prev) => prev + 1)
+  }, [])
+
+  const forgetResolvedKey = useCallback((id: number) => {
+    setResolvedKeys((prev) => {
+      if (!(id in prev)) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
+    setCopiedKeyId((prev) => (prev === id ? null : prev))
   }, [])
 
   const resolveRealKey = useCallback(
@@ -171,6 +182,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         loadingKeys,
         copiedKeyId,
         markKeyCopied,
+        forgetResolvedKey,
       }}
     >
       {children}

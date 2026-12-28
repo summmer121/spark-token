@@ -24,14 +24,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  within,
-  waitFor,
-} from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
@@ -49,6 +42,7 @@ import {
 } from '@/stores/system-config-store'
 
 import { apiKeySchema, type ApiKey } from '../../types'
+import { ApiKeysDialogs } from '../api-keys-dialogs'
 import { ApiKeysProvider } from '../api-keys-provider'
 import { ApiKeysTable } from '../api-keys-table'
 
@@ -95,6 +89,7 @@ function KeysPage() {
   return (
     <ApiKeysProvider>
       <ApiKeysTable />
+      <ApiKeysDialogs />
       <Toaster />
     </ApiKeysProvider>
   )
@@ -224,7 +219,7 @@ it.each([true, false])(
   }
 )
 
-it('keeps full mobile information without group or quota section headings', async () => {
+it('keeps full mobile information without group, model or IP restriction sections', async () => {
   const matchMedia = window.matchMedia
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
     ...matchMedia(query),
@@ -242,37 +237,38 @@ it('keeps full mobile information without group or quota section headings', asyn
     expect(
       screen.queryByText(zh.translation['Group'], { exact: true })
     ).not.toBeInTheDocument()
-    expect(screen.getByText(zh.translation['Models'])).toBeInTheDocument()
     expect(
-      screen.getByText(zh.translation['IP Restriction'])
-    ).toBeInTheDocument()
+      screen.queryByText(zh.translation['Models'])
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(zh.translation['IP Restriction'])
+    ).not.toBeInTheDocument()
   } finally {
     await i18n.changeLanguage('en')
   }
 })
 
-it('opens complete model and IP restrictions by tapping', async () => {
-  const matchMedia = window.matchMedia
-  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-    ...matchMedia(query),
-    matches: query.includes('max-width'),
-  }))
-  await renderKeysPage(1, {
+it('exposes edit, reset and delete row actions and resets a key from the row', async () => {
+  const { post } = await renderKeysPage(1, {
     name: 'production-with-a-long-key-name',
-    unlimited_quota: true,
-    model_limits_enabled: true,
-    model_limits: 'model-alpha,model-beta-with-a-long-name',
-    allow_ips: '192.0.2.1\n2001:db8::1',
   })
-  await userEvent.click(screen.getByRole('button', { name: /Models: 2 model/ }))
-  let details = await screen.findByRole('dialog')
-  expect(within(details).getByText('model-alpha')).toBeVisible()
-  expect(within(details).getByText('model-beta-with-a-long-name')).toBeVisible()
-  await userEvent.keyboard('{Escape}')
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Reset API key' })
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
   await userEvent.click(
-    screen.getByRole('button', { name: /IP Restriction: 2 IP/ })
+    screen.getByRole('button', { name: 'Reset API key' })
   )
-  details = await screen.findByRole('dialog')
-  expect(within(details).getByText('192.0.2.1')).toBeVisible()
-  expect(within(details).getByText('2001:db8::1')).toBeVisible()
+  expect(await screen.findByText('Reset API key?')).toBeVisible()
+  post.mockResolvedValue({
+    data: { success: true, data: { id: 7, key: 'new-key-for-test-only' } },
+  })
+  await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith('/api/token/7/reset-key')
+  )
+  expect(
+    await screen.findByDisplayValue('sk-new-key-for-test-only')
+  ).toBeInTheDocument()
 })

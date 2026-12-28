@@ -83,6 +83,29 @@ function redirectToSignIn(): void {
   }
 }
 
+function loginDisabledReason(data: unknown): 'disabled' | 'login_disabled' | null {
+  if (!data || typeof data !== 'object') return null
+  const record = data as Record<string, unknown>
+  const code = typeof record.code === 'string' ? record.code : ''
+  const message = typeof record.message === 'string' ? record.message : ''
+  if (code === 'AUTH_LOGIN_DISABLED' || message.includes('禁止登录')) {
+    return 'login_disabled'
+  }
+  if (code === 'AUTH_USER_DISABLED' || message.includes('User has been banned')) {
+    return 'disabled'
+  }
+  return null
+}
+
+function redirectToAccountDisabled(reason?: string): void {
+  if (typeof window === 'undefined') return
+  if (window.location.pathname === '/account-disabled') return
+  const params = new URLSearchParams()
+  if (reason) params.set('reason', reason)
+  const query = params.toString()
+  window.location.replace(`/account-disabled${query ? `?${query}` : ''}`)
+}
+
 api.interceptors.response.use(
   (response) => {
     if (response.config.acceptAuthRotation && response.data?.success === true) {
@@ -95,6 +118,12 @@ api.interceptors.response.use(
     const config = error?.config as ApiRequestConfig | undefined
     const skipErrorHandler = config?.skipErrorHandler
     const status = error?.response?.status
+    const blockedReason = loginDisabledReason(error?.response?.data)
+    if ((status === 401 || status === 403) && blockedReason) {
+      clearAuthentication(false)
+      redirectToAccountDisabled(blockedReason)
+      return Promise.reject(error)
+    }
 
     if (status === 401) {
       if (config && !config.skipAuthRefresh && !config.authRetry) {
@@ -111,6 +140,12 @@ api.interceptors.response.use(
           return api.request(config)
         }
 
+        if (outcome.kind === 'login_disabled') {
+          redirectToAccountDisabled(
+            outcome.code === 'AUTH_USER_DISABLED' ? 'disabled' : 'login_disabled'
+          )
+          return Promise.reject(error)
+        }
         if (outcome.kind === 'anonymous' || outcome.kind === 'out_of_sync') {
           if (!skipErrorHandler) {
             handleServerError({

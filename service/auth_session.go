@@ -27,6 +27,7 @@ var (
 	ErrLoginSessionRevoked  = errors.New("login session is revoked")
 	ErrLoginSessionMismatch = errors.New("login session does not match the expected session")
 	ErrRefreshTokenInvalid  = errors.New("refresh token is invalid")
+	ErrLoginDisabled        = errors.New("login is disabled")
 	ErrRefreshRace          = errors.New("refresh token was already rotated")
 )
 
@@ -268,6 +269,10 @@ func RefreshLoginSession(rawRefreshToken, expectedSID, ip, userAgent string) (*A
 		_, _ = model.RevokeUserSession(session.UserID, session.SID, "user_security_changed")
 		return nil, nil, ErrLoginSessionRevoked
 	}
+	if currentUser.LoginDisabled || userCache.LoginDisabled {
+		_, _ = model.RevokeUserSession(session.UserID, session.SID, "user_login_disabled")
+		return nil, nil, ErrLoginDisabled
+	}
 	nextSecret := deriveNextRefreshSecret(sid, secret)
 	rotated, err := model.RotateUserSessionRefresh(session.UserID, sid, hashRefreshSecret(secret), hashRefreshSecret(nextSecret), time.Now().Unix(), RefreshReplayWindow)
 	if err != nil {
@@ -478,6 +483,8 @@ func authSessionErrorCode(err error) (int, string) {
 		return http.StatusConflict, "AUTH_REFRESH_RACE"
 	case errors.Is(err, ErrAuthTokenExpired):
 		return http.StatusUnauthorized, "AUTH_TOKEN_EXPIRED"
+	case errors.Is(err, ErrLoginDisabled):
+		return http.StatusUnauthorized, "AUTH_LOGIN_DISABLED"
 	case errors.Is(err, ErrLoginSessionRevoked):
 		return http.StatusUnauthorized, "AUTH_SESSION_REVOKED"
 	case errors.Is(err, ErrRefreshTokenInvalid), errors.Is(err, ErrAuthTokenInvalid):

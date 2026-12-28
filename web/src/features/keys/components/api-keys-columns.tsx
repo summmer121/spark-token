@@ -35,11 +35,7 @@ import { API_KEY_STATUSES } from '../constants'
 import type { ApiKey } from '../types'
 import { ApiKeyPlanCell } from './api-key-plan-cell'
 import { ApiKeyActivityCell } from './api-key-timestamp-cell'
-import {
-  ApiKeyCell,
-  IpRestrictionsCell,
-  ModelLimitsCell,
-} from './api-keys-cells'
+import { ApiKeyCell } from './api-keys-cells'
 import { DataTableRowActions } from './data-table-row-actions'
 
 export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
@@ -133,24 +129,6 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         cell: ({ row }) => <ApiKeyPlanCell tokenId={row.original.id} />,
         enableSorting: false,
         size: 200,
-      },
-      {
-        id: 'model_limits',
-        accessorKey: 'model_limits',
-        header: t('Models'),
-        cell: ({ row }) => <ModelLimitsCell apiKey={row.original} />,
-        enableSorting: false,
-        size: 160,
-        meta: { mobileHidden: true },
-      },
-      {
-        id: 'allow_ips',
-        accessorKey: 'allow_ips',
-        header: t('IP Restriction'),
-        cell: ({ row }) => <IpRestrictionsCell apiKey={row.original} />,
-        enableSorting: false,
-        size: 160,
-        meta: { mobileHidden: true },
       },
       {
         id: 'activity_time',

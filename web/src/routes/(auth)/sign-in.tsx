@@ -34,7 +34,16 @@ export const Route = createFileRoute('/(auth)/sign-in')({
   beforeLoad: async ({ search }) => {
     // 根 guard 可能因为没有会话提示而跳过了 refresh。此处必须回源确认，
     // 否则持有有效 Refresh Cookie 的用户会被要求重新输入密码。
-    await resolveAuthentication()
+    const outcome = await resolveAuthentication()
+    if (outcome.kind === 'login_disabled') {
+      throw redirect({
+        to: '/account-disabled',
+        search: {
+          reason: outcome.code === 'AUTH_USER_DISABLED' ? 'disabled' : 'login_disabled',
+        },
+        replace: true,
+      })
+    }
 
     const { auth } = useAuthStore.getState()
 

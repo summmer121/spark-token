@@ -226,6 +226,8 @@ func TokenOperationAudit() gin.HandlerFunc {
 			action, content = "token.key_view", "API token key access"
 		case "POST /api/token/batch/keys":
 			action, content = "token.key_view_batch", "API token batch key access"
+		case "POST /api/token/:id/reset-key":
+			action, content = "token.reset_key", "API token key reset"
 		default:
 			c.Next()
 			return

@@ -33,6 +33,7 @@ import {
 export type RefreshOutcome =
   | { kind: 'authenticated'; bundle: AuthBundle }
   | { kind: 'anonymous' }
+  | { kind: 'login_disabled'; code?: string }
   | { kind: 'transient_error'; error: unknown }
   | { kind: 'out_of_sync'; code?: string }
 
@@ -252,6 +253,9 @@ export function createRefreshRunner(
 
     if (response.status === 401) {
       runtime.clear(true)
+      if (code === 'AUTH_LOGIN_DISABLED' || code === 'AUTH_USER_DISABLED') {
+        return { kind: 'login_disabled', code }
+      }
       return { kind: 'anonymous' }
     }
 

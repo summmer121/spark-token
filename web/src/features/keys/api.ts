@@ -132,3 +132,10 @@ export async function fetchTokenKeysBatch(ids: number[]): Promise<{
   const res = await api.post('/api/token/batch/keys', { ids })
   return res.data
 }
+// Reset an API key value (old key stops working immediately)
+export async function resetApiKey(
+  id: number
+): Promise<ApiResponse<{ id: number; key: string }>> {
+  const res = await api.post(`/api/token/${id}/reset-key`)
+  return res.data
+}

@@ -473,11 +473,11 @@ func LoginCASCallback(c *gin.Context) {
 		return
 	}
 	if user.Status != common.UserStatusEnabled {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "User has been banned"})
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "code": "AUTH_USER_DISABLED", "message": "User has been banned"})
 		return
 	}
 	if user.LoginDisabled {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "该账号已被禁止登录"})
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "code": "AUTH_LOGIN_DISABLED", "message": "该账号已被禁止登录"})
 		return
 	}
 	c.Set("login_method", "cas")

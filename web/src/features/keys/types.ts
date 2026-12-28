@@ -118,4 +118,5 @@ export type ApiKeysDialogType =
   | 'update'
   | 'delete'
   | 'batch-delete'
+  | 'reset'
   | 'cc-switch'

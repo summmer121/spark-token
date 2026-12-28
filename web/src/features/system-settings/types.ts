@@ -323,6 +323,8 @@ export type BillingSettings = {
 }
 
 export type OperationsSettings = {
+  SystemName: string
+  Logo: string
   DefaultCollapseSidebar: boolean
   DemoSiteEnabled: boolean
   SelfUseModeEnabled: boolean

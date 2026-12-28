@@ -26,6 +26,7 @@ import {
   Copy,
   Link,
   Loader2,
+  RotateCcw,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -168,6 +169,51 @@ export function DataTableRowActions<TData>({
 
       )}
 
+      {isAdmin && (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant='ghost'
+              size='icon-sm'
+              onClick={() => {
+                setCurrentRow(apiKey)
+                setOpen('reset')
+              }}
+              aria-label={t('Reset API key')}
+            />
+          }
+        >
+          <RotateCcw />
+        </TooltipTrigger>
+        <TooltipContent>{t('Reset API key')}</TooltipContent>
+      </Tooltip>
+
+      )}
+
+      {isAdmin && (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant='ghost'
+              size='icon-sm'
+              onClick={() => {
+                setCurrentRow(apiKey)
+                setOpen('delete')
+              }}
+              aria-label={t('Delete')}
+              className='text-destructive hover:text-destructive'
+            />
+          }
+        >
+          <Trash2 />
+        </TooltipTrigger>
+        <TooltipContent>{t('Delete')}</TooltipContent>
+      </Tooltip>
+
+      )}
+
       <DataTableRowActionMenu
         ariaLabel={t('Open menu')}
         contentClassName='w-[200px]'
@@ -218,23 +264,6 @@ export function DataTableRowActions<TData>({
             <ArrowRightLeft size={16} />
           </DropdownMenuShortcut>
         </DropdownMenuItem>
-        {isAdmin && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => {
-                setCurrentRow(apiKey)
-                setOpen('delete')
-              }}
-              className='text-destructive focus:text-destructive'
-            >
-              {t('Delete')}
-              <DropdownMenuShortcut>
-                <Trash2 size={16} />
-              </DropdownMenuShortcut>
-            </DropdownMenuItem>
-          </>
-        )}
       </DataTableRowActionMenu>
 
       <CopyConnectionDialog

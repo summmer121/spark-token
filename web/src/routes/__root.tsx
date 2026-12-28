@@ -35,6 +35,7 @@ import { GeneralError } from '@/features/errors/general-error'
 import { NotFoundError } from '@/features/errors/not-found-error'
 import { getSetupStatus } from '@/features/setup/api'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { applyFaviconToDom } from '@/lib/dom-utils'
 import {
   bootstrapAuthentication,
   clearAuthenticatedClientState,
@@ -49,7 +50,20 @@ function RootComponent() {
   const queryClient = useQueryClient()
 
   // Load system configuration (logo, system name, etc.) from backend
-  useSystemConfig({ autoLoad: true })
+  const { systemName, logo } = useSystemConfig({ autoLoad: true })
+
+  useEffect(() => {
+    if (!systemName || typeof document === 'undefined') return
+    document.title = systemName
+    const metaTitle = document.querySelector(
+      'meta[name="title"]'
+    ) as HTMLMetaElement | null
+    if (metaTitle) metaTitle.setAttribute('content', systemName)
+  }, [systemName])
+
+  useEffect(() => {
+    if (logo) applyFaviconToDom(logo)
+  }, [logo])
 
   useEffect(() => {
     const aff = new URLSearchParams(window.location.search).get('aff')?.trim()
@@ -124,10 +138,11 @@ export const Route = createRootRouteWithContext<{
     const needsSetupCheck =
       !setupStatusChecked && !pathname.startsWith('/setup')
     const authBootstrap = bootstrapAuthentication()
+    let authOutcome: Awaited<typeof authBootstrap> | undefined
 
     // 只检查 setup 状态（如果需要）
     if (needsSetupCheck) {
-      const [status] = await Promise.all([
+      const [status, outcome] = await Promise.all([
         getSetupStatus().catch((error) => {
           if (import.meta.env.DEV) {
             // eslint-disable-next-line no-console
@@ -137,6 +152,7 @@ export const Route = createRootRouteWithContext<{
         }),
         authBootstrap,
       ])
+      authOutcome = outcome
 
       if (status?.success && status.data) {
         if (!status.data.status) {
@@ -145,7 +161,20 @@ export const Route = createRootRouteWithContext<{
         setupStatusChecked = true
       }
     } else {
-      await authBootstrap
+      authOutcome = await authBootstrap
+    }
+
+    if (
+      authOutcome?.kind === 'login_disabled' &&
+      pathname !== '/account-disabled'
+    ) {
+      throw redirect({
+        to: '/account-disabled',
+        search: {
+          reason: authOutcome.code === 'AUTH_USER_DISABLED' ? 'disabled' : 'login_disabled',
+        },
+        replace: true,
+      })
     }
   },
   component: RootComponent,
