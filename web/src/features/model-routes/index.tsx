@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { confirmDialog } from '@/components/confirm-dialog-service'
 import {
   GripVertical,
   Loader2,
@@ -547,7 +548,13 @@ export function ModelRoutesPanel({ embedded = false }: { embedded?: boolean }) {
                         size='icon'
                         variant='ghost'
                         onClick={async () => {
-                          if (!confirm(`删除路由 ${r.name}？`)) return
+                          const ok = await confirmDialog({
+                            title: '确认删除路由',
+                            desc: `删除路由 ${r.name}？`,
+                            confirmText: '删除',
+                            destructive: true,
+                          })
+                          if (!ok) return
                           await deleteModelRoute(r.id)
                           void load()
                         }}

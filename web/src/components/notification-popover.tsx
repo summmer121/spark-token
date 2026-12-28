@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { TFunction } from 'i18next'
+import { confirmDialog } from '@/components/confirm-dialog-service'
 import { useNavigate } from '@tanstack/react-router'
 import { Bell, Megaphone, Send, Trash2 } from 'lucide-react'
 import { useState } from 'react'
@@ -358,7 +359,13 @@ function AnnouncementsContent({
 
   const handleDelete = async (id: string | number | undefined) => {
     if (id === undefined || id === null) return
-    if (!window.confirm(t('Delete this announcement?'))) return
+    const ok = await confirmDialog({
+      title: t('Delete'),
+      desc: t('Delete this announcement?'),
+      confirmText: t('Delete'),
+      destructive: true,
+    })
+    if (!ok) return
     setBusy(true)
     try {
       await deleteAnnouncement(id)

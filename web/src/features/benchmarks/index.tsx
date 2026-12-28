@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { confirmDialog } from '@/components/confirm-dialog-service'
 import dayjs from 'dayjs'
 import { Gauge, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -117,7 +118,13 @@ export function BenchmarkPage() {
   }
 
   const handleDelete = async (item: Benchmark) => {
-    if (!confirm(`删除压测任务「${item.name}」？测点记录会一起删除。`)) return
+    const ok = await confirmDialog({
+      title: '确认删除压测任务',
+      desc: `删除压测任务「${item.name}」？测点记录会一起删除。`,
+      confirmText: '删除',
+      destructive: true,
+    })
+    if (!ok) return
     const res = await deleteBenchmark(item.id)
     if (!res.success) {
       toast.error(res.message ?? '删除失败')

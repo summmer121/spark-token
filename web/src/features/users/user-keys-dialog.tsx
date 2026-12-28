@@ -1,4 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { confirmDialog } from '@/components/confirm-dialog-service'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Copy, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -64,6 +66,8 @@ function UserKeysDialogContent({
   const queryClient = useQueryClient()
   const [newName, setNewName] = useState('')
   const [busy, setBusy] = useState(false)
+  const [renameTarget, setRenameTarget] = useState<AdminUserToken | null>(null)
+  const [renameValue, setRenameValue] = useState('')
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['admin-user-tokens', user.id],
@@ -115,16 +119,21 @@ function UserKeysDialogContent({
     }
   }
 
-  const rename = async (t: AdminUserToken) => {
-    const name = window.prompt('新的密钥名称', t.name)
-    if (name === null) return
-    if (!name.trim()) {
+  const openRename = (t: AdminUserToken) => {
+    setRenameTarget(t)
+    setRenameValue(t.name)
+  }
+
+  const submitRename = async () => {
+    if (!renameTarget) return
+    if (!renameValue.trim()) {
       toast.error('名称不能为空')
       return
     }
     try {
-      await updateAdminUserToken({ id: t.id, name: name.trim() })
+      await updateAdminUserToken({ id: renameTarget.id, name: renameValue.trim() })
       toast.success('已重命名')
+      setRenameTarget(null)
       await refetch()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
@@ -132,7 +141,13 @@ function UserKeysDialogContent({
   }
 
   const remove = async (t: AdminUserToken) => {
-    if (!window.confirm(`确认删除密钥「${t.name}」？`)) return
+    const ok = await confirmDialog({
+      title: '确认删除密钥',
+      desc: `确认删除密钥「${t.name}」？`,
+      confirmText: '删除',
+      destructive: true,
+    })
+    if (!ok) return
     try {
       await deleteAdminUserToken(t.id)
       toast.success('密钥已删除')
@@ -222,7 +237,7 @@ function UserKeysDialogContent({
         meta: { label: '操作', mobileHidden: true, pinned: 'right' as const },
         cell: ({ row }) => (
           <div className='flex justify-end gap-1'>
-            <Button size='sm' variant='ghost' onClick={() => void rename(row.original)} aria-label='改名'>
+            <Button size='sm' variant='ghost' onClick={() => openRename(row.original)} aria-label='改名'>
               改名
             </Button>
             <Button size='sm' variant='ghost' disabled={busy} onClick={() => void toggle(row.original)} aria-label='启用或禁用'>
@@ -259,7 +274,15 @@ function UserKeysDialogContent({
   const runBulk = async (action: 'enable' | 'disable' | 'delete') => {
     const rows = table.getSelectedRowModel().rows.map((row) => row.original)
     if (rows.length === 0) return
-    if (action === 'delete' && !window.confirm(`确认删除所选 ${rows.length} 个密钥？`)) return
+    if (action === 'delete') {
+      const ok = await confirmDialog({
+        title: '确认删除密钥',
+        desc: `确认删除所选 ${rows.length} 个密钥？`,
+        confirmText: '删除',
+        destructive: true,
+      })
+      if (!ok) return
+    }
     setBusy(true)
     let ok = 0
     try {
@@ -282,6 +305,7 @@ function UserKeysDialogContent({
   }
 
   return (
+    <>
     <Dialog
       open={true}
       onOpenChange={(open) => !open && onClose()}
@@ -354,5 +378,24 @@ function UserKeysDialogContent({
         </div>
       </div>
     </Dialog>
+    <ConfirmDialog
+      open={!!renameTarget}
+      onOpenChange={(open) => {
+        if (!open) setRenameTarget(null)
+      }}
+      title='重命名密钥'
+      desc='请输入新的密钥名称。'
+      confirmText='保存'
+      handleConfirm={() => void submitRename()}
+    >
+      <input
+        value={renameValue}
+        onChange={(e) => setRenameValue(e.target.value)}
+        placeholder='密钥名称'
+        className='border-border bg-background h-9 w-full rounded-md border px-2 text-sm'
+        autoFocus
+      />
+    </ConfirmDialog>
+    </>
   )
 }

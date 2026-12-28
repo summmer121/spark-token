@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { confirmDialog } from '@/components/confirm-dialog-service'
 import { getRouteApi } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
 import { RefreshCw, XCircle } from 'lucide-react'
@@ -107,9 +108,13 @@ export function SubscriptionsContent(props: { initialKeyword?: string } = {}) {
   }
 
   const revoke = async (row: Row) => {
-    if (!window.confirm(`确认撤销用户「${row.user_name || `#${row.user_id}`}」的当前生效套餐？撤销后该用户将无可用套餐。`)) {
-      return
-    }
+    const ok = await confirmDialog({
+      title: '确认撤销套餐',
+      desc: `确认撤销用户「${row.user_name || `#${row.user_id}`}」的当前生效套餐？撤销后该用户将无可用套餐。`,
+      confirmText: '撤销',
+      destructive: true,
+    })
+    if (!ok) return
     try {
       const res = await api.post('/api/plan/revoke', { id: row.id })
       requireServerSuccess(res.data)
@@ -121,9 +126,13 @@ export function SubscriptionsContent(props: { initialKeyword?: string } = {}) {
   }
 
   const resetUsage = async (row: Row) => {
-    if (!window.confirm(`确认重置用户「${row.user_name || `#${row.user_id}`}」当前周期的套餐用量？`)) {
-      return
-    }
+    const ok = await confirmDialog({
+      title: '确认重置用量',
+      desc: `确认重置用户「${row.user_name || `#${row.user_id}`}」当前周期的套餐用量？`,
+      confirmText: '重置',
+      destructive: true,
+    })
+    if (!ok) return
     try {
       const res = await api.post('/api/plan/reset', { id: row.id })
       requireServerSuccess(res.data)
@@ -364,11 +373,14 @@ export function SubscriptionsContent(props: { initialKeyword?: string } = {}) {
       .rows.map((row) => row.original)
       .filter(isRowActive)
     if (selected.length === 0) return
-    if (
-      action === 'revoke' &&
-      !window.confirm(`确认撤销所选的 ${selected.length} 份生效套餐？撤销后对应用户将无可用套餐。`)
-    ) {
-      return
+    if (action === 'revoke') {
+      const ok = await confirmDialog({
+        title: '确认撤销套餐',
+        desc: `确认撤销所选的 ${selected.length} 份生效套餐？撤销后对应用户将无可用套餐。`,
+        confirmText: '撤销',
+        destructive: true,
+      })
+      if (!ok) return
     }
     setBusy(true)
     let ok = 0

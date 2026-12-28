@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { confirmDialog } from '@/components/confirm-dialog-service'
 import { useNavigate } from '@tanstack/react-router'
 import {
   Copy,
@@ -835,8 +836,13 @@ export function UsersPage() {
   }
 
   const remove = async (u: AdminUser) => {
-    if (!window.confirm(`确认删除用户 ${u.username}？其名下密钥也会一并删除。`))
-      return
+    const removeOk = await confirmDialog({
+      title: '确认删除用户',
+      desc: `确认删除用户 ${u.username}？其名下密钥也会一并删除。`,
+      confirmText: '删除',
+      destructive: true,
+    })
+    if (!removeOk) return
     try {
       await deleteAdminUser(u.id)
       toast.success('已删除')
@@ -847,7 +853,13 @@ export function UsersPage() {
   }
 
   const resetPassword = async (u: AdminUser) => {
-    if (!window.confirm(`确认重置 ${u.username} 的密码？`)) return
+    const passwordOk = await confirmDialog({
+      title: '确认重置密码',
+      desc: `确认重置 ${u.username} 的密码？`,
+      confirmText: '重置',
+      destructive: true,
+    })
+    if (!passwordOk) return
     try {
       const res = await resetAdminUserPassword(u.id)
       setCreated({ username: u.username, password: res.password })
@@ -861,12 +873,13 @@ export function UsersPage() {
       toast.error('该用户还没有密钥')
       return
     }
-    if (
-      !window.confirm(
-        `确认重置 ${u.username} 的密钥？旧密钥将立即失效，调用方需要换成新密钥。`
-      )
-    )
-      return
+    const keyOk = await confirmDialog({
+      title: '确认重置密钥',
+      desc: `确认重置 ${u.username} 的密钥？旧密钥将立即失效，调用方需要换成新密钥。`,
+      confirmText: '重置密钥',
+      destructive: true,
+    })
+    if (!keyOk) return
     try {
       const res = await resetAdminUserKey(u.id)
       setCreated({ username: u.username, key: `sk-${res.key}` })
@@ -878,13 +891,15 @@ export function UsersPage() {
 
   const toggleLogin = async (u: AdminUser) => {
     const allow = u.login_disabled === true
-    if (
-      !allow &&
-      !window.confirm(
-        `确认禁止 ${u.username} 登录平台？其密钥仍可继续调用模型。`
-      )
-    )
-      return
+    if (!allow) {
+      const loginOk = await confirmDialog({
+        title: '确认禁止登录',
+        desc: `确认禁止 ${u.username} 登录平台？其密钥仍可继续调用模型。`,
+        confirmText: '禁止登录',
+        destructive: true,
+      })
+      if (!loginOk) return
+    }
     try {
       await setAdminUserLoginAccess(u.id, allow)
       toast.success(allow ? '已允许登录' : '已禁止登录')
@@ -932,12 +947,13 @@ export function UsersPage() {
 
   const cancelEditingPlan = async () => {
     if (!editingPlanInfo?.subscription_id) return
-    if (
-      !window.confirm(
-        `确认取消用户 ${editing?.username ?? ''} 的套餐「${editingPlanInfo.title || ''}」？取消后该用户将无可用套餐，调用会被拒绝。`
-      )
-    )
-      return
+    const cancelOk = await confirmDialog({
+      title: '确认取消套餐',
+      desc: `确认取消用户 ${editing?.username ?? ''} 的套餐「${editingPlanInfo.title || ''}」？取消后该用户将无可用套餐，调用会被拒绝。`,
+      confirmText: '取消套餐',
+      destructive: true,
+    })
+    if (!cancelOk) return
     setCancelPlanBusy(true)
     try {
       await revokeAdminUserPlan(editingPlanInfo.subscription_id)
@@ -956,12 +972,13 @@ export function UsersPage() {
       toast.error('请先选择用户')
       return
     }
-    if (
-      !window.confirm(
-        `确认取消所选 ${selectedIds.size} 位用户的套餐？取消后该用户将无可用套餐，调用会被拒绝。`
-      )
-    )
-      return
+    const bulkCancelOk = await confirmDialog({
+      title: '确认取消套餐',
+      desc: `确认取消所选 ${selectedIds.size} 位用户的套餐？取消后该用户将无可用套餐，调用会被拒绝。`,
+      confirmText: '取消套餐',
+      destructive: true,
+    })
+    if (!bulkCancelOk) return
     setBulkBusy(true)
     try {
       const res = await bulkRevokeAdminUserPlans([...selectedIds])
@@ -975,13 +992,15 @@ export function UsersPage() {
   }
 
   const runBulkLogin = async (allow: boolean) => {
-    if (
-      !allow &&
-      !window.confirm(
-        `确认禁止所选 ${selectedIds.size} 位用户登录平台？其密钥仍可调用模型。`
-      )
-    )
-      return
+    if (!allow) {
+      const bulkLoginOk = await confirmDialog({
+        title: '确认禁止登录',
+        desc: `确认禁止所选 ${selectedIds.size} 位用户登录平台？其密钥仍可调用模型。`,
+        confirmText: '禁止登录',
+        destructive: true,
+      })
+      if (!bulkLoginOk) return
+    }
     setBulkBusy(true)
     try {
       const res = await bulkSetAdminUserLoginAccess([...selectedIds], allow)

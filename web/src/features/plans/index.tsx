@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { confirmDialog } from '@/components/confirm-dialog-service'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
@@ -499,7 +500,15 @@ function PlansTable(props: {
   const runBulk = async (action: 'enable' | 'disable' | 'delete') => {
     const rows = table.getSelectedRowModel().rows.map((row) => row.original)
     if (rows.length === 0) return
-    if (action === 'delete' && !window.confirm(`确认删除所选 ${rows.length} 个套餐？仍有生效订阅的套餐会被跳过。`)) return
+    if (action === 'delete') {
+      const ok = await confirmDialog({
+        title: '确认删除',
+        desc: `确认删除所选 ${rows.length} 个套餐？仍有生效订阅的套餐会被跳过。`,
+        confirmText: '删除',
+        destructive: true,
+      })
+      if (!ok) return
+    }
     setBusy(true)
     let ok = 0
     const errors: string[] = []

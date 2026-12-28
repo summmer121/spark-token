@@ -1,4 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
+import { confirmDialog } from '@/components/confirm-dialog-service'
 import { useEffect, useMemo, useState } from 'react'
 import {
   Check,
@@ -223,7 +224,13 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
   }
 
   const handleDelete = async (group: ModelGroup) => {
-    if (!window.confirm(`确认删除分组「${group.name}」？`)) return
+    const ok = await confirmDialog({
+      title: '确认删除分组',
+      desc: `确认删除分组「${group.name}」？`,
+      confirmText: '删除',
+      destructive: true,
+    })
+    if (!ok) return
     try {
       const res = await deleteModelGroup(group.id)
       if (!res.success) {
