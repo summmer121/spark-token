@@ -100,10 +100,11 @@ func FindChannelForModel(modelName string) (baseURL string, key string, err erro
 
 // VideoChannelInfo 渠道基础信息（模型测试用）。
 type VideoChannelInfo struct {
-	BaseURL     string
-	Key         string
-	ChannelName string
-	ChannelType int
+	BaseURL      string
+	Key          string
+	ChannelName  string
+	ChannelType  int
+	ModelMapping string
 }
 
 // FindVideoChannelForModel 返回提供该模型的启用渠道信息。
@@ -116,10 +117,11 @@ func FindVideoChannelForModel(modelName string) (*VideoChannelInfo, error) {
 		for _, name := range channel.GetModels() {
 			if name == modelName {
 				return &VideoChannelInfo{
-					BaseURL:     channel.GetBaseURL(),
-					Key:         channel.Key,
-					ChannelName: channel.Name,
-					ChannelType: channel.Type,
+					BaseURL:      channel.GetBaseURL(),
+					Key:          channel.Key,
+					ChannelName:  channel.Name,
+					ChannelType:  channel.Type,
+					ModelMapping: channel.GetModelMapping(),
 				}, nil
 			}
 		}

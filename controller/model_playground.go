@@ -373,6 +373,15 @@ func ModelTestVideoSubmit(c *gin.Context) {
 	if !strings.HasSuffix(base, "/v1") {
 		base += "/v1"
 	}
+	upstreamModel := modelName
+	if strings.TrimSpace(info.ModelMapping) != "" {
+		var mapping map[string]string
+		if err := json.Unmarshal([]byte(info.ModelMapping), &mapping); err == nil {
+			if mapped := strings.TrimSpace(mapping[modelName]); mapped != "" {
+				upstreamModel = mapped
+			}
+		}
+	}
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))
 	if mode == "" {
 		if len(req.ReferenceImages) > 0 || len(req.Images) > 1 {
@@ -428,7 +437,7 @@ func ModelTestVideoSubmit(c *gin.Context) {
 	var decoded map[string]any
 	if isOpenAIVideoChannel(modelName, info) {
 		protocol = "openai_video"
-		fields := map[string]string{"model": modelName, "prompt": prompt}
+		fields := map[string]string{"model": upstreamModel, "prompt": prompt}
 		if req.Duration > 0 {
 			fields["seconds"] = strconv.Itoa(req.Duration)
 		}
@@ -441,7 +450,7 @@ func ModelTestVideoSubmit(c *gin.Context) {
 		}
 		decoded, err = modelTestDoMultipart(base+"/videos", info.Key, fields, files)
 	} else {
-		payload := map[string]any{"model": modelName, "prompt": prompt}
+		payload := map[string]any{"model": upstreamModel, "prompt": prompt}
 		if req.Duration > 0 {
 			payload["duration"] = req.Duration
 		}
