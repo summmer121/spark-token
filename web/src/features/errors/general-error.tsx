@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useNavigate, useRouter } from '@tanstack/react-router'
+import { useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 type GeneralErrorProps = React.HTMLAttributes<HTMLDivElement> & {
   minimal?: boolean
   error?: unknown
+  reset?: () => void
 }
 
 function getHttpStatus(error: unknown): number | undefined {
@@ -40,10 +41,10 @@ export function GeneralError({
   className,
   minimal = false,
   error,
+  reset,
 }: GeneralErrorProps) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  const { history } = useRouter()
+  const router = useRouter()
   useEffect(() => {
     if (
       !(error instanceof Error) ||
@@ -92,10 +93,21 @@ export function GeneralError({
         )}
         {!minimal && (
           <div className='mt-6 flex flex-wrap justify-center gap-4'>
-            <Button variant='outline' onClick={() => history.go(-1)}>
+            <Button
+              variant='outline'
+              onClick={() => {
+                reset?.()
+                router.history.back()
+              }}
+            >
               {t('Go Back')}
             </Button>
-            <Button onClick={() => navigate({ to: '/' })}>
+            <Button
+              onClick={() => {
+                reset?.()
+                window.location.assign('/')
+              }}
+            >
               {t('Back to Home')}
             </Button>
           </div>

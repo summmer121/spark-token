@@ -31,15 +31,18 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { GeneralError } from '../general-error'
 
 const reload = vi.fn()
+const assign = vi.fn()
 
 beforeEach(() => {
+  reload.mockClear()
+  assign.mockClear()
   sessionStorage.clear()
   const realWindow = window
   vi.stubGlobal(
     'window',
     new Proxy(realWindow, {
       get(target, property) {
-        if (property === 'location') return { ...target.location, reload }
+        if (property === 'location') return { ...target.location, reload, assign }
         return Reflect.get(target, property, target)
       },
     })
@@ -165,4 +168,23 @@ test('a chunk failure with blocked session storage shows the error without riski
   expect(await screen.findByText(/Oops! Something went wrong/)).toBeVisible()
   expect(screen.queryByText('500')).not.toBeInTheDocument()
   expect(reload).not.toHaveBeenCalled()
+})
+
+test('home action resets the route error boundary and hard-navigates home', async () => {
+  const reset = vi.fn()
+  const root = createRootRoute({
+    component: () => <GeneralError reset={reset} error={new Error('Render failed')} />,
+  })
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+  })
+  render(<RouterProvider router={router} />)
+  await screen.findByText(/Oops! Something went wrong/)
+  const { userEvent } = await import('@testing-library/user-event')
+  await userEvent.setup().click(
+    screen.getByRole('button', { name: 'Back to Home' })
+  )
+  expect(reset).toHaveBeenCalledTimes(1)
+  expect(assign).toHaveBeenCalledWith('/')
 })

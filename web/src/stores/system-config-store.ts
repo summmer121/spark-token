@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 
 import { DEFAULT_SYSTEM_NAME, DEFAULT_LOGO } from '@/lib/constants'
 
@@ -95,6 +95,32 @@ export const useSystemConfigStore = create<SystemConfigState>()(
     }),
     {
       name: 'system-config-storage',
+      storage: createJSONStorage(() => ({
+        getItem: (name) => localStorage.getItem(name),
+        setItem: (name, value) => {
+          try {
+            let nextValue = value
+            // Large data-URL logos exceed the localStorage quota. Keep other
+            // config cached but let the logo be re-fetched from /api/status.
+            if (nextValue.length > 1_000_000) {
+              const parsed = JSON.parse(nextValue)
+              if (parsed?.state?.config) parsed.state.config.logo = ''
+              if (parsed?.state) parsed.state.loadedLogoUrl = ''
+              nextValue = JSON.stringify(parsed)
+            }
+            localStorage.setItem(name, nextValue)
+          } catch {
+            // Ignore unavailable/quota-full storage; config still lives in memory.
+          }
+        },
+        removeItem: (name) => {
+          try {
+            localStorage.removeItem(name)
+          } catch {
+            // ignore
+          }
+        },
+      })),
       partialize: (state) => ({
         config: state.config,
         loadedLogoUrl: state.loadedLogoUrl,

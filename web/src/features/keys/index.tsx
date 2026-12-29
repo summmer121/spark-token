@@ -23,6 +23,7 @@ import { SectionPageLayout } from '@/components/layout'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { ApiKeysConnectionInfo } from './components/api-keys-connection-info'
 import { ApiKeysDialogs } from './components/api-keys-dialogs'
 import { ApiKeysPrimaryButtons } from './components/api-keys-primary-buttons'
 import { ApiKeysProvider } from './components/api-keys-provider'
@@ -49,13 +50,14 @@ export function ApiKeys() {
 
   return (
     <ApiKeysProvider>
-      <SectionPageLayout fixedContent>
+      <SectionPageLayout>
         <SectionPageLayout.Title>{t('API Keys')}</SectionPageLayout.Title>
         <SectionPageLayout.Actions>
           <ApiKeysPrimaryButtons />
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           <ApiKeysTable />
+          <ApiKeysConnectionInfo />
         </SectionPageLayout.Content>
       </SectionPageLayout>
 

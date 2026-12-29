@@ -22,30 +22,17 @@ import { useTranslation } from 'react-i18next'
 
 import { ColumnHeaderGlobalSearch, ColumnHeaderSearch } from '@/components/data-table'
 
-import dayjs from '@/lib/dayjs'
-
 import { StatusBadge } from '@/components/status-badge'
 import { Checkbox } from '@/components/ui/checkbox'
-import { useMediaQuery } from '@/hooks'
-import { toIntlLocale } from '@/i18n/languages'
-import { getCurrencyDisplay } from '@/lib/currency'
-import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { API_KEY_STATUSES } from '../constants'
 import type { ApiKey } from '../types'
-import { ApiKeyPlanCell } from './api-key-plan-cell'
 import { ApiKeyActivityCell } from './api-key-timestamp-cell'
 import { ApiKeyCell } from './api-keys-cells'
 import { DataTableRowActions } from './data-table-row-actions'
 
 export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
-  const { t, i18n } = useTranslation()
-  useSystemConfigStore((state) => state.config.currency)
-  const { meta: currency } = getCurrencyDisplay()
-  const quotaUnit = currency.kind === 'tokens' ? t('Tokens') : currency.symbol
-  const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const justNowLabel = t('Just now')
+  const { t } = useTranslation()
   return useMemo<ColumnDef<ApiKey>[]>(
     () => [
       {
@@ -124,13 +111,6 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         size: 260,
       },
       {
-        id: 'plan',
-        header: t('Plan'),
-        cell: ({ row }) => <ApiKeyPlanCell tokenId={row.original.id} />,
-        enableSorting: false,
-        size: 200,
-      },
-      {
         id: 'activity_time',
         accessorKey: 'created_time',
         header: t('Time'),
@@ -141,42 +121,12 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         meta: { mobileHidden: true },
       },
       {
-        accessorKey: 'expired_time',
-        header: t('Expires'),
-        cell: ({ row }) => {
-          const expiredTime = row.getValue('expired_time') as number
-          if (expiredTime === -1) {
-            return (
-              <StatusBadge
-                label={t('Never')}
-                variant='neutral'
-                copyable={false}
-                className='-ml-1.5'
-              />
-            )
-          }
-          return (
-            <span
-              className={`font-mono text-xs whitespace-nowrap tabular-nums ${
-                expiredTime * 1000 <= now
-                  ? 'text-destructive'
-                  : 'text-muted-foreground'
-              }`}
-            >
-              {dayjs(expiredTime * 1000).format('YYYY-MM-DD HH:mm:ss')}
-            </span>
-          )
-        },
-        size: 180,
-        meta: { mobileHidden: true },
-      },
-      {
         id: 'actions',
         header: () => t('Actions'),
         cell: ({ row }) => <DataTableRowActions row={row} />,
         meta: { pinned: 'right' as const },
       },
     ],
-    [t, quotaUnit, now, shouldReduceMotion, locale, justNowLabel]
+    [t, now]
   )
 }

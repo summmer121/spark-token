@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import { flexRender, type Table as TanstackTable } from '@tanstack/react-table'
+import type { Table as TanstackTable } from '@tanstack/react-table'
 import { Database } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -134,9 +134,6 @@ function ApiKeysMobileList({
       {rows.map((row) => {
         const apiKey = row.original
         const statusConfig = API_KEY_STATUSES[apiKey.status]
-        const expiryCell = row
-          .getAllCells()
-          .find((cell) => cell.column.id === 'expired_time')
 
         return (
           <div
@@ -169,22 +166,12 @@ function ApiKeysMobileList({
               <DataTableRowActions row={row} />
             </div>
 
-            <div className='grid grid-cols-3 items-start gap-3 border-t pt-2'>
-              <div className='col-span-2 min-w-0'>
-                <ApiKeyActivityCell
-                  apiKey={apiKey}
-                  now={now}
-                  layout='columns'
-                />
-              </div>
-              <div className='min-w-0 space-y-1 [&_[data-slot=status-badge]]:text-xs [&_[data-slot=status-badge]]:font-normal'>
-                <div className='text-muted-foreground'>{t('Expires')}</div>
-                {expiryCell &&
-                  flexRender(
-                    expiryCell.column.columnDef.cell,
-                    expiryCell.getContext()
-                  )}
-              </div>
+            <div className='min-w-0 border-t pt-2'>
+              <ApiKeyActivityCell
+                apiKey={apiKey}
+                now={now}
+                layout='columns'
+              />
             </div>
           </div>
         )
@@ -311,14 +298,12 @@ export function ApiKeysTable() {
     // Restore the dates hidden by the previous default when adopting the combined time column.
     if (
       columnVisibility.activity_time === undefined &&
-      columnVisibility.created_time === false &&
-      columnVisibility.accessed_time === false &&
-      columnVisibility.expired_time === false
+      (columnVisibility.created_time === false ||
+        columnVisibility.accessed_time === false)
     ) {
       table.setColumnVisibility((previous) => ({
         ...previous,
         activity_time: true,
-        expired_time: true,
       }))
     }
   }, [columnVisibility, table])
@@ -336,6 +321,8 @@ export function ApiKeysTable() {
       )}
       skeletonKeyPrefix='api-keys-skeleton'
       applyHeaderSize
+      fixedHeight={false}
+      paginationInFooter={false}
       toolbarProps={{
         customSearch: null,
         filters: [

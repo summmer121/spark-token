@@ -141,7 +141,7 @@ async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
   return { post, put }
 }
 
-it('restores dates hidden by the old default and preserves unrelated column preferences', async () => {
+it('restores the combined activity column and keeps plan/expiry columns out of the table', async () => {
   localStorage.setItem(
     'api-keys:column-visibility',
     JSON.stringify({
@@ -153,9 +153,8 @@ it('restores dates hidden by the old default and preserves unrelated column pref
   )
   await renderKeysPage()
   expect(screen.getByRole('columnheader', { name: 'Time' })).toBeInTheDocument()
-  expect(
-    screen.getByRole('columnheader', { name: 'Expires' })
-  ).toBeInTheDocument()
+  expect(screen.queryByRole('columnheader', { name: 'Expires' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('columnheader', { name: 'Plan' })).not.toBeInTheDocument()
   expect(
     screen.queryByRole('columnheader', { name: 'Models' })
   ).not.toBeInTheDocument()
@@ -233,7 +232,9 @@ it('keeps full mobile information without group, model or IP restriction section
     expect(screen.queryByText('额度 (¥)')).not.toBeInTheDocument()
     expect(screen.getByText(zh.translation['Created'])).toBeInTheDocument()
     expect(screen.getByText(zh.translation['Last Used'])).toBeInTheDocument()
-    expect(screen.getByText(zh.translation['Expires'])).toBeInTheDocument()
+    expect(
+      screen.queryByText(zh.translation['Expires'])
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByText(zh.translation['Group'], { exact: true })
     ).not.toBeInTheDocument()
