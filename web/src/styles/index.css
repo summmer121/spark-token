@@ -757,7 +757,14 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 .dashboard-chart-fade {
-  animation: dashboard-chart-fade 0.28s ease-out;
+  animation: dashboard-chart-fade var(--dashboard-anim-duration, 0.28s) ease-out;
+}
+
+.dashboard-motion-off *,
+.dashboard-motion-off *::before,
+.dashboard-motion-off *::after {
+  animation: none !important;
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

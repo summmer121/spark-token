@@ -8085,6 +8085,17 @@
     "The old key is now invalid. Copy and update your clients with the new key.": "旧密钥已失效，请复制新密钥并更新客户端配置。",
     "The old key for \"{{name}}\" will stop working immediately. This cannot be undone.": "密钥“{{name}}”的旧密钥将立即失效，此操作不可撤销。",
     "Failed to reset API key": "重置密钥失败",
-    "API key reset successfully": "密钥已重置"
+    "API key reset successfully": "密钥已重置",
+    "Animation settings": "动画设置",
+    "Control transitions and hover animations on the dashboard.": "控制数据看板的过渡和悬停动画。",
+    "Animation mode": "动画模式",
+    "Animation duration": "动画时长",
+    "Subtle": "轻量",
+    "Rich": "丰富",
+    "No transitions or hover animations": "关闭所有过渡与悬停动画",
+    "Short, light transitions": "短促轻量过渡",
+    "Balanced motion and responsiveness": "兼顾流畅与响应速度",
+    "Smoother, more noticeable transitions": "更平滑、更明显的过渡",
+    "Reset animation settings": "恢复默认动画设置"
   }
 }

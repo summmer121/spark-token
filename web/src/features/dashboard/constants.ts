@@ -29,7 +29,20 @@ export const DEFAULT_DASHBOARD_CHART_PREFERENCES: DashboardChartPreferences = {
   modelAnalyticsChart: 'trend',
   defaultTimeRangeDays: 1,
   defaultTimeGranularity: DEFAULT_TIME_GRANULARITY,
+  animationMode: 'standard',
+  animationDurationMs: 180,
 }
+
+export const DEFAULT_DASHBOARD_ANIMATION_DURATION_MS = 180
+export const MIN_DASHBOARD_ANIMATION_DURATION_MS = 60
+export const MAX_DASHBOARD_ANIMATION_DURATION_MS = 600
+
+export const DASHBOARD_ANIMATION_MODE_OPTIONS = [
+  { value: 'off', labelKey: 'Off', hintKey: 'No transitions or hover animations' },
+  { value: 'subtle', labelKey: 'Subtle', hintKey: 'Short, light transitions' },
+  { value: 'standard', labelKey: 'Standard', hintKey: 'Balanced motion and responsiveness' },
+  { value: 'rich', labelKey: 'Rich', hintKey: 'Smoother, more noticeable transitions' },
+] as const
 
 export const TIME_RANGE_BY_GRANULARITY = {
   hour: 1,

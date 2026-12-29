@@ -17,7 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { useState, useCallback, useMemo, lazy, Suspense } from 'react'
+import { useState, useCallback, useEffect, useMemo, lazy, Suspense } from 'react'
+import type { CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
@@ -40,7 +41,8 @@ import {
   DASHBOARD_DEFAULT_SECTION,
   DASHBOARD_SECTION_IDS,
 } from './section-registry'
-import type { DashboardChartPreferences, DashboardFilters, QuotaDataItem, ModelMetric } from './types'
+import type { DashboardAnimationMode, DashboardChartPreferences, DashboardFilters, QuotaDataItem, ModelMetric } from './types'
+import { setChartMotionConfig } from './hooks/use-chart-motion'
 
 const route = getRouteApi('/_authenticated/dashboard/$section')
 
@@ -71,6 +73,7 @@ const LazyLogStatCards = lazy(() =>
   }))
 )
 
+import { AnimationSettings } from './components/models/animation-settings'
 import { ModelUsageCombo } from './components/models/model-usage-combo'
 import { ModelShareDonut } from './components/models/model-share-donut'
 import { ModelCacheHit } from './components/models/model-cache-hit'
@@ -172,6 +175,34 @@ export function Dashboard() {
   const [selectedDay, setSelectedDay] = useState<DaySelection | null>(null)
   const [selectedModel, setSelectedModel] = useState<string | null>(null)
   const [selectedUser, setSelectedUser] = useState<string | null>(null)
+
+  const animationMode: DashboardAnimationMode =
+    chartPreferences.animationMode ?? 'standard'
+  const animationDurationMs = chartPreferences.animationDurationMs ?? 180
+  const motionDisabled = animationMode === 'off' || animationDurationMs <= 0
+
+  useEffect(() => {
+    setChartMotionConfig({
+      mode: animationMode,
+      durationMs: animationDurationMs,
+    })
+  }, [animationMode, animationDurationMs])
+
+  const handleAnimationChange = useCallback(
+    (next: Partial<Pick<DashboardChartPreferences, 'animationMode' | 'animationDurationMs'>>) => {
+      setChartPreferences((prev) => {
+        const updated: DashboardChartPreferences = {
+          ...prev,
+          animationMode: next.animationMode ?? prev.animationMode ?? 'standard',
+          animationDurationMs:
+            next.animationDurationMs ?? prev.animationDurationMs ?? 180,
+        }
+        saveChartPreferences(updated)
+        return updated
+      })
+    },
+    []
+  )
 
   // 用户图与模型图共用同一时间窗：优先用筛选器的起始时间，退回到数据里的最早一条。
   const modelWindowStart = useMemo(() => {
@@ -291,6 +322,11 @@ export function Dashboard() {
           onFilterChange={handleFilterChange}
           onReset={handleResetFilters}
         />
+        <AnimationSettings
+          mode={animationMode}
+          durationMs={animationDurationMs}
+          onChange={handleAnimationChange}
+        />
       </>
     ) : null
   const sectionActions = modelActions
@@ -299,7 +335,14 @@ export function Dashboard() {
     <SectionPageLayout>
       <SectionPageLayout.Title>{t(meta.titleKey)}</SectionPageLayout.Title>
       <SectionPageLayout.Content>
-        <div className='space-y-3 sm:space-y-4'>
+        <div
+          className={cn('space-y-3 sm:space-y-4', motionDisabled && 'dashboard-motion-off')}
+          style={
+            {
+              '--dashboard-anim-duration': `${animationDurationMs}ms`,
+            } as CSSProperties
+          }
+        >
           <div className='flex flex-wrap items-center justify-between gap-1.5 sm:gap-2'>
             {showSectionTabs ? (
               <Tabs value={activeSection} onValueChange={handleSectionChange}>
@@ -322,7 +365,7 @@ export function Dashboard() {
           </div>
           {activeSection === 'models' && (
             <>
-              <FadeIn>
+              <FadeIn disabled={motionDisabled}>
                 <Suspense fallback={<LogStatCardsFallback />}>
                   <LazyLogStatCards
                     filters={modelFilters}
@@ -334,13 +377,13 @@ export function Dashboard() {
                 </Suspense>
               </FadeIn>
               {isAdmin && (
-                <FadeIn delay={0.05}>
+                <FadeIn disabled={motionDisabled} delay={0.05}>
                   <Suspense fallback={<PerformanceOverviewFallback />}>
                     <LazyPerformanceOverview />
                   </Suspense>
                 </FadeIn>
               )}
-              <FadeIn delay={0.09}>
+              <FadeIn disabled={motionDisabled} delay={0.09}>
                 <div className='flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs'>
                   <span className='text-muted-foreground font-medium'>
                     {t('Linked filters')}
@@ -393,7 +436,7 @@ export function Dashboard() {
                   )}
                 </div>
               </FadeIn>
-              <FadeIn delay={0.1}>
+              <FadeIn disabled={motionDisabled} delay={0.1}>
                 <div className='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]'>
                   <ModelUsageCombo
                     data={modelData}
@@ -415,7 +458,7 @@ export function Dashboard() {
                   />
                 </div>
               </FadeIn>
-              <FadeIn delay={0.12}>
+              <FadeIn disabled={motionDisabled} delay={0.12}>
                 <div className='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2'>
                   <UserUsageCombo
                     startTimestamp={selectedDay?.start ?? modelWindowStart}
@@ -433,7 +476,7 @@ export function Dashboard() {
                   />
                 </div>
               </FadeIn>
-              <FadeIn delay={0.13}>
+              <FadeIn disabled={motionDisabled} delay={0.13}>
                 <div className='grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2'>
                   <ModelPerformanceTrend
                     startTimestamp={selectedDay?.start ?? modelWindowStart}
@@ -453,7 +496,7 @@ export function Dashboard() {
             </>
           )}
           {activeSection === 'token-data' && (
-            <FadeIn>
+            <FadeIn disabled={motionDisabled}>
               <UsageOverviewContent />
             </FadeIn>
           )}

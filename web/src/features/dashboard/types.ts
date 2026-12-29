@@ -211,6 +211,8 @@ export type ModelMetric = 'quota' | 'tokens' | 'requests'
 
 export type DashboardRangeMode = 'day' | 'week' | 'month' | 'custom'
 
+export type DashboardAnimationMode = 'off' | 'subtle' | 'standard' | 'rich'
+
 export interface DashboardChartPreferences {
   consumptionDistributionChart: ConsumptionDistributionChartType
   modelAnalyticsChart: ModelAnalyticsChartTab
@@ -220,6 +222,8 @@ export interface DashboardChartPreferences {
   rangeMode?: DashboardRangeMode
   customStart?: number
   customEnd?: number
+  animationMode?: DashboardAnimationMode
+  animationDurationMs?: number
 }
 
 // ============================================================================

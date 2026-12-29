@@ -18,8 +18,11 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   DASHBOARD_CHART_PREFERENCES_STORAGE_KEY,
+  DEFAULT_DASHBOARD_ANIMATION_DURATION_MS,
   DEFAULT_DASHBOARD_CHART_PREFERENCES,
   DEFAULT_TIME_GRANULARITY,
+  MAX_DASHBOARD_ANIMATION_DURATION_MS,
+  MIN_DASHBOARD_ANIMATION_DURATION_MS,
   EMPTY_DASHBOARD_FILTERS,
   TIME_GRANULARITY_STORAGE_KEY,
   TIME_RANGE_PRESETS,
@@ -27,6 +30,7 @@ import {
 } from '@/features/dashboard/constants'
 import type {
   ConsumptionDistributionChartType,
+  DashboardAnimationMode,
   DashboardChartPreferences,
   DashboardFilters,
   ModelAnalyticsChartTab,
@@ -57,6 +61,25 @@ function isModelAnalyticsChartTab(
 
 function isTimeRangePresetDays(value: unknown): value is number {
   return TIME_RANGE_PRESETS.some((preset) => preset.days === value)
+}
+
+function isAnimationMode(value: unknown): value is DashboardAnimationMode {
+  return (
+    value === 'off' ||
+    value === 'subtle' ||
+    value === 'standard' ||
+    value === 'rich'
+  )
+}
+
+function normalizeAnimationDuration(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_DASHBOARD_ANIMATION_DURATION_MS
+  }
+  return Math.min(
+    MAX_DASHBOARD_ANIMATION_DURATION_MS,
+    Math.max(MIN_DASHBOARD_ANIMATION_DURATION_MS, Math.round(value / 20) * 20)
+  )
 }
 
 export function cleanFilters<T extends Record<string, unknown>>(
@@ -134,6 +157,12 @@ export function getSavedChartPreferences(): DashboardChartPreferences {
         typeof parsed.customEnd === 'number' && parsed.customEnd > 0
           ? parsed.customEnd
           : undefined,
+      animationMode: isAnimationMode(parsed.animationMode)
+        ? parsed.animationMode
+        : fallbackPreferences.animationMode,
+      animationDurationMs: normalizeAnimationDuration(
+        parsed.animationDurationMs ?? fallbackPreferences.animationDurationMs
+      ),
     }
   } catch {
     return fallbackPreferences

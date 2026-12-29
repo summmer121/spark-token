@@ -1,8 +1,58 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+
+import type { DashboardAnimationMode } from '@/features/dashboard/types'
 
 const DEFAULT_DURATION_MS = 180
-// Large series snap instead of re-rendering the whole SVG every frame.
-const MAX_TWEEN_POINTS = 16
+const MIN_DURATION_MS = 60
+
+export type ChartMotionConfig = {
+  mode: DashboardAnimationMode
+  durationMs: number
+}
+
+export const DEFAULT_CHART_MOTION_CONFIG: ChartMotionConfig = {
+  mode: 'standard',
+  durationMs: DEFAULT_DURATION_MS,
+}
+
+let chartMotionConfig: ChartMotionConfig = DEFAULT_CHART_MOTION_CONFIG
+const motionListeners = new Set<() => void>()
+
+function subscribeMotion(listener: () => void) {
+  motionListeners.add(listener)
+  return () => {
+    motionListeners.delete(listener)
+  }
+}
+
+function getMotionSnapshot() {
+  return chartMotionConfig
+}
+
+export function setChartMotionConfig(next: ChartMotionConfig) {
+  if (
+    chartMotionConfig.mode === next.mode &&
+    chartMotionConfig.durationMs === next.durationMs
+  ) {
+    return
+  }
+  chartMotionConfig = { ...next }
+  motionListeners.forEach((listener) => listener())
+}
+
+export function useChartMotionConfig(): ChartMotionConfig {
+  return useSyncExternalStore(
+    subscribeMotion,
+    getMotionSnapshot,
+    getMotionSnapshot
+  )
+}
+
+function maxTweenPoints(mode: DashboardAnimationMode): number {
+  if (mode === 'subtle') return 8
+  if (mode === 'rich') return 32
+  return 16
+}
 
 function prefersReducedMotion(): boolean {
   try {
@@ -18,12 +68,15 @@ function prefersReducedMotion(): boolean {
  * surrounding card or losing hover/measurement state.
  */
 export function useChartFadeKey(signature: string): number {
+  const motion = useChartMotionConfig()
+  const disabled = motion.mode === 'off' || motion.durationMs <= 0
   const [state, setState] = useState({ signature, key: 0 })
   useEffect(() => {
+    if (disabled) return
     setState((prev) =>
       prev.signature === signature ? prev : { signature, key: prev.key + 1 }
     )
-  }, [signature])
+  }, [signature, disabled])
   return state.key
 }
 
@@ -36,8 +89,12 @@ export function useTweenedSeries<T extends { value: number }>(
   target: T[],
   keyOf: (item: T) => string,
   signature: string,
-  duration = DEFAULT_DURATION_MS
+  duration?: number
 ): T[] {
+  const motion = useChartMotionConfig()
+  const resolvedDuration = duration ?? motion.durationMs
+  const disabled = motion.mode === 'off' || resolvedDuration <= 0
+  const limit = maxTweenPoints(motion.mode)
   const [display, setDisplay] = useState<T[]>(target)
   const displayRef = useRef<T[]>(target)
   const targetRef = useRef<T[]>(target)
@@ -50,9 +107,8 @@ export function useTweenedSeries<T extends { value: number }>(
     const keyFn = keyOfRef.current
     const hadNoData = displayRef.current.length === 0 && nextTarget.length > 0
     const tooLarge =
-      nextTarget.length > MAX_TWEEN_POINTS ||
-      displayRef.current.length > MAX_TWEEN_POINTS
-    if (prefersReducedMotion() || hadNoData || tooLarge) {
+      nextTarget.length > limit || displayRef.current.length > limit
+    if (prefersReducedMotion() || disabled || hadNoData || tooLarge) {
       displayRef.current = nextTarget
       setDisplay(nextTarget)
       return
@@ -64,7 +120,7 @@ export function useTweenedSeries<T extends { value: number }>(
     const startedAt = performance.now()
     let frame = 0
     const tick = (now: number) => {
-      const progress = Math.min(1, (now - startedAt) / duration)
+      const progress = Math.min(1, (now - startedAt) / resolvedDuration)
       const eased = 1 - Math.pow(1 - progress, 3)
       const nextDisplay = nextTarget.map((item) => {
         const startValue = from.get(keyFn(item)) ?? 0
@@ -81,7 +137,7 @@ export function useTweenedSeries<T extends { value: number }>(
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [signature, duration])
+  }, [signature, resolvedDuration, disabled, limit])
 
   return display
 }
@@ -91,8 +147,11 @@ export function useTweenedSeries<T extends { value: number }>(
  */
 export function useAnimatedNumber(
   target: number,
-  duration = DEFAULT_DURATION_MS
+  duration?: number
 ): number {
+  const motion = useChartMotionConfig()
+  const resolvedDuration = duration ?? motion.durationMs
+  const disabled = motion.mode === 'off' || resolvedDuration <= 0
   const [value, setValue] = useState(0)
   const currentRef = useRef(0)
 
@@ -102,17 +161,18 @@ export function useAnimatedNumber(
       setValue(0)
       return
     }
-    if (prefersReducedMotion()) {
+    if (disabled || prefersReducedMotion()) {
       currentRef.current = target
       setValue(target)
       return
     }
     const from = currentRef.current
     if (from === target) return
+    const safeDuration = Math.max(MIN_DURATION_MS, resolvedDuration)
     const startedAt = performance.now()
     let frame = 0
     const tick = (now: number) => {
-      const progress = Math.min(1, (now - startedAt) / duration)
+      const progress = Math.min(1, (now - startedAt) / safeDuration)
       const eased = 1 - Math.pow(1 - progress, 3)
       const next = from + (target - from) * eased
       currentRef.current = next
@@ -126,7 +186,7 @@ export function useAnimatedNumber(
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [target, duration])
+  }, [target, resolvedDuration, disabled])
 
   return value
 }

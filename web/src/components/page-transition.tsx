@@ -186,12 +186,13 @@ interface FadeInProps {
   children: ReactNode
   className?: string
   delay?: number
+  disabled?: boolean
 }
 
 export function FadeIn(props: FadeInProps) {
   const shouldReduce = useReducedMotion()
 
-  if (shouldReduce) {
+  if (shouldReduce || props.disabled) {
     return <div className={props.className}>{props.children}</div>
   }
 
