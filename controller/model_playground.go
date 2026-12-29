@@ -58,6 +58,7 @@ type modelTestVideoSubmitRequest struct {
 	Duration        int      `json:"duration"`
 	Resolution      string   `json:"resolution"`
 	Size            string   `json:"size,omitempty"`
+	AspectRatio     string   `json:"aspect_ratio,omitempty"`
 	Mode            string   `json:"mode,omitempty"` // text | image | reference
 	FirstFrame      string   `json:"first_frame,omitempty"`
 	Images          []string `json:"images,omitempty"`
@@ -448,6 +449,11 @@ func ModelTestVideoSubmit(c *gin.Context) {
 		if size != "" {
 			fields["size"] = size
 		}
+		aspect := strings.TrimSpace(req.AspectRatio)
+		if aspect == "" {
+			aspect = "16:9"
+		}
+		fields["aspect_ratio"] = aspect
 		decoded, err = modelTestDoMultipart(base+"/videos", info.Key, fields, files)
 	} else {
 		payload := map[string]any{"model": upstreamModel, "prompt": prompt}

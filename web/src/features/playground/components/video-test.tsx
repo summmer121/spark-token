@@ -14,18 +14,21 @@ type StoredSettings = {
   model: string
   duration: number
   resolution: string
+  aspectRatio: string
 }
 
 const DEFAULT_SETTINGS: StoredSettings = {
   model: '',
   duration: 6,
   resolution: '768P',
+  aspectRatio: '16:9',
 }
 
 const POLL_MS = 5000
 const MAX_POLLS = 120 // ten minutes
 const DURATIONS = [4, 5, 6, 8, 10]
 const RESOLUTIONS = ['768P', '1080P']
+const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3']
 
 type VideoMode = 'text' | 'image' | 'reference'
 
@@ -244,6 +247,7 @@ export function VideoTest() {
         prompt: prompt.trim(),
         duration: settings.duration,
         resolution: settings.resolution,
+        aspect_ratio: settings.aspectRatio,
         mode,
         first_frame: mode === 'image' ? firstFrame : undefined,
         reference_images: mode === 'reference' ? referenceImages : undefined,
@@ -349,6 +353,24 @@ export function VideoTest() {
                 onClick={() => setSettings((prev) => ({ ...prev, resolution: value }))}
                 className={`rounded-md border px-2.5 py-1 text-xs ${
                   settings.resolution === value ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
+                }`}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className='space-y-1.5'>
+          <Label>画面比例</Label>
+          <div className='flex flex-wrap gap-1'>
+            {ASPECT_RATIOS.map((value) => (
+              <button
+                key={value}
+                type='button'
+                onClick={() => setSettings((prev) => ({ ...prev, aspectRatio: value }))}
+                className={`rounded-md border px-2.5 py-1 text-xs ${
+                  settings.aspectRatio === value ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
                 }`}
               >
                 {value}
