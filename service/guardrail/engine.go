@@ -417,6 +417,10 @@ func RecordEvents(meta Meta, stage string, result EvalResult, durationMs int) {
 	if len(result.Matches) == 0 {
 		return
 	}
+	// 数据库未初始化（如单元测试）时跳过，避免空指针 panic。
+	if model.DB == nil {
+		return
+	}
 	for _, m := range result.Matches {
 		excerpt := m.Excerpt
 		if excerpt == "" {
