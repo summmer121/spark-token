@@ -193,14 +193,10 @@ export function ContextDistribution({
                   r='95'
                   fill={pieSlices[0].color}
                   opacity={hovered === null || hovered === 0 ? 1 : 0.4}
-                  className='cursor-pointer transition-all duration-200'
+                  className='cursor-pointer transition-[transform,opacity] duration-150'
                   style={{
                     transform:
                       hovered === 0 ? 'translate(0px, -10px)' : undefined,
-                    filter:
-                      hovered === 0
-                        ? 'drop-shadow(0 5px 8px rgba(0,0,0,0.35))'
-                        : undefined,
                   }}
                   onMouseEnter={() => setHovered(0)}
                   onMouseLeave={() => setHovered(null)}
@@ -221,13 +217,10 @@ export function ContextDistribution({
                       stroke='var(--background)'
                       strokeWidth={1.5}
                       opacity={hovered === null || isHovered ? 1 : 0.4}
-                      className='cursor-pointer transition-all duration-200'
+                      className='cursor-pointer transition-[transform,opacity] duration-150'
                       style={{
                         transform: isHovered
                           ? `translate(${(slice.dirX * offset).toFixed(2)}px, ${(slice.dirY * offset).toFixed(2)}px)`
-                          : undefined,
-                        filter: isHovered
-                          ? 'drop-shadow(0 5px 8px rgba(0,0,0,0.35))'
                           : undefined,
                       }}
                       onMouseEnter={() => setHovered(index)}
@@ -252,9 +245,9 @@ export function ContextDistribution({
               return (
                 <div
                   key={slice.label}
-                  className={`flex items-center justify-between gap-2 rounded px-1.5 py-0.5 text-[11px] will-change-transform transition-all duration-200 ${
+                  className={`flex items-center justify-between gap-2 rounded px-1.5 py-0.5 text-[11px] transition-[transform,background-color] duration-150 ${
                     hovered === pieIndex
-                      ? 'bg-primary/10 translate-x-1.5 shadow-[0_2px_8px_rgba(0,0,0,0.18)]'
+                      ? 'bg-primary/10 translate-x-1.5'
                       : topLabels.has(slice.label)
                         ? slice.label === topLabel
                           ? 'bg-primary/15'

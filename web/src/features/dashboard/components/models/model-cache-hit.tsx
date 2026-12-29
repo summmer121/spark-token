@@ -109,7 +109,7 @@ export function ModelCacheHit({
                 </div>
                 <div className='bg-muted flex h-2 overflow-hidden rounded-full'>
                   <div
-                    className='h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-300'
+                    className='h-full rounded-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-[width] duration-200'
                     style={{ width: `${width}%` }}
                   />
                 </div>

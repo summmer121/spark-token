@@ -16,14 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  useChartFadeKey,
-  useTweenedSeries,
-} from '@/features/dashboard/hooks/use-chart-motion'
+import { useTweenedSeries } from '@/features/dashboard/hooks/use-chart-motion'
 
 export type ComboBar = { x: string; series: string; value: number }
 export type ComboLine = { x: string; value: number }
@@ -148,7 +145,6 @@ export function ComboUsageChart({
   const wrapRef = useRef<HTMLDivElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(720)
-  const [tooltipSize, setTooltipSize] = useState({ width: 220, height: 120 })
   const [measuredHeight, setMeasuredHeight] = useState(height)
   const [hidden, setHidden] = useState<Set<string>>(() => new Set())
 
@@ -156,7 +152,9 @@ export function ComboUsageChart({
     setMeasuredHeight(height)
   }, [height])
   const [hover, setHover] = useState<number | null>(null)
-  const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null)
+  const pointerRef = useRef<{ x: number; y: number } | null>(null)
+  const pendingHoverRef = useRef<number | null>(null)
+  const moveFrameRef = useRef<number | null>(null)
 
   const barsSignature = useMemo(
     () => seriesSignature(barsTarget, barKeyOf),
@@ -181,10 +179,6 @@ export function ComboUsageChart({
     linesSignature
   )
   const lines = linesTarget ? tweenedLines : undefined
-  const fadeKey = useChartFadeKey(
-    `${barsSignature}|${lineSignature}|${linesSignature}`
-  )
-
   const multiLine = (linesTarget?.length ?? 0) > 0
 
   // 骨架屏阶段容器还没挂载，用回调 ref 在节点出现时立即观察宽度
@@ -297,6 +291,31 @@ export function ComboUsageChart({
     ? `${callsPath} L ${xForIndex(calls.length - 1).toFixed(1)},${bottomY.toFixed(1)} L ${xForIndex(0).toFixed(1)},${bottomY.toFixed(1)} Z`
     : ''
 
+  const positionTooltip = () => {
+    const tip = tooltipRef.current
+    const pointer = pointerRef.current
+    const wrap = wrapRef.current
+    if (!tip || !pointer || !wrap) return
+    const wrapRect = wrap.getBoundingClientRect()
+    const tipRect = tip.getBoundingClientRect()
+    const left = Math.min(
+      Math.max(8, pointer.x + 14),
+      Math.max(8, wrapRect.width - tipRect.width - 8)
+    )
+    const top = Math.min(
+      Math.max(8, pointer.y - 10),
+      Math.max(8, wrapRect.height - tipRect.height - 8)
+    )
+    tip.style.transform = `translate3d(${left.toFixed(1)}px, ${top.toFixed(1)}px, 0)`
+  }
+
+  const flushPointer = () => {
+    moveFrameRef.current = null
+    const nextHover = pendingHoverRef.current
+    setHover((prev) => (prev === nextHover ? prev : nextHover))
+    positionTooltip()
+  }
+
   const handleMove = (event: React.MouseEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
     const localX = event.clientX - rect.left
@@ -304,20 +323,52 @@ export function ComboUsageChart({
     const plotLeft = PAD.left
     const plotRight = rect.width - PAD.right
     if (localX < plotLeft || localX > plotRight) {
-      setHover(null)
-      setPointer(null)
+      pointerRef.current = null
+      pendingHoverRef.current = null
+      if (moveFrameRef.current !== null) {
+        cancelAnimationFrame(moveFrameRef.current)
+        moveFrameRef.current = null
+      }
+      setHover((prev) => (prev === null ? prev : null))
       return
     }
+    pointerRef.current = { x: localX, y: localY }
     const ratio = (localX - plotLeft) / Math.max(1, plotRight - plotLeft)
-    const index = multiLine
+    pendingHoverRef.current = multiLine
       ? Math.round(ratio * Math.max(0, xs.length - 1))
       : Math.min(
           xs.length - 1,
           Math.max(0, Math.floor((localX - plotLeft) / (innerWidth / Math.max(1, xs.length))))
         )
-    setHover(index)
-    setPointer({ x: localX, y: localY })
+    // Coalesce high-frequency mouse moves into one update per frame.
+    if (moveFrameRef.current === null) {
+      moveFrameRef.current = requestAnimationFrame(flushPointer)
+    }
   }
+
+  const handleLeave = () => {
+    pointerRef.current = null
+    pendingHoverRef.current = null
+    if (moveFrameRef.current !== null) {
+      cancelAnimationFrame(moveFrameRef.current)
+      moveFrameRef.current = null
+    }
+    setHover((prev) => (prev === null ? prev : null))
+  }
+
+  useEffect(
+    () => () => {
+      if (moveFrameRef.current !== null) {
+        cancelAnimationFrame(moveFrameRef.current)
+      }
+    },
+    []
+  )
+
+  useLayoutEffect(() => {
+    if (hover !== null) positionTooltip()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hover])
 
   const empty =
     xs.length === 0 || (seriesNames.length === 0 && line.length === 0)
@@ -338,30 +389,6 @@ export function ComboUsageChart({
           .filter((row) => row.value > 0)
           .sort((a, b) => b.value - a.value)
       : []
-
-  useEffect(() => {
-    if (hover === null || !pointer || !tooltipRef.current) return
-    const rect = tooltipRef.current.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) return
-    setTooltipSize((prev) =>
-      Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1
-        ? prev
-        : { width: rect.width, height: rect.height }
-    )
-  }, [hover, pointer, hoverRows.length, xs, valueFormatter])
-
-  const tooltipLeft = pointer
-    ? Math.min(
-        Math.max(8, pointer.x + 14),
-        Math.max(8, width - tooltipSize.width - 8)
-      )
-    : 0
-  const tooltipTop = pointer
-    ? Math.min(
-        Math.max(8, pointer.y - 10),
-        Math.max(8, chartHeight - tooltipSize.height - 8)
-      )
-    : 0
 
   return (
     <div className='flex h-full min-h-0 flex-col rounded-lg border p-4'>
@@ -436,19 +463,14 @@ export function ComboUsageChart({
             className='relative min-h-0 w-full flex-1'
             style={{ minHeight: height }}
             onMouseMove={handleMove}
-            onMouseLeave={() => {
-              setHover(null)
-              setPointer(null)
-            }}
+            onMouseLeave={handleLeave}
           >
             <svg
-              key={fadeKey}
               width={Math.max(width, 240)}
               height={chartHeight}
               viewBox={`0 0 ${Math.max(width, 240)} ${chartHeight}`}
               role='img'
               aria-label={title}
-              className='dashboard-chart-fade'
               style={{ display: 'block' }}
             >
               {Array.from({ length: ticks + 1 }, (_, i) => {
@@ -605,7 +627,7 @@ export function ComboUsageChart({
                                     : 0.45
                               }
                               rx={Math.min(3, barWidth / 3)}
-                              className='transition-opacity duration-200'
+                              className='transition-opacity duration-150'
                             />
                           )
                         })}
@@ -704,11 +726,10 @@ export function ComboUsageChart({
               })}
             </svg>
 
-            {hover !== null && pointer && (
+            {hover !== null && (
               <div
                 ref={tooltipRef}
-                className='bg-card pointer-events-none absolute z-20 w-max max-w-[520px] rounded-md border p-2 text-[11px] shadow-md'
-                style={{ left: tooltipLeft, top: tooltipTop }}
+                className='bg-card pointer-events-none absolute top-0 left-0 z-20 w-max max-w-[520px] rounded-md border p-2 text-[11px] shadow-md will-change-transform'
               >
                 <div className='mb-1 font-medium whitespace-nowrap'>{xs[hover]}</div>
                 {hoverRows.map((row) => (

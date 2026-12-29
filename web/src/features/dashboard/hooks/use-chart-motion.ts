@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
-const DEFAULT_DURATION_MS = 300
+const DEFAULT_DURATION_MS = 180
+// Large series snap instead of re-rendering the whole SVG every frame.
+const MAX_TWEEN_POINTS = 16
 
 function prefersReducedMotion(): boolean {
   try {
@@ -47,7 +49,10 @@ export function useTweenedSeries<T extends { value: number }>(
     const nextTarget = targetRef.current
     const keyFn = keyOfRef.current
     const hadNoData = displayRef.current.length === 0 && nextTarget.length > 0
-    if (prefersReducedMotion() || hadNoData) {
+    const tooLarge =
+      nextTarget.length > MAX_TWEEN_POINTS ||
+      displayRef.current.length > MAX_TWEEN_POINTS
+    if (prefersReducedMotion() || hadNoData || tooLarge) {
       displayRef.current = nextTarget
       setDisplay(nextTarget)
       return
