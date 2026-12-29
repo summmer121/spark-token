@@ -449,6 +449,9 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	// Request plugin report hooks read what the request settled, whether or
 	// not consume logs are kept.
 	common.SetContextKey(c, constant.ContextKeyConsumeLog, &params)
+	if userId > 0 && (params.PromptTokens > 0 || params.CompletionTokens > 0) {
+		AddDepartmentTokenUsage(userId, int64(params.PromptTokens+params.CompletionTokens))
+	}
 
 	// 各计费模式独立于日志开关：即使不保存消费日志也要计量/扣费。
 	isPlayground := c != nil && c.GetBool("is_playground")

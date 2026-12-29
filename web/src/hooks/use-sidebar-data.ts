@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   Box,
+  Building2,
   ClipboardList,
   FileText,
   FlaskConical,
@@ -69,6 +70,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: isAdmin ? '叠加包审核' : 'Token 叠加包',
             url: '/pack-requests',
             icon: Package,
+          },
+          {
+            title: '部门架构',
+            url: '/departments',
+            icon: Building2,
           },
           {
             title: t('Dashboard'),

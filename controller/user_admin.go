@@ -228,14 +228,15 @@ func AdminListUserIds(c *gin.Context) {
 }
 
 type adminCreateUserPayload struct {
-	Username    string   `json:"username"`
-	Password    string   `json:"password"`
-	DisplayName string   `json:"display_name"`
-	Email       string   `json:"email"`
-	Phone       string   `json:"phone"`
-	Department  string   `json:"department"`
-	AutoGroups  []string `json:"auto_groups"`
-	Role        int      `json:"role"`
+	Username     string   `json:"username"`
+	Password     string   `json:"password"`
+	DisplayName  string   `json:"display_name"`
+	Email        string   `json:"email"`
+	Phone        string   `json:"phone"`
+	Department   string   `json:"department"`
+	DepartmentId int      `json:"department_id"`
+	AutoGroups   []string `json:"auto_groups"`
+	Role         int      `json:"role"`
 }
 
 // AdminCreateUser 管理端：新建用户并自动创建一个默认密钥。
@@ -259,13 +260,14 @@ func AdminCreateUser(c *gin.Context) {
 		return
 	}
 	user := &model.User{
-		Username:    username,
-		DisplayName: strings.TrimSpace(payload.DisplayName),
-		Email:       strings.TrimSpace(payload.Email),
-		Phone:       strings.TrimSpace(payload.Phone),
-		Department:  strings.TrimSpace(payload.Department),
-		AutoGroups:  model.JoinGroupNames(payload.AutoGroups),
-		Role:        payload.Role,
+		Username:     username,
+		DisplayName:  strings.TrimSpace(payload.DisplayName),
+		Email:        strings.TrimSpace(payload.Email),
+		Phone:        strings.TrimSpace(payload.Phone),
+		Department:   strings.TrimSpace(payload.Department),
+		DepartmentId: payload.DepartmentId,
+		AutoGroups:   model.JoinGroupNames(payload.AutoGroups),
+		Role:         payload.Role,
 	}
 	if user.Role == 0 {
 		user.Role = common.RoleCommonUser
@@ -295,16 +297,17 @@ func AdminCreateUser(c *gin.Context) {
 }
 
 type adminUpdateUserPayload struct {
-	Id          int       `json:"id"`
-	DisplayName string    `json:"display_name"`
-	Email       string    `json:"email"`
-	Phone       string    `json:"phone"`
-	Department  string    `json:"department"`
-	AutoGroups  *[]string `json:"auto_groups"`
-	Role        *int      `json:"role"`
-	Status      int       `json:"status"`
-	Remark      *string   `json:"remark"`
-	Password    string    `json:"password"`
+	Id           int       `json:"id"`
+	DisplayName  string    `json:"display_name"`
+	Email        string    `json:"email"`
+	Phone        string    `json:"phone"`
+	Department   string    `json:"department"`
+	DepartmentId *int      `json:"department_id"`
+	AutoGroups   *[]string `json:"auto_groups"`
+	Role         *int      `json:"role"`
+	Status       int       `json:"status"`
+	Remark       *string   `json:"remark"`
+	Password     string    `json:"password"`
 }
 
 // AdminUpdateUser 管理端：编辑用户信息 / 分组绑定 / 状态。
@@ -335,6 +338,9 @@ func AdminUpdateUser(c *gin.Context) {
 	user.Email = strings.TrimSpace(payload.Email)
 	user.Phone = strings.TrimSpace(payload.Phone)
 	user.Department = strings.TrimSpace(payload.Department)
+	if payload.DepartmentId != nil {
+		user.DepartmentId = *payload.DepartmentId
+	}
 	if payload.Remark != nil {
 		user.Remark = *payload.Remark
 	}

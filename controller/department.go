@@ -1,0 +1,377 @@
+package controller
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/model"
+)
+
+type departmentView struct {
+	model.Department
+	MemberCount     int64 `json:"member_count"`
+	SubtreeUsed     int64 `json:"subtree_used"`
+	AllocatedTokens int64 `json:"allocated_tokens"`
+}
+
+func isPlatformAdmin(c *gin.Context) bool {
+	return c.GetInt("role") >= common.RoleAdminUser
+}
+
+// DepartmentTree 返回当前用户可见部门列表（含统计；前端自行组装树）。
+func DepartmentTree(c *gin.Context) {
+	userId := c.GetInt("id")
+	depts, err := model.VisibleDepartments(userId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	views := make([]departmentView, 0, len(depts))
+	for i := range depts {
+		d := depts[i]
+		views = append(views, departmentView{
+			Department:      d,
+			MemberCount:     model.DepartmentMemberCount(&d),
+			SubtreeUsed:     model.DepartmentSubtreeUsedTokens(&d),
+			AllocatedTokens: model.DepartmentSubtreeAllocatedTokens(&d),
+		})
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": views})
+}
+
+type departmentSavePayload struct {
+	Id            int    `json:"id"`
+	Name          string `json:"name"`
+	ParentId      int    `json:"parent_id"`
+	ManagerUserId int    `json:"manager_user_id"`
+	TokenQuota    int64  `json:"token_quota"`
+	Remark        string `json:"remark"`
+}
+
+func DepartmentSave(c *gin.Context) {
+	var p departmentSavePayload
+	if err := c.ShouldBindJSON(&p); err != nil {
+		common.ApiErrorT(c, "参数不合法")
+		return
+	}
+	actor := c.GetInt("id")
+	admin := isPlatformAdmin(c)
+	if !model.IsDepartmentAdmin(actor) {
+		common.ApiErrorT(c, "无权管理此部门")
+		return
+	}
+	if p.Id > 0 {
+		old, err := model.GetDepartment(p.Id)
+		if err != nil {
+			common.ApiErrorT(c, "部门不存在")
+			return
+		}
+		if !admin && !model.CanManageDepartment(actor, p.Id) {
+			common.ApiErrorT(c, "无权修改此部门")
+			return
+		}
+		if p.ParentId != old.ParentId {
+			if !admin && (p.ParentId <= 0 || !model.CanManageDepartment(actor, p.ParentId)) {
+				common.ApiErrorT(c, "无权调整到该上级部门")
+				return
+			}
+		}
+	} else {
+		if !admin {
+			if p.ParentId <= 0 || !model.CanManageDepartment(actor, p.ParentId) {
+				common.ApiErrorT(c, "部门管理员只能在自己管理的部门下创建下级部门")
+				return
+			}
+		}
+	}
+	if !admin && p.ManagerUserId > 0 && p.ManagerUserId != actor && !model.CanManageUser(actor, p.ManagerUserId) {
+		common.ApiErrorT(c, "只能指定本部门内成员为部门管理员")
+		return
+	}
+	d := &model.Department{
+		Id:            p.Id,
+		Name:          p.Name,
+		ParentId:      p.ParentId,
+		ManagerUserId: p.ManagerUserId,
+		TokenQuota:    p.TokenQuota,
+		Remark:        p.Remark,
+	}
+	if err := model.ValidateDepartmentQuota(d); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	saved, err := model.SaveDepartment(d)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": saved})
+}
+
+func DepartmentDelete(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "无效的部门 ID")
+		return
+	}
+	if !model.CanManageDepartment(c.GetInt("id"), id) {
+		common.ApiErrorT(c, "无权删除此部门")
+		return
+	}
+	if err := model.DeleteDepartment(id); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func departmentUserDTO(u *model.User) gin.H {
+	return gin.H{
+		"id":            u.Id,
+		"username":      u.Username,
+		"display_name":  u.DisplayName,
+		"email":         u.Email,
+		"phone":         u.Phone,
+		"department":    u.Department,
+		"department_id": u.DepartmentId,
+		"auto_groups":   model.SplitGroupNames(u.AutoGroups),
+		"status":        u.Status,
+		"created_at":    u.CreatedAt,
+	}
+}
+
+func DepartmentUsers(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "无效的部门 ID")
+		return
+	}
+	if !model.CanManageDepartment(c.GetInt("id"), id) {
+		common.ApiErrorT(c, "无权查看此部门成员")
+		return
+	}
+	users, err := model.ListDepartmentUsers(id, c.Query("keyword"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	out := make([]gin.H, 0, len(users))
+	for _, u := range users {
+		out = append(out, departmentUserDTO(u))
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": out})
+}
+
+type departmentUserSavePayload struct {
+	Id           int      `json:"id"`
+	DepartmentId int      `json:"department_id"`
+	Username     string   `json:"username"`
+	Password     string   `json:"password"`
+	DisplayName  string   `json:"display_name"`
+	Email        string   `json:"email"`
+	Phone        string   `json:"phone"`
+	AutoGroups   []string `json:"auto_groups"`
+	Status       *int     `json:"status"`
+}
+
+func DepartmentUserSave(c *gin.Context) {
+	var p departmentUserSavePayload
+	if err := c.ShouldBindJSON(&p); err != nil {
+		common.ApiErrorT(c, "参数不合法")
+		return
+	}
+	actor := c.GetInt("id")
+	dept, err := model.GetDepartment(p.DepartmentId)
+	if err != nil {
+		common.ApiErrorT(c, "部门不存在")
+		return
+	}
+	if !model.CanManageDepartment(actor, dept.Id) {
+		common.ApiErrorT(c, "无权管理此部门成员")
+		return
+	}
+	if p.Id <= 0 {
+		username := strings.TrimSpace(p.Username)
+		if username == "" {
+			common.ApiErrorT(c, "请输入用户名")
+			return
+		}
+		password := strings.TrimSpace(p.Password)
+		if password == "" {
+			password = common.GetRandomString(12)
+		}
+		if len(password) < 8 {
+			common.ApiErrorT(c, "密码至少 8 位")
+			return
+		}
+		groups := p.AutoGroups
+		if len(groups) == 0 {
+			groups = []string{"default"}
+		}
+		user := &model.User{
+			Username:     username,
+			DisplayName:  strings.TrimSpace(p.DisplayName),
+			Email:        strings.TrimSpace(p.Email),
+			Phone:        strings.TrimSpace(p.Phone),
+			Department:   dept.Name,
+			DepartmentId: dept.Id,
+			AutoGroups:   model.JoinGroupNames(groups),
+			Role:         common.RoleCommonUser,
+			Status:       common.UserStatusEnabled,
+		}
+		token, err := model.CreateUserForAdmin(user, password)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{
+			"user": departmentUserDTO(user), "password": password,
+			"token": gin.H{"id": token.Id, "key": token.Key},
+		}})
+		return
+	}
+	target, err := model.GetUserForAdmin(p.Id)
+	if err != nil {
+		common.ApiErrorT(c, "用户不存在")
+		return
+	}
+	if !model.CanManageUser(actor, target.Id) {
+		common.ApiErrorT(c, "无权修改该用户")
+		return
+	}
+	target.DisplayName = strings.TrimSpace(p.DisplayName)
+	target.Email = strings.TrimSpace(p.Email)
+	target.Phone = strings.TrimSpace(p.Phone)
+	target.Department = dept.Name
+	target.DepartmentId = dept.Id
+	if len(p.AutoGroups) > 0 {
+		target.AutoGroups = model.JoinGroupNames(p.AutoGroups)
+	}
+	if p.Status != nil {
+		target.Status = *p.Status
+	}
+	if p.Password != "" && len(p.Password) < 8 {
+		common.ApiErrorT(c, "密码至少 8 位")
+		return
+	}
+	if err := model.UpdateUserForAdmin(target, p.Password); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": departmentUserDTO(target)})
+}
+
+func DepartmentUserDelete(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "无效的用户 ID")
+		return
+	}
+	if id == c.GetInt("id") {
+		common.ApiErrorT(c, "不能删除自己")
+		return
+	}
+	if !model.CanManageUser(c.GetInt("id"), id) {
+		common.ApiErrorT(c, "无权删除该用户")
+		return
+	}
+	if err := model.DeleteUserForAdmin(id); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// DepartmentPackRequests 部门内（含下级）用户的 Token 申请列表。
+func DepartmentPackRequests(c *gin.Context) {
+	userId := c.GetInt("id")
+	depts, err := model.VisibleDepartments(userId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	ids := make([]int, 0, len(depts))
+	for _, d := range depts {
+		ids = append(ids, d.Id)
+	}
+	if len(ids) == 0 {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": []any{}, "total": 0}})
+		return
+	}
+	query := model.DB.Table("user_pack_requests").
+		Joins("JOIN users ON users.id = user_pack_requests.user_id").
+		Where("users.department_id IN ?", ids)
+	if raw := c.Query("status"); raw != "" {
+		if st, err := strconv.Atoi(raw); err == nil {
+			query = query.Where("user_pack_requests.status = ?", st)
+		}
+	}
+	if kw := strings.TrimSpace(c.Query("keyword")); kw != "" {
+		like := "%" + kw + "%"
+		query = query.Where("users.username LIKE ? OR users.display_name LIKE ? OR user_pack_requests.reason LIKE ?", like, like, like)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	var rows []struct {
+		Id         int    `json:"id"`
+		UserId     int    `json:"user_id"`
+		Amount     int64  `json:"amount"`
+		Reason     string `json:"reason"`
+		Status     int    `json:"status"`
+		ReviewNote string `json:"review_note"`
+		ReviewerId int    `json:"reviewer_id"`
+		CreatedAt  int64  `json:"created_at"`
+		ReviewedAt int64  `json:"reviewed_at"`
+		Username   string `json:"username"`
+		DisplayName string `json:"display_name"`
+		Department string `json:"department"`
+	}
+	if err := query.Select("user_pack_requests.*, users.username, users.display_name, users.department").
+		Order("user_pack_requests.status asc, user_pack_requests.id desc").Limit(200).Scan(&rows).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": rows, "total": total}})
+}
+
+func DepartmentPackReview(c *gin.Context, approve bool) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "无效的申请 ID")
+		return
+	}
+	var req model.UserPackRequest
+	if err := model.DB.First(&req, id).Error; err != nil {
+		common.ApiErrorT(c, "申请不存在")
+		return
+	}
+	if !model.CanManageUser(c.GetInt("id"), req.UserId) {
+		common.ApiErrorT(c, "无权审批该用户的申请")
+		return
+	}
+	if approve {
+		if err := model.ValidatePackApprovalQuota(req.UserId, req.Amount); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
+	var payload struct {
+		Note string `json:"note"`
+	}
+	_ = c.ShouldBindJSON(&payload)
+	updated, err := model.ReviewUserPackRequest(id, approve, payload.Note, c.GetInt("id"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": updated})
+}
+
+func DepartmentPackApprove(c *gin.Context) { DepartmentPackReview(c, true) }
+func DepartmentPackReject(c *gin.Context)  { DepartmentPackReview(c, false) }

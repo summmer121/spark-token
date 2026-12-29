@@ -107,6 +107,7 @@ type User struct {
 	Remark               string                     `json:"remark,omitempty" gorm:"type:varchar(255)" validate:"max=255"`
 	Phone                string                     `json:"phone" gorm:"type:varchar(32);default:''"`
 	Department           string                     `json:"department" gorm:"type:varchar(128);default:''"`
+	DepartmentId         int                        `json:"department_id" gorm:"index;default:0"`
 	AutoGroups           string                     `json:"auto_groups" gorm:"type:text"`                              // 逗号分隔：该用户可用的分组
 	Source               string                     `json:"source" gorm:"type:varchar(16);default:'local'"`            // local/ldap/cas/import
 	BillingMode          string                     `json:"billing_mode" gorm:"type:varchar(16);default:'plan';index"` // 用户级计费模式：plan/token_pack/wallet

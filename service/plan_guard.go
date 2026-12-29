@@ -136,6 +136,9 @@ func EnforcePlanQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *types.G
 	if relayInfo.UserId > 0 && model.IsAdmin(relayInfo.UserId) {
 		return nil
 	}
+	if deptErr := EnforceDepartmentQuota(c, relayInfo); deptErr != nil {
+		return deptErr
+	}
 	estimateTokens := estimateRequestTokens(relayInfo)
 	billingMode := model.BillingModePlan
 	var billingUser *model.User

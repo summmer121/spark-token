@@ -293,6 +293,18 @@ func SetApiRouter(router *gin.Engine) {
 		modelGroup.DELETE("/:id", controller.DeleteModelGroup)
 		modelGroup.POST("/sync", controller.SyncModelGroupsFromChannels)
 
+		// 部门架构：平台管理员与部门管理员共用
+		departmentRoute := apiRouter.Group("/department", middleware.UserAuth())
+		departmentRoute.GET("/tree", controller.DepartmentTree)
+		departmentRoute.POST("/save", controller.DepartmentSave)
+		departmentRoute.DELETE("/:id", controller.DepartmentDelete)
+		departmentRoute.GET("/:id/users", controller.DepartmentUsers)
+		departmentRoute.POST("/user/save", controller.DepartmentUserSave)
+		departmentRoute.DELETE("/user/:id", controller.DepartmentUserDelete)
+		departmentRoute.GET("/pack-requests", controller.DepartmentPackRequests)
+		departmentRoute.POST("/pack-requests/:id/approve", controller.DepartmentPackApprove)
+		departmentRoute.POST("/pack-requests/:id/reject", controller.DepartmentPackReject)
+
 		// 模型安全围栏：策略 CRUD、命中日志、试运行（仅管理员）
 		guardrailRoute := apiRouter.Group("/guardrail", middleware.AdminAuth())
 		guardrailRoute.GET("/policies", controller.ListGuardrailPolicies)

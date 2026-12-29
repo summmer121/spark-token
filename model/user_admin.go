@@ -276,13 +276,14 @@ func UpdateUserForAdmin(user *User, password string) error {
 	newGroups := JoinGroupNames(SplitGroupNames(user.AutoGroups))
 	groupsChanged := newGroups != current.AutoGroups
 	updates := map[string]any{
-		"display_name": user.DisplayName,
-		"email":        NormalizeEmail(user.Email),
-		"phone":        user.Phone,
-		"department":   user.Department,
-		"auto_groups":  newGroups,
-		"status":       user.Status,
-		"remark":       user.Remark,
+		"display_name":  user.DisplayName,
+		"email":         NormalizeEmail(user.Email),
+		"phone":         user.Phone,
+		"department":    user.Department,
+		"department_id": user.DepartmentId,
+		"auto_groups":   newGroups,
+		"status":        user.Status,
+		"remark":        user.Remark,
 	}
 	roleChanged := user.Role != current.Role && user.Role > 0
 	if roleChanged {
