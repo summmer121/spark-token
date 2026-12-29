@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 	"time"
 )
@@ -14,21 +15,25 @@ type GuardrailPolicy struct {
 	Enabled     bool   `json:"enabled" gorm:"default:true;index"`
 	Priority    int    `json:"priority" gorm:"default:0"`
 	// GroupScope / ModelScope 存 JSON 数组；空数组表示不限制。
-	GroupScope    string   `json:"-" gorm:"column:group_scope;type:text"`
-	ModelScope    string   `json:"-" gorm:"column:model_scope;type:text"`
-	Groups        []string `json:"groups" gorm:"-"`
-	Models        []string `json:"models" gorm:"-"`
-	Keywords      string   `json:"keywords" gorm:"type:text"`
-	RegexPatterns string   `json:"regex_patterns" gorm:"type:text"`
-	PII           bool     `json:"pii" gorm:"default:false"`
-	Secrets       bool     `json:"secrets" gorm:"default:false"`
-	InputEnabled  bool     `json:"input_enabled" gorm:"default:false"`
-	InputAction   string   `json:"input_action" gorm:"size:16;default:'log'"`
-	OutputEnabled bool     `json:"output_enabled" gorm:"default:false"`
-	OutputAction  string   `json:"output_action" gorm:"size:16;default:'log'"`
-	BlockMessage  string   `json:"block_message" gorm:"size:512;default:''"`
-	CreatedAt     int64    `json:"created_at" gorm:"bigint;default:0"`
-	UpdatedAt     int64    `json:"updated_at" gorm:"bigint;default:0"`
+	GroupScope      string   `json:"-" gorm:"column:group_scope;type:text"`
+	ModelScope      string   `json:"-" gorm:"column:model_scope;type:text"`
+	Groups          []string `json:"groups" gorm:"-"`
+	Models          []string `json:"models" gorm:"-"`
+	Keywords        string   `json:"keywords" gorm:"type:text"`
+	RegexPatterns   string   `json:"regex_patterns" gorm:"type:text"`
+	PII             bool     `json:"pii" gorm:"default:false"`
+	Secrets         bool     `json:"secrets" gorm:"default:false"`
+	PromptInjection bool     `json:"prompt_injection" gorm:"default:false"`
+	AlertWebhook    string   `json:"alert_webhook" gorm:"size:512;default:''"`
+	ModerationURL   string   `json:"moderation_url" gorm:"size:512;default:''"`
+	ModerationToken string   `json:"moderation_token" gorm:"size:512;default:''"`
+	InputEnabled    bool     `json:"input_enabled" gorm:"default:false"`
+	InputAction     string   `json:"input_action" gorm:"size:16;default:'log'"`
+	OutputEnabled   bool     `json:"output_enabled" gorm:"default:false"`
+	OutputAction    string   `json:"output_action" gorm:"size:16;default:'log'"`
+	BlockMessage    string   `json:"block_message" gorm:"size:512;default:''"`
+	CreatedAt       int64    `json:"created_at" gorm:"bigint;default:0"`
+	UpdatedAt       int64    `json:"updated_at" gorm:"bigint;default:0"`
 }
 
 // GuardrailEvent 安全围栏命中记录：只保存脱敏摘要，不保存原始输入/输出。
@@ -103,7 +108,7 @@ func normalizeGuardrailPolicy(policy *GuardrailPolicy) {
 	if policy.InputAction != "mask" && policy.InputAction != "block" {
 		policy.InputAction = "log"
 	}
-	if policy.OutputAction != "block" {
+	if policy.OutputAction != "block" && policy.OutputAction != "mask" {
 		policy.OutputAction = "log"
 	}
 }
@@ -145,22 +150,26 @@ func SaveGuardrailPolicy(policy *GuardrailPolicy) error {
 	if policy.Id > 0 {
 		policy.UpdatedAt = now
 		if err := DB.Model(&GuardrailPolicy{}).Where("id = ?", policy.Id).Updates(map[string]any{
-			"name":           policy.Name,
-			"description":    policy.Description,
-			"enabled":        policy.Enabled,
-			"priority":       policy.Priority,
-			"group_scope":    policy.GroupScope,
-			"model_scope":    policy.ModelScope,
-			"keywords":       policy.Keywords,
-			"regex_patterns": policy.RegexPatterns,
-			"pii":            policy.PII,
-			"secrets":        policy.Secrets,
-			"input_enabled":  policy.InputEnabled,
-			"input_action":   policy.InputAction,
-			"output_enabled": policy.OutputEnabled,
-			"output_action":  policy.OutputAction,
-			"block_message":  policy.BlockMessage,
-			"updated_at":     policy.UpdatedAt,
+			"name":             policy.Name,
+			"description":      policy.Description,
+			"enabled":          policy.Enabled,
+			"priority":         policy.Priority,
+			"group_scope":      policy.GroupScope,
+			"model_scope":      policy.ModelScope,
+			"keywords":         policy.Keywords,
+			"regex_patterns":   policy.RegexPatterns,
+			"pii":              policy.PII,
+			"secrets":          policy.Secrets,
+			"prompt_injection": policy.PromptInjection,
+			"alert_webhook":    policy.AlertWebhook,
+			"moderation_url":   policy.ModerationURL,
+			"moderation_token": policy.ModerationToken,
+			"input_enabled":    policy.InputEnabled,
+			"input_action":     policy.InputAction,
+			"output_enabled":   policy.OutputEnabled,
+			"output_action":    policy.OutputAction,
+			"block_message":    policy.BlockMessage,
+			"updated_at":       policy.UpdatedAt,
 		}).Error; err != nil {
 			return err
 		}
@@ -211,4 +220,72 @@ func ListGuardrailEvents(limit int, policyID int, stage string, action string) (
 		return nil, err
 	}
 	return events, nil
+}
+
+// GuardrailStats 围栏命中统计（今日 + 计数）。
+type GuardrailStats struct {
+	TotalToday   int64          `json:"total_today"`
+	BlockedToday int64          `json:"blocked_today"`
+	MaskedToday  int64          `json:"masked_today"`
+	LoggedToday  int64          `json:"logged_today"`
+	InputToday   int64          `json:"input_today"`
+	OutputToday  int64          `json:"output_today"`
+	TopRules     []GuardrailTop `json:"top_rules"`
+	TopPolicies  []GuardrailTop `json:"top_policies"`
+}
+
+type GuardrailTop struct {
+	Name  string `json:"name"`
+	Count int64  `json:"count"`
+}
+
+func GetGuardrailStats() (*GuardrailStats, error) {
+	now := time.Now()
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+	var events []GuardrailEvent
+	if err := DB.Model(&GuardrailEvent{}).Where("created_at >= ?", start).Limit(20000).Find(&events).Error; err != nil {
+		return nil, err
+	}
+	stats := &GuardrailStats{}
+	ruleCounts := map[string]int64{}
+	policyCounts := map[string]int64{}
+	for _, e := range events {
+		stats.TotalToday++
+		switch e.Action {
+		case "block":
+			stats.BlockedToday++
+		case "mask":
+			stats.MaskedToday++
+		default:
+			stats.LoggedToday++
+		}
+		if e.Stage == "input" {
+			stats.InputToday++
+		} else if e.Stage == "output" {
+			stats.OutputToday++
+		}
+		ruleName := e.Category + ":" + e.Rule
+		ruleCounts[ruleName] += int64(e.MatchCount)
+		if ruleCounts[ruleName] == 0 {
+			ruleCounts[ruleName] = 1
+		}
+		policyCounts[e.PolicyName] += int64(e.MatchCount)
+		if policyCounts[e.PolicyName] == 0 {
+			policyCounts[e.PolicyName] = 1
+		}
+	}
+	toTop := func(m map[string]int64) []GuardrailTop {
+		out := make([]GuardrailTop, 0, len(m))
+		for k, v := range m {
+			out = append(out, GuardrailTop{Name: k, Count: v})
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].Count > out[j].Count })
+		if len(out) > 8 {
+			out = out[:8]
+		}
+		return out
+	}
+	stats.TopRules = toTop(ruleCounts)
+	stats.TopPolicies = toTop(policyCounts)
+	return stats, nil
 }

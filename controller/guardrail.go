@@ -34,9 +34,24 @@ func validateGuardrailPolicy(policy *model.GuardrailPolicy) error {
 		return errors.New("输入动作不合法")
 	}
 	switch policy.OutputAction {
-	case "", guardrail.ActionLog, guardrail.ActionBlock:
+	case "", guardrail.ActionLog, guardrail.ActionBlock, guardrail.ActionMask:
 	default:
-		return errors.New("输出动作仅支持 log 或 block")
+		return errors.New("输出动作仅支持 log、mask 或 block")
+	}
+	for label, raw := range map[string]string{"告警 Webhook": policy.AlertWebhook, "外部审核地址": policy.ModerationURL} {
+		val := strings.TrimSpace(raw)
+		if val == "" {
+			continue
+		}
+		if len(val) > 512 {
+			return errors.New(label + "过长")
+		}
+		if !strings.HasPrefix(val, "http://") && !strings.HasPrefix(val, "https://") {
+			return errors.New(label + "必须以 http:// 或 https:// 开头")
+		}
+	}
+	if len(policy.ModerationToken) > 512 {
+		return errors.New("外部审核 Token 过长")
 	}
 	for _, line := range strings.Split(policy.RegexPatterns, "\n") {
 		pattern := strings.TrimSpace(line)
@@ -134,4 +149,60 @@ func DryRunGuardrail(c *gin.Context) {
 	}
 	result := guardrail.EvaluatePolicyDryRun(payload.Policy, payload.Prompt, payload.Reply)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
+}
+
+// GuardrailStats 返回今日围栏命中统计。
+func GuardrailStats(c *gin.Context) {
+	stats, err := model.GetGuardrailStats()
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": stats})
+}
+
+// ExportGuardrailPolicies 导出全部策略（可再导入）。
+func ExportGuardrailPolicies(c *gin.Context) {
+	policies, err := model.ListGuardrailPolicies()
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"version": 1, "policies": policies}})
+}
+
+type guardrailImportPayload struct {
+	Policies []model.GuardrailPolicy `json:"policies"`
+}
+
+// ImportGuardrailPolicies 导入策略；保留名称并按新策略创建，不覆盖已有策略。
+func ImportGuardrailPolicies(c *gin.Context) {
+	var payload guardrailImportPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "参数不合法: " + err.Error()})
+		return
+	}
+	created := 0
+	skipped := 0
+	for i := range payload.Policies {
+		policy := payload.Policies[i]
+		policy.Id = 0
+		if strings.TrimSpace(policy.Name) == "" {
+			skipped++
+			continue
+		}
+		if err := validateGuardrailPolicy(&policy); err != nil {
+			skipped++
+			continue
+		}
+		if err := model.SaveGuardrailPolicy(&policy); err != nil {
+			skipped++
+			continue
+		}
+		created++
+	}
+	if created > 0 {
+		guardrail.InvalidatePolicyCache()
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"created": created, "skipped": skipped}})
 }

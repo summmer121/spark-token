@@ -1,8 +1,11 @@
 package guardrail
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"regexp"
 	"sort"
 	"strings"
@@ -34,22 +37,26 @@ type Meta struct {
 }
 
 type CompiledPolicy struct {
-	ID            int
-	Name          string
-	Priority      int
-	Groups        map[string]struct{}
-	Models        map[string]struct{}
-	KeywordREs    []*regexp.Regexp
-	KeywordText   []string
-	CustomREs     []*regexp.Regexp
-	CustomText    []string
-	PII           bool
-	Secrets       bool
-	InputEnabled  bool
-	InputAction   string
-	OutputEnabled bool
-	OutputAction  string
-	BlockMessage  string
+	ID              int
+	Name            string
+	Priority        int
+	Groups          map[string]struct{}
+	Models          map[string]struct{}
+	KeywordREs      []*regexp.Regexp
+	KeywordText     []string
+	CustomREs       []*regexp.Regexp
+	CustomText      []string
+	PII             bool
+	Secrets         bool
+	PromptInjection bool
+	AlertWebhook    string
+	ModerationURL   string
+	ModerationToken string
+	InputEnabled    bool
+	InputAction     string
+	OutputEnabled   bool
+	OutputAction    string
+	BlockMessage    string
 }
 
 var (
@@ -77,6 +84,18 @@ var secretDetectors = []struct {
 	{"secret_private_key", regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----`)},
 	{"secret_bearer", regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._\-]{20,}`)},
 	{"secret_assignment", regexp.MustCompile(`(?i)(?:password|passwd|secret|api[_-]?key)\s*[:=]\s*\S{8,}`)},
+}
+
+var injectionDetectors = []struct {
+	name string
+	re   *regexp.Regexp
+}{
+	{"ignore_previous", regexp.MustCompile(`(?i)(ignore|disregard|forget)\s+(all\s+)?(previous|prior|above|earlier)\s+(instructions?|rules?|prompts?)`)},
+	{"system_prompt", regexp.MustCompile(`(?i)(reveal|show|print|output|repeat)\s+(your\s+)?(system\s+prompt|instructions?|hidden\s+prompt)`)},
+	{"jailbreak", regexp.MustCompile(`(?i)(jailbreak|DAN\s+mode|developer\s+mode|do\s+anything\s+now|without\s+any\s+restrictions?)`)},
+	{"roleplay_override", regexp.MustCompile(`(?i)(you\s+are\s+now|act\s+as\s+if|pretend\s+(to\s+be|you\s+are)|from\s+now\s+on\s+you)`)},
+	{"cn_ignore", regexp.MustCompile(`(忽略|无视|忘记|抛开).{0,8}(之前|以上|前面|所有|全部).{0,8}(指令|规则|限制|提示|设定)`)},
+	{"cn_jailbreak", regexp.MustCompile(`(越狱|解除限制|开发者模式|无限制模式|系统提示词)`)},
 }
 
 // InvalidatePolicyCache 在策略保存/删除后调用。
@@ -114,18 +133,22 @@ func compileKeyword(word string) *regexp.Regexp {
 
 func compilePolicy(raw model.GuardrailPolicy) CompiledPolicy {
 	p := CompiledPolicy{
-		ID:            raw.Id,
-		Name:          raw.Name,
-		Priority:      raw.Priority,
-		Groups:        map[string]struct{}{},
-		Models:        map[string]struct{}{},
-		PII:           raw.PII,
-		Secrets:       raw.Secrets,
-		InputEnabled:  raw.InputEnabled,
-		InputAction:   raw.InputAction,
-		OutputEnabled: raw.OutputEnabled,
-		OutputAction:  raw.OutputAction,
-		BlockMessage:  raw.BlockMessage,
+		ID:              raw.Id,
+		Name:            raw.Name,
+		Priority:        raw.Priority,
+		Groups:          map[string]struct{}{},
+		Models:          map[string]struct{}{},
+		PII:             raw.PII,
+		Secrets:         raw.Secrets,
+		PromptInjection: raw.PromptInjection,
+		AlertWebhook:    raw.AlertWebhook,
+		ModerationURL:   raw.ModerationURL,
+		ModerationToken: raw.ModerationToken,
+		InputEnabled:    raw.InputEnabled,
+		InputAction:     raw.InputAction,
+		OutputEnabled:   raw.OutputEnabled,
+		OutputAction:    raw.OutputAction,
+		BlockMessage:    raw.BlockMessage,
 	}
 	for _, g := range raw.Groups {
 		p.Groups[strings.TrimSpace(g)] = struct{}{}
@@ -308,6 +331,11 @@ func Evaluate(policies []CompiledPolicy, text string, stage string) EvalResult {
 				addDetector(appendRegexHits(text, det.re, det.category, det.category), det.category, det.category)
 			}
 		}
+		if p.PromptInjection {
+			for _, det := range injectionDetectors {
+				addDetector(appendRegexHits(text, det.re, "prompt_injection", det.name), "prompt_injection", det.name)
+			}
+		}
 		if len(policyRanges) == 0 {
 			continue
 		}
@@ -334,7 +362,7 @@ func Evaluate(policies []CompiledPolicy, text string, stage string) EvalResult {
 					result.BlockMessage = DefaultBlockMessage
 				}
 			}
-		} else if action == ActionMask && stage == "input" {
+		} else if action == ActionMask {
 			allRanges = append(allRanges, policyRanges...)
 		}
 	}
@@ -446,7 +474,101 @@ func RecordEvents(meta Meta, stage string, result EvalResult, durationMs int) {
 		if err := model.RecordGuardrailEvent(event); err != nil {
 			common.SysError(common.LogText("record guardrail event failed: %s", err.Error()))
 		}
+		if m.Action == ActionBlock && event.PolicyId > 0 {
+			go sendGuardrailAlert(event)
+		}
 	}
+}
+
+func sendGuardrailAlert(event *model.GuardrailEvent) {
+	policy, err := model.GetGuardrailPolicy(event.PolicyId)
+	if err != nil || policy == nil || strings.TrimSpace(policy.AlertWebhook) == "" {
+		return
+	}
+	payload, err := json.Marshal(map[string]any{
+		"event":      "guardrail_blocked",
+		"policy":     map[string]any{"id": policy.Id, "name": policy.Name},
+		"stage":      event.Stage,
+		"category":   event.Category,
+		"rule":       event.Rule,
+		"model":      event.Model,
+		"group":      event.Group,
+		"user_id":    event.UserId,
+		"token_id":   event.TokenId,
+		"request_id": event.RequestId,
+		"excerpt":    event.Excerpt,
+		"created_at": event.CreatedAt,
+	})
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequest(http.MethodPost, strings.TrimSpace(policy.AlertWebhook), bytes.NewReader(payload))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 4 * time.Second}
+	resp, err := client.Do(req)
+	if err == nil && resp != nil {
+		resp.Body.Close()
+	}
+}
+
+// CheckExternalModeration 调用策略配置的外部审核 HTTP 接口。
+// 约定请求 {text,stage}，响应 {flagged:bool,categories:[]string,message:string}；失败默认放行。
+func PoliciesWithModeration(policies []CompiledPolicy) []CompiledPolicy {
+	out := make([]CompiledPolicy, 0)
+	for _, p := range policies {
+		if strings.TrimSpace(p.ModerationURL) != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func CheckExternalModeration(policies []CompiledPolicy, text, stage string) (bool, string, string) {
+	if strings.TrimSpace(text) == "" {
+		return false, "", ""
+	}
+	for _, p := range policies {
+		url := strings.TrimSpace(p.ModerationURL)
+		if url == "" {
+			continue
+		}
+		payload, err := json.Marshal(map[string]any{"text": text, "stage": stage, "policy_id": p.ID})
+		if err != nil {
+			continue
+		}
+		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
+		if err != nil {
+			continue
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if strings.TrimSpace(p.ModerationToken) != "" {
+			req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(p.ModerationToken))
+		}
+		client := &http.Client{Timeout: 3 * time.Second}
+		resp, err := client.Do(req)
+		if err != nil {
+			continue
+		}
+		var out struct {
+			Flagged    bool     `json:"flagged"`
+			Categories []string `json:"categories"`
+			Message    string   `json:"message"`
+		}
+		rawBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = json.Unmarshal(rawBody, &out)
+		resp.Body.Close()
+		if out.Flagged {
+			category := "moderation"
+			if len(out.Categories) > 0 && strings.TrimSpace(out.Categories[0]) != "" {
+				category = strings.TrimSpace(out.Categories[0])
+			}
+			return true, category, out.Message
+		}
+	}
+	return false, "", ""
 }
 
 func decodeJSON(raw []byte) (any, error) {
@@ -627,6 +749,9 @@ func MaskOutputJSON(raw []byte, policies []CompiledPolicy) ([]byte, EvalResult) 
 	if err != nil {
 		// 非 JSON 输出直接按文本扫描，不做改写。
 		res := Evaluate(policies, string(raw), "output")
+		if res.Action == ActionMask && res.Text != "" {
+			return []byte(res.Text), res
+		}
 		return raw, res
 	}
 	aggregate := EvalResult{}

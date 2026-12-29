@@ -16,6 +16,9 @@ type VideoTestTask struct {
 	Duration   int    `json:"duration" gorm:"default:0"`
 	Resolution string `json:"resolution" gorm:"type:varchar(32);default:''"`
 	TaskId     string `json:"task_id" gorm:"type:varchar(128);index;default:''"`
+	Protocol   string `json:"protocol" gorm:"type:varchar(32);default:''"`
+	Mode       string `json:"mode" gorm:"type:varchar(32);default:''"`
+	InputCount int    `json:"input_count" gorm:"default:0"`
 	Status     string `json:"status" gorm:"type:varchar(32);default:''"`
 	VideoURL   string `json:"video_url" gorm:"type:text"`
 	Error      string `json:"error" gorm:"type:text"`
@@ -93,4 +96,33 @@ func FindChannelForModel(modelName string) (baseURL string, key string, err erro
 		}
 	}
 	return "", "", ErrModelChannelNotFound
+}
+
+// VideoChannelInfo 渠道基础信息（模型测试用）。
+type VideoChannelInfo struct {
+	BaseURL     string
+	Key         string
+	ChannelName string
+	ChannelType int
+}
+
+// FindVideoChannelForModel 返回提供该模型的启用渠道信息。
+func FindVideoChannelForModel(modelName string) (*VideoChannelInfo, error) {
+	var channels []Channel
+	if e := DB.Where("status = 1").Find(&channels).Error; e != nil {
+		return nil, e
+	}
+	for _, channel := range channels {
+		for _, name := range channel.GetModels() {
+			if name == modelName {
+				return &VideoChannelInfo{
+					BaseURL:     channel.GetBaseURL(),
+					Key:         channel.Key,
+					ChannelName: channel.Name,
+					ChannelType: channel.Type,
+				}, nil
+			}
+		}
+	}
+	return nil, ErrModelChannelNotFound
 }

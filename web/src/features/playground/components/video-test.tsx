@@ -27,6 +27,17 @@ const MAX_POLLS = 120 // ten minutes
 const DURATIONS = [4, 5, 6, 8, 10]
 const RESOLUTIONS = ['768P', '1080P']
 
+type VideoMode = 'text' | 'image' | 'reference'
+
+function readFileAsDataURL(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('读取图片失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
 type TaskRow = {
   id: number
   model: string
@@ -72,6 +83,9 @@ export function VideoTest() {
   const { t } = useTranslation()
   const [settings, setSettings] = useState<StoredSettings>(loadSettings)
   const [prompt, setPrompt] = useState('')
+  const [mode, setMode] = useState<VideoMode>('text')
+  const [firstFrame, setFirstFrame] = useState('')
+  const [referenceImages, setReferenceImages] = useState<string[]>([])
   const [models, setModels] = useState<string[]>([])
   const [status, setStatus] = useState('')
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
@@ -170,10 +184,47 @@ export function VideoTest() {
     [loadTasks, t]
   )
 
+  const pickFirstFrame = async (file: File | undefined) => {
+    if (!file) return
+    if (file.size > 8 * 1024 * 1024) {
+      setError('图片不能超过 8MB')
+      return
+    }
+    try {
+      setFirstFrame(await readFileAsDataURL(file))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const pickReferenceImages = async (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    const picked = Array.from(files).slice(0, 8)
+    for (const file of picked) {
+      if (file.size > 8 * 1024 * 1024) {
+        setError('单张图片不能超过 8MB')
+        return
+      }
+    }
+    try {
+      setReferenceImages(await Promise.all(picked.map((f) => readFileAsDataURL(f))))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   const submit = async () => {
     if (!prompt.trim() || busy) return
     if (!settings.model) {
       setError(t('Pick a model first'))
+      return
+    }
+    if (mode === 'image' && !firstFrame) {
+      setError('图生视频需要先上传首帧图片')
+      return
+    }
+    if (mode === 'reference' && referenceImages.length === 0) {
+      setError('参考图生视频需要至少上传一张参考图')
       return
     }
     stopPolling()
@@ -193,6 +244,9 @@ export function VideoTest() {
         prompt: prompt.trim(),
         duration: settings.duration,
         resolution: settings.resolution,
+        mode,
+        first_frame: mode === 'image' ? firstFrame : undefined,
+        reference_images: mode === 'reference' ? referenceImages : undefined,
       })
       if (!res.data.success || !res.data.data?.task_id) {
         setError(res.data.message || t('Submit failed'))
@@ -302,6 +356,77 @@ export function VideoTest() {
             ))}
           </div>
         </div>
+
+        <div className='space-y-1.5'>
+          <Label>生成模式</Label>
+          <div className='flex flex-wrap gap-1'>
+            {([
+              ['text', '文生视频'],
+              ['image', '图生视频（首帧）'],
+              ['reference', '参考图生视频'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type='button'
+                onClick={() => setMode(value)}
+                className={`rounded-md border px-2.5 py-1 text-xs ${
+                  mode === value ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {mode === 'image' && (
+          <div className='space-y-1.5'>
+            <Label>首帧图片</Label>
+            <input
+              type='file'
+              accept='image/*'
+              onChange={(e) => void pickFirstFrame(e.target.files?.[0])}
+              className='text-xs'
+            />
+            {firstFrame && (
+              <div className='flex items-center gap-2'>
+                <img src={firstFrame} alt='first frame' className='h-16 w-24 rounded border object-cover' />
+                <button type='button' className='text-muted-foreground text-xs underline' onClick={() => setFirstFrame('')}>
+                  移除
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {mode === 'reference' && (
+          <div className='space-y-1.5'>
+            <Label>参考图（可多选，最多 8 张）</Label>
+            <input
+              type='file'
+              accept='image/*'
+              multiple
+              onChange={(e) => void pickReferenceImages(e.target.files)}
+              className='text-xs'
+            />
+            {referenceImages.length > 0 && (
+              <div className='flex flex-wrap gap-2'>
+                {referenceImages.map((img, index) => (
+                  <div key={index} className='relative'>
+                    <img src={img} alt={`reference ${index + 1}`} className='h-16 w-24 rounded border object-cover' />
+                    <button
+                      type='button'
+                      onClick={() => setReferenceImages((prev) => prev.filter((_, i) => i !== index))}
+                      className='bg-background absolute -top-1.5 -right-1.5 rounded-full border p-0.5 text-[10px]'
+                    >
+                      <X className='size-3' />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <p className='text-muted-foreground text-xs'>
           {t('Uses the channel key; usage is recorded against your key')}

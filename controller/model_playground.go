@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -50,13 +51,24 @@ type modelTestImageItem struct {
 }
 
 type modelTestVideoSubmitRequest struct {
-	Base       string `json:"base"`
-	Key        string `json:"key"`
-	Model      string `json:"model"`
-	Prompt     string `json:"prompt"`
-	Duration   int    `json:"duration"`
-	Resolution string `json:"resolution"`
-	FirstFrame string `json:"first_frame,omitempty"`
+	Base            string   `json:"base"`
+	Key             string   `json:"key"`
+	Model           string   `json:"model"`
+	Prompt          string   `json:"prompt"`
+	Duration        int      `json:"duration"`
+	Resolution      string   `json:"resolution"`
+	Size            string   `json:"size,omitempty"`
+	Mode            string   `json:"mode,omitempty"` // text | image | reference
+	FirstFrame      string   `json:"first_frame,omitempty"`
+	Images          []string `json:"images,omitempty"`
+	ReferenceImages []string `json:"reference_images,omitempty"`
+}
+
+type modelTestFilePart struct {
+	Field       string
+	FileName    string
+	ContentType string
+	Data        []byte
 }
 
 // normalizeModelTestBase trims a user-supplied base URL down to scheme+host+path
@@ -222,7 +234,116 @@ func videoChannel(modelName string) (string, string, error) {
 	return base, key, nil
 }
 
-// ModelTestVideoSubmit starts a MiniMax-style video generation task.
+// isOpenAIVideoChannel 判断是否走 OpenAI /v1/videos 风格视频网关（如 minimaxh3）。
+func isOpenAIVideoChannel(modelName string, info *model.VideoChannelInfo) bool {
+	combined := strings.ToLower(modelName)
+	if info != nil {
+		combined += " " + strings.ToLower(info.ChannelName)
+	}
+	return strings.Contains(combined, "h3") || strings.Contains(combined, "openai-video") || strings.Contains(combined, "hailuo")
+}
+
+func decodeModelTestImage(ref string) ([]byte, string, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil, "", errors.New("图片为空")
+	}
+	if strings.HasPrefix(ref, "data:") {
+		idx := strings.Index(ref, ",")
+		if idx < 0 {
+			return nil, "", errors.New("图片 data URL 格式错误")
+		}
+		meta := ref[5:idx]
+		mime := "image/png"
+		if parts := strings.Split(meta, ";"); len(parts) > 0 && strings.TrimSpace(parts[0]) != "" {
+			mime = strings.TrimSpace(parts[0])
+		}
+		data, err := base64.StdEncoding.DecodeString(ref[idx+1:])
+		if err != nil {
+			return nil, "", fmt.Errorf("图片 base64 解码失败: %w", err)
+		}
+		return data, mime, nil
+	}
+	if data, err := base64.StdEncoding.DecodeString(ref); err == nil {
+		return data, "image/png", nil
+	}
+	return nil, "", errors.New("图片需为 base64 data URL")
+}
+
+func modelTestDoMultipart(url, key string, fields map[string]string, files []modelTestFilePart) (map[string]any, error) {
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		if strings.TrimSpace(v) == "" {
+			continue
+		}
+		_ = writer.WriteField(k, v)
+	}
+	for i, file := range files {
+		part, err := writer.CreateFormFile(file.Field, file.FileName)
+		if err != nil {
+			return nil, fmt.Errorf("构造上传字段失败: %w", err)
+		}
+		if _, err := part.Write(file.Data); err != nil {
+			return nil, err
+		}
+		_ = i
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequest(http.MethodPost, url, &buf)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	if strings.TrimSpace(key) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(key))
+	}
+	client := &http.Client{Timeout: modelTestTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("请求上游失败: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, modelTestMaxBody))
+	if err != nil {
+		return nil, fmt.Errorf("读取上游响应失败: %w", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return nil, fmt.Errorf("上游返回非 JSON（HTTP %d）: %s", resp.StatusCode, common.LocalLogPreview(string(raw)))
+	}
+	if resp.StatusCode >= 400 {
+		message := ""
+		if errObj, ok := decoded["error"].(map[string]any); ok {
+			message, _ = errObj["message"].(string)
+		}
+		if message == "" {
+			message = common.LocalLogPreview(string(raw))
+		}
+		return nil, fmt.Errorf("上游 HTTP %d: %s", resp.StatusCode, message)
+	}
+	return decoded, nil
+}
+
+func videoResolutionSize(resolution string) string {
+	switch strings.ToUpper(strings.TrimSpace(resolution)) {
+	case "768P":
+		return "1280x720"
+	case "1080P":
+		return "1920x1080"
+	case "480P":
+		return "854x480"
+	case "720P":
+		return "1280x720"
+	}
+	return ""
+}
+
+// ModelTestVideoSubmit starts a video generation task. minimaxh3 走 OpenAI
+// /v1/videos（multipart），其余模型沿用 MiniMax /video_generation。
+
 func ModelTestVideoSubmit(c *gin.Context) {
 	var req modelTestVideoSubmitRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -239,30 +360,114 @@ func ModelTestVideoSubmit(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "请选择模型"})
 		return
 	}
-	base, key, err := videoChannel(modelName)
+	info, err := model.FindVideoChannelForModel(modelName)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	payload := map[string]any{"model": modelName, "prompt": prompt}
-	if req.Duration > 0 {
-		payload["duration"] = req.Duration
+	base := strings.TrimRight(strings.TrimSpace(info.BaseURL), "/")
+	if base == "" {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "渠道没有配置 Base URL"})
+		return
 	}
-	if res := strings.TrimSpace(req.Resolution); res != "" {
-		payload["resolution"] = res
+	if !strings.HasSuffix(base, "/v1") {
+		base += "/v1"
 	}
-	if frame := strings.TrimSpace(req.FirstFrame); frame != "" {
-		payload["first_frame_image"] = frame
+	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "" {
+		if len(req.ReferenceImages) > 0 || len(req.Images) > 1 {
+			mode = "reference"
+		} else if strings.TrimSpace(req.FirstFrame) != "" || len(req.Images) == 1 {
+			mode = "image"
+		} else {
+			mode = "text"
+		}
 	}
-	decoded, err := modelTestDo(http.MethodPost, base+"/video_generation", key, payload)
+	var files []modelTestFilePart
+	inputCount := 0
+	if mode == "image" {
+		ref := strings.TrimSpace(req.FirstFrame)
+		if ref == "" && len(req.Images) > 0 {
+			ref = req.Images[0]
+		}
+		if ref == "" {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "图生视频需要上传首帧图片"})
+			return
+		}
+		data, mime, err := decodeModelTestImage(ref)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		files = append(files, modelTestFilePart{Field: "input_reference", FileName: "first_frame" + imageExt(mime), ContentType: mime, Data: data})
+		inputCount = 1
+	} else if mode == "reference" {
+		refs := req.ReferenceImages
+		if len(refs) == 0 {
+			refs = req.Images
+		}
+		if len(refs) == 0 {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": "参考图生视频需要至少上传一张参考图"})
+			return
+		}
+		if len(refs) > 8 {
+			refs = refs[:8]
+		}
+		for i, ref := range refs {
+			data, mime, err := decodeModelTestImage(ref)
+			if err != nil {
+				c.JSON(http.StatusOK, gin.H{"success": false, "message": fmt.Sprintf("第 %d 张参考图无效: %v", i+1, err)})
+				return
+			}
+			files = append(files, modelTestFilePart{Field: "input_references", FileName: fmt.Sprintf("reference_%d%s", i+1, imageExt(mime)), ContentType: mime, Data: data})
+		}
+		inputCount = len(files)
+	}
+
+	protocol := "minimax"
+	var decoded map[string]any
+	if isOpenAIVideoChannel(modelName, info) {
+		protocol = "openai_video"
+		fields := map[string]string{"model": modelName, "prompt": prompt}
+		if req.Duration > 0 {
+			fields["seconds"] = strconv.Itoa(req.Duration)
+		}
+		size := strings.TrimSpace(req.Size)
+		if size == "" {
+			size = videoResolutionSize(req.Resolution)
+		}
+		if size != "" {
+			fields["size"] = size
+		}
+		decoded, err = modelTestDoMultipart(base+"/videos", info.Key, fields, files)
+	} else {
+		payload := map[string]any{"model": modelName, "prompt": prompt}
+		if req.Duration > 0 {
+			payload["duration"] = req.Duration
+		}
+		if res := strings.TrimSpace(req.Resolution); res != "" {
+			payload["resolution"] = res
+		}
+		if frame := strings.TrimSpace(req.FirstFrame); frame != "" {
+			payload["first_frame_image"] = frame
+		}
+		decoded, err = modelTestDo(http.MethodPost, base+"/video_generation", info.Key, payload)
+	}
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
 	}
 	taskId, _ := decoded["task_id"].(string)
 	if taskId == "" {
-		c.JSON(http.StatusOK, gin.H{"success": false, "message": "上游没有返回 task_id"})
+		taskId, _ = decoded["id"].(string)
+	}
+	if taskId == "" {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "上游没有返回任务 ID"})
 		return
+	}
+	status, _ := decoded["status"].(string)
+	if status == "" {
+		status = "Processing"
 	}
 	task := &model.VideoTestTask{
 		UserId:     c.GetInt("id"),
@@ -271,14 +476,28 @@ func ModelTestVideoSubmit(c *gin.Context) {
 		Duration:   req.Duration,
 		Resolution: strings.TrimSpace(req.Resolution),
 		TaskId:     taskId,
-		Status:     "Processing",
+		Protocol:   protocol,
+		Mode:       mode,
+		InputCount: inputCount,
+		Status:     status,
 		CreatedAt:  time.Now().Unix(),
 	}
 	if err := model.CreateVideoTestTask(task); err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": "记录任务失败: " + err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"task_id": taskId, "id": task.Id}})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"task_id": taskId, "id": task.Id, "protocol": protocol, "mode": mode}})
+}
+
+func imageExt(mime string) string {
+	switch strings.ToLower(strings.TrimSpace(mime)) {
+	case "image/jpeg", "image/jpg":
+		return ".jpg"
+	case "image/webp":
+		return ".webp"
+	default:
+		return ".png"
+	}
 }
 
 // ModelTestVideoStatus polls one task and resolves the download URL once ready.
@@ -301,6 +520,38 @@ func ModelTestVideoStatus(c *gin.Context) {
 	base, key, err := videoChannel(row.Model)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if row.Protocol == "openai_video" {
+		decoded, err := modelTestDo(http.MethodGet, base+"/videos/"+taskId, key, nil)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		rawStatus, _ := decoded["status"].(string)
+		norm := "Processing"
+		switch strings.ToLower(strings.TrimSpace(rawStatus)) {
+		case "completed", "succeeded", "success":
+			norm = "Success"
+		case "failed", "failure", "cancelled", "canceled", "error":
+			norm = "Fail"
+		case "queued", "in_progress", "processing", "running":
+			norm = "Processing"
+		}
+		result := gin.H{"status": norm, "raw_status": rawStatus}
+		if errObj, ok := decoded["error"].(map[string]any); ok && errObj != nil {
+			if msg, _ := errObj["message"].(string); msg != "" {
+				result["message"] = msg
+				row.Error = msg
+			}
+		}
+		if norm == "Success" {
+			result["download_url"] = "/api/model-test/video/content?task_id=" + taskId
+			row.VideoURL = "/api/model-test/video/content?task_id=" + taskId
+		}
+		row.Status = norm
+		_ = model.UpdateVideoTestTask(row)
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 		return
 	}
 	decoded, err := modelTestDo(http.MethodGet, base+"/query/video_generation?task_id="+taskId, key, nil)
@@ -330,6 +581,57 @@ func ModelTestVideoStatus(c *gin.Context) {
 	}
 	_ = model.UpdateVideoTestTask(row)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
+}
+
+// ModelTestVideoContent proxies the generated clip for OpenAI-style video
+// gateways whose /content endpoint requires the channel key.
+func ModelTestVideoContent(c *gin.Context) {
+	taskId := strings.TrimSpace(c.Query("task_id"))
+	if taskId == "" {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "缺少 task_id"})
+		return
+	}
+	row, err := model.GetVideoTestTaskByTaskId(taskId)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "找不到该任务"})
+		return
+	}
+	uid := c.GetInt("id")
+	if row.UserId != uid && !model.IsAdmin(uid) {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "任务不存在"})
+		return
+	}
+	base, key, err := videoChannel(row.Model)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	req, err := http.NewRequest(http.MethodGet, base+"/videos/"+taskId+"/content", nil)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if strings.TrimSpace(key) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(key))
+	}
+	client := &http.Client{Timeout: 30 * time.Minute}
+	resp, err := client.Do(req)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": "下载视频失败: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": fmt.Sprintf("上游返回 HTTP %d", resp.StatusCode)})
+		return
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "video/mp4"
+	}
+	c.Header("Content-Type", ct)
+	c.Status(http.StatusOK)
+	_, _ = io.Copy(c.Writer, resp.Body)
 }
 
 // PlaygroundVideoTasks lists the caller's video jobs.

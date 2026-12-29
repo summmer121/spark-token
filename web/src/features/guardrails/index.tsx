@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  Download,
   FlaskConical,
   Pencil,
   Plus,
   RefreshCw,
   ShieldAlert,
   Trash2,
+  Upload,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -24,6 +26,9 @@ import { getGroups } from '@/lib/api'
 import {
   deleteGuardrailPolicy,
   dryRunGuardrail,
+  exportGuardrailPolicies,
+  getGuardrailStats,
+  importGuardrailPolicies,
   listGuardrailEvents,
   listGuardrailPolicies,
   saveGuardrailPolicy,
@@ -32,6 +37,7 @@ import type {
   GuardrailDryRunResult,
   GuardrailEvent,
   GuardrailPolicy,
+  GuardrailStats,
 } from './types'
 
 const INPUT_ACTIONS = [
@@ -42,6 +48,7 @@ const INPUT_ACTIONS = [
 
 const OUTPUT_ACTIONS = [
   { value: 'log', label: '仅记录' },
+  { value: 'mask', label: '脱敏' },
   { value: 'block', label: '拦截' },
 ] as const
 
@@ -58,6 +65,10 @@ function emptyPolicy(): GuardrailPolicy {
     regex_patterns: '',
     pii: false,
     secrets: false,
+    prompt_injection: false,
+    alert_webhook: '',
+    moderation_url: '',
+    moderation_token: '',
     input_enabled: true,
     input_action: 'log',
     output_enabled: true,
@@ -109,6 +120,8 @@ function PolicySummary({ policy }: { policy: GuardrailPolicy }) {
         规则：敏感词 {keywordCount} · 正则 {regexCount}
         {policy.pii ? ' · PII' : ''}
         {policy.secrets ? ' · 凭据' : ''}
+        {policy.prompt_injection ? ' · 提示注入' : ''}
+        {policy.moderation_url ? ' · 外部审核' : ''}
       </span>
       <span>
         输入：
@@ -337,6 +350,13 @@ function PolicyEditorDialog({
               />
               检测凭据泄露（API Key / 私钥 / Bearer / 密码）
             </label>
+            <label className='flex items-center gap-2 text-xs'>
+              <Checkbox
+                checked={draft.prompt_injection}
+                onCheckedChange={(checked) => update('prompt_injection', !!checked)}
+              />
+              检测提示注入 / 越狱话术
+            </label>
           </div>
         </div>
 
@@ -403,6 +423,36 @@ function PolicyEditorDialog({
             placeholder='请求内容触发模型安全围栏，已被拦截'
             className='h-8'
           />
+        </div>
+
+        <div className='grid gap-3 sm:grid-cols-2'>
+          <div className='space-y-1.5'>
+            <Label className='text-xs'>拦截告警 Webhook（选填）</Label>
+            <Input
+              value={draft.alert_webhook}
+              onChange={(e) => update('alert_webhook', e.target.value)}
+              placeholder='https://... 拦截时 POST 事件 JSON'
+              className='h-8'
+            />
+          </div>
+          <div className='space-y-1.5'>
+            <Label className='text-xs'>外部内容审核地址（选填）</Label>
+            <Input
+              value={draft.moderation_url}
+              onChange={(e) => update('moderation_url', e.target.value)}
+              placeholder='POST {text,stage} → {flagged,categories,message}'
+              className='h-8'
+            />
+          </div>
+          <div className='space-y-1.5 sm:col-span-2'>
+            <Label className='text-xs'>外部审核 Token（选填，Bearer）</Label>
+            <Input
+              value={draft.moderation_token}
+              onChange={(e) => update('moderation_token', e.target.value)}
+              placeholder='留空则不携带 Authorization'
+              className='h-8'
+            />
+          </div>
         </div>
 
         <div className='space-y-2 rounded-lg border border-dashed p-3'>
@@ -493,6 +543,7 @@ function PolicyEditorDialog({
 
 export function GuardrailsPage() {
   const [policies, setPolicies] = useState<GuardrailPolicy[]>([])
+  const [stats, setStats] = useState<GuardrailStats | null>(null)
   const [groups, setGroups] = useState<string[]>([])
   const [events, setEvents] = useState<GuardrailEvent[]>([])
   const [loading, setLoading] = useState(false)
@@ -502,16 +553,19 @@ export function GuardrailsPage() {
   const [editorOpen, setEditorOpen] = useState(false)
   const [stageFilter, setStageFilter] = useState('')
   const [actionFilter, setActionFilter] = useState('')
+  const importRef = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const [list, groupRes] = await Promise.all([
+      const [list, groupRes, statsRes] = await Promise.all([
         listGuardrailPolicies(),
         getGroups().catch(() => ({ success: false, data: [] })),
+        getGuardrailStats().catch(() => null),
       ])
       setPolicies(list)
       setGroups(groupRes.data ?? [])
+      if (statsRes) setStats(statsRes)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error))
     } finally {
@@ -553,6 +607,34 @@ export function GuardrailsPage() {
     setEditorOpen(true)
   }
 
+  const handleExport = async () => {
+    try {
+      const data = await exportGuardrailPolicies()
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'guardrail-policies.json'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const handleImportFile = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text()) as { policies?: GuardrailPolicy[] } | GuardrailPolicy[]
+      const payload = Array.isArray(parsed) ? { policies: parsed } : parsed
+      if (!payload.policies?.length) { toast.error('文件中没有策略'); return }
+      const result = await importGuardrailPolicies(payload)
+      toast.success(`已导入 ${result.created} 条，跳过 ${result.skipped} 条`)
+      await load()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+    }
+  }
+
   const removePolicy = async (policy: GuardrailPolicy) => {
     const ok = await confirmDialog({
       title: '确认删除安全围栏策略',
@@ -579,12 +661,40 @@ export function GuardrailsPage() {
             <RefreshCw className='mr-1 size-3.5' />
             刷新
           </Button>
+          <Button size='sm' variant='outline' onClick={() => void handleExport()}>
+            <Download className='mr-1 size-3.5' />
+            导出
+          </Button>
+          <Button size='sm' variant='outline' onClick={() => importRef.current?.click()}>
+            <Upload className='mr-1 size-3.5' />
+            导入
+          </Button>
+          <input
+            ref={importRef}
+            type='file'
+            accept='application/json'
+            className='hidden'
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleImportFile(f); e.target.value = '' }}
+          />
           <Button size='sm' onClick={openNew}>
             <Plus className='mr-1 size-4' />
             新建策略
           </Button>
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
+          <div className='mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4'>
+            {[
+              ['今日命中', stats?.total_today ?? 0, 'text-foreground'],
+              ['今日拦截', stats?.blocked_today ?? 0, 'text-destructive'],
+              ['今日脱敏', stats?.masked_today ?? 0, 'text-amber-600'],
+              ['今日记录', stats?.logged_today ?? 0, 'text-muted-foreground'],
+            ].map(([label, value, color]) => (
+              <div key={String(label)} className='bg-card rounded-lg border p-3'>
+                <div className='text-muted-foreground text-xs'>{label}</div>
+                <div className={`mt-1 text-2xl font-semibold ${color}`}>{value}</div>
+              </div>
+            ))}
+          </div>
           <Tabs value={tab} onValueChange={setTab} className='space-y-4'>
             <TabsList>
               <TabsTrigger value='policies'>围栏策略</TabsTrigger>

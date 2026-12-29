@@ -204,6 +204,7 @@ func SetApiRouter(router *gin.Engine) {
 		modelTestRoute.POST("/image", middleware.AdminAuth(), controller.ModelTestImage)
 		modelTestRoute.POST("/video/submit", middleware.AdminAuth(), controller.ModelTestVideoSubmit)
 		modelTestRoute.GET("/video/status", middleware.AdminAuth(), controller.ModelTestVideoStatus)
+		apiRouter.GET("/model-test/video/content", middleware.UserAuth(), controller.ModelTestVideoContent)
 		videoTaskRoute := apiRouter.Group("/model-test/video/tasks")
 		videoTaskRoute.Use(middleware.UserAuth())
 		videoTaskRoute.GET("/", controller.PlaygroundVideoTasks)
@@ -298,6 +299,9 @@ func SetApiRouter(router *gin.Engine) {
 		guardrailRoute.POST("/policies/save", controller.SaveGuardrailPolicy)
 		guardrailRoute.DELETE("/policies/:id", controller.DeleteGuardrailPolicy)
 		guardrailRoute.GET("/events", controller.ListGuardrailEvents)
+		guardrailRoute.GET("/stats", controller.GuardrailStats)
+		guardrailRoute.GET("/policies/export", controller.ExportGuardrailPolicies)
+		guardrailRoute.POST("/policies/import", controller.ImportGuardrailPolicies)
 		guardrailRoute.POST("/dry_run", controller.DryRunGuardrail)
 
 		// 性能压测：渠道直连 + 自动寻优（仅管理员）

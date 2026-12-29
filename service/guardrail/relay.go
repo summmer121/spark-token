@@ -77,6 +77,30 @@ func GuardInput(c *gin.Context, raw []byte) InputGuardResult {
 	if err != nil {
 		return result
 	}
+	if modPolicies := PoliciesWithModeration(policies); len(modPolicies) > 0 {
+		text := strings.Join(ExtractRequestTexts(raw), "\n")
+		if flagged, category, msg := CheckExternalModeration(modPolicies, text, "input"); flagged {
+			p := modPolicies[0]
+			action := p.InputAction
+			if action != ActionBlock {
+				action = ActionLog
+			}
+			eval.Matches = append(eval.Matches, matchRecord{
+				PolicyID: p.ID, PolicyName: p.Name, Category: category, Rule: "external_moderation",
+				Action: action, Count: 1, Excerpt: "外部内容审核命中",
+			})
+			if action == ActionBlock {
+				eval.Action = ActionBlock
+				eval.Blocked = true
+				eval.BlockMessage = msg
+				if strings.TrimSpace(eval.BlockMessage) == "" {
+					eval.BlockMessage = p.BlockMessage
+				}
+			} else if eval.Action == "" || eval.Action == ActionLog {
+				eval.Action = ActionLog
+			}
+		}
+	}
 	duration := int(time.Since(start).Milliseconds())
 	if len(eval.Matches) == 0 {
 		return result

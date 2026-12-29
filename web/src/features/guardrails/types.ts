@@ -12,10 +12,14 @@ export type GuardrailPolicy = {
   regex_patterns: string
   pii: boolean
   secrets: boolean
+  prompt_injection: boolean
+  alert_webhook: string
+  moderation_url: string
+  moderation_token: string
   input_enabled: boolean
   input_action: GuardrailAction
   output_enabled: boolean
-  output_action: 'log' | 'block'
+  output_action: GuardrailAction
   block_message: string
   created_at: number
   updated_at: number
@@ -69,4 +73,17 @@ export type GuardrailDryRunResult = {
       count: number
     }>
   }
+}
+
+export type GuardrailTop = { name: string; count: number }
+
+export type GuardrailStats = {
+  total_today: number
+  blocked_today: number
+  masked_today: number
+  logged_today: number
+  input_today: number
+  output_today: number
+  top_rules: GuardrailTop[]
+  top_policies: GuardrailTop[]
 }

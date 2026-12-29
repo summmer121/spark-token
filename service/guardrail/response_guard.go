@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ type ResponseGuard struct {
 	status        int
 	headerSet     bool
 	stream        bool
+	streamMask    bool
 	passthrough   bool
 	started       bool
 	buffer        bytes.Buffer
@@ -59,6 +61,15 @@ func isJSONContent(contentType string) bool {
 	return strings.HasPrefix(ct, "application/json") || strings.Contains(ct, "+json")
 }
 
+func hasOutputMaskPolicy(policies []CompiledPolicy) bool {
+	for _, p := range policies {
+		if p.OutputEnabled && p.OutputAction == ActionMask {
+			return true
+		}
+	}
+	return false
+}
+
 func (g *ResponseGuard) Header() http.Header {
 	return g.ResponseWriter.Header()
 }
@@ -75,6 +86,13 @@ func (g *ResponseGuard) WriteHeader(code int) {
 	ct := g.Header().Get("Content-Type")
 	g.stream = isEventStream(ct)
 	if g.stream {
+		if hasOutputMaskPolicy(g.policies) {
+			g.streamMask = true
+			g.passthrough = false
+			g.ResponseWriter.WriteHeader(code)
+			g.started = true
+			return
+		}
 		g.passthrough = true
 		g.ResponseWriter.WriteHeader(code)
 		g.started = true
@@ -107,6 +125,9 @@ func (g *ResponseGuard) Write(data []byte) (int, error) {
 	if g.blocked {
 		return len(data), nil
 	}
+	if g.streamMask {
+		return g.buffer.Write(data)
+	}
 	if g.stream {
 		return g.writeStream(data)
 	}
@@ -133,6 +154,9 @@ func (g *ResponseGuard) WriteString(s string) (int, error) {
 }
 
 func (g *ResponseGuard) Flush() {
+	if g.streamMask {
+		return
+	}
 	if g.stream || g.passthrough {
 		if !g.headerSet {
 			g.WriteHeader(http.StatusOK)
@@ -149,6 +173,9 @@ func (g *ResponseGuard) Status() int {
 }
 
 func (g *ResponseGuard) Size() int {
+	if g.streamMask {
+		return g.buffer.Len()
+	}
 	if g.stream || g.passthrough {
 		return g.ResponseWriter.Size()
 	}
@@ -198,6 +225,9 @@ func (g *ResponseGuard) recordMatches() {
 		if m.Action == ActionBlock {
 			result.Action = ActionBlock
 			break
+		}
+		if m.Action == ActionMask {
+			result.Action = ActionMask
 		}
 	}
 	if result.Action == "" {
@@ -292,6 +322,9 @@ func (g *ResponseGuard) FinishSuccess() *types.GatewayError {
 	}
 	g.finished = true
 	if g.stream {
+		if g.streamMask {
+			return g.finishStreamMask()
+		}
 		g.recordMatches()
 		if g.streamBlocked {
 			return guardrailError(g.blockMessage)
@@ -305,13 +338,14 @@ func (g *ResponseGuard) FinishSuccess() *types.GatewayError {
 		return guardrailError(g.blockMessage)
 	}
 	raw := g.buffer.Bytes()
+	out := raw
 	if len(raw) > 0 {
-		_, eval := MaskOutputJSON(raw, g.policies)
+		masked, eval := MaskOutputJSON(raw, g.policies)
 		if len(eval.Matches) > 0 {
 			g.mergeMatches(eval.Matches)
-			g.recordMatches()
 		}
 		if eval.Blocked {
+			g.recordMatches()
 			g.blocked = true
 			msg := eval.BlockMessage
 			if strings.TrimSpace(msg) == "" {
@@ -320,13 +354,115 @@ func (g *ResponseGuard) FinishSuccess() *types.GatewayError {
 			g.blockMessage = msg
 			return guardrailError(msg)
 		}
+		if eval.Action == ActionMask && len(masked) > 0 {
+			out = masked
+		}
+		if modPolicies := PoliciesWithModeration(g.policies); len(modPolicies) > 0 {
+			text := strings.Join(ExtractOutputTextsFromJSON(raw), "\n")
+			if flagged, category, msg := CheckExternalModeration(modPolicies, text, "output"); flagged {
+				p := modPolicies[0]
+				action := p.OutputAction
+				if action != ActionBlock {
+					action = ActionLog
+				}
+				g.mergeMatches([]matchRecord{{
+					PolicyID: p.ID, PolicyName: p.Name, Category: category, Rule: "external_moderation",
+					Action: action, Count: 1, Excerpt: "外部内容审核命中",
+				}})
+				if action == ActionBlock {
+					g.recordMatches()
+					g.blocked = true
+					msgBlock := msg
+					if strings.TrimSpace(msgBlock) == "" {
+						msgBlock = p.BlockMessage
+					}
+					if strings.TrimSpace(msgBlock) == "" {
+						msgBlock = DefaultOutputMessage
+					}
+					g.blockMessage = msgBlock
+					return guardrailError(msgBlock)
+				}
+			}
+		}
+		g.recordMatches()
 	}
 	if !g.started {
+		if len(out) >= 0 && g.Header().Get("Content-Length") != "" {
+			g.Header().Set("Content-Length", strconv.Itoa(len(out)))
+		}
 		g.ResponseWriter.WriteHeader(g.status)
 		g.started = true
 	}
-	if len(raw) > 0 {
-		_, _ = g.ResponseWriter.Write(raw)
+	if len(out) > 0 {
+		_, _ = g.ResponseWriter.Write(out)
+	}
+	return nil
+}
+
+func (g *ResponseGuard) finishStreamMask() *types.GatewayError {
+	raw := g.buffer.Bytes()
+	lines := strings.Split(string(raw), "\n")
+	out := make([]string, 0, len(lines))
+	var textParts []string
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "data:") {
+			out = append(out, line)
+			continue
+		}
+		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if payload == "" || payload == "[DONE]" {
+			out = append(out, line)
+			continue
+		}
+		masked, eval := MaskOutputJSON([]byte(payload), g.policies)
+		if len(eval.Matches) > 0 {
+			g.mergeMatches(eval.Matches)
+		}
+		if eval.Blocked {
+			g.recordMatches()
+			g.blocked = true
+			g.streamBlocked = true
+			msg := eval.BlockMessage
+			if strings.TrimSpace(msg) == "" {
+				msg = DefaultOutputMessage
+			}
+			g.blockMessage = msg
+			g.writeSSEError(msg)
+			return guardrailError(msg)
+		}
+		if texts := ExtractOutputTextsFromJSON([]byte(payload)); len(texts) > 0 {
+			textParts = append(textParts, texts...)
+		}
+		out = append(out, "data: "+string(masked))
+	}
+	if modPolicies := PoliciesWithModeration(g.policies); len(modPolicies) > 0 {
+		if flagged, category, msg := CheckExternalModeration(modPolicies, strings.Join(textParts, "\n"), "output"); flagged {
+			p := modPolicies[0]
+			action := p.OutputAction
+			if action != ActionBlock {
+				action = ActionLog
+			}
+			g.mergeMatches([]matchRecord{{PolicyID: p.ID, PolicyName: p.Name, Category: category, Rule: "external_moderation", Action: action, Count: 1, Excerpt: "外部内容审核命中"}})
+			if action == ActionBlock {
+				g.recordMatches()
+				g.blocked = true
+				g.streamBlocked = true
+				if strings.TrimSpace(msg) == "" {
+					msg = p.BlockMessage
+				}
+				if strings.TrimSpace(msg) == "" {
+					msg = DefaultOutputMessage
+				}
+				g.blockMessage = msg
+				g.writeSSEError(msg)
+				return guardrailError(msg)
+			}
+		}
+	}
+	g.recordMatches()
+	_, _ = g.ResponseWriter.Write([]byte(strings.Join(out, "\n")))
+	if flusher, ok := g.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
 	}
 	return nil
 }
