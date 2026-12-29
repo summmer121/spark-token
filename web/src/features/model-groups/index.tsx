@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
 import { api } from '@/lib/api'
-import { fetchModelRoutes, type ModelRoute } from '@/features/model-routes/api'
+import { fetchModelRoutes, saveModelRoute, type ModelRoute } from '@/features/model-routes/api'
 
 import {
   deleteModelGroup,
@@ -55,6 +55,9 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
   const [search, setSearch] = useState('')
   const [renamingIndex, setRenamingIndex] = useState<number | null>(null)
   const [renamingValue, setRenamingValue] = useState('')
+  const [selectedRouteIds, setSelectedRouteIds] = useState<Set<number>>(
+    () => new Set()
+  )
 
   const load = async (selectId?: number) => {
     setLoading(true)
@@ -87,6 +90,23 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    const groupName = (editing?.name ?? '').trim()
+    if (!editing?.id || !groupName) {
+      setSelectedRouteIds(new Set())
+      return
+    }
+    setSelectedRouteIds(
+      new Set(
+        routes
+          .filter((route) => (route.groups ?? []).includes(groupName))
+          .map((route) => route.id)
+      )
+    )
+    // 仅在切换分组或路由数据刷新时同步；编辑分组名时不要重置勾选。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing?.id, routes])
 
   const selectedSet = useMemo(
     () => new Set(editing?.models ?? []),
@@ -250,6 +270,15 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
     setEditing({ ...group, models: [...group.models] })
   }
 
+  const toggleRoute = (route: ModelRoute) => {
+    setSelectedRouteIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(route.id)) next.delete(route.id)
+      else next.add(route.id)
+      return next
+    })
+  }
+
   const handleSave = async (goNext = false) => {
     if (!editing) return
     if (!editing.name.trim()) {
@@ -260,6 +289,8 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
     setSaving(true)
     try {
       const name = editing.name.trim()
+      const originalGroup = groups.find((g) => g.id === editing.id)
+      const previousName = originalGroup?.name
       if (!groupNames.includes(name)) {
         try {
           await api.post('/api/group/create', { name })
@@ -272,7 +303,32 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
         toast.error(res.message ?? '保存失败')
         return
       }
-      toast.success('分组已保存')
+
+      const routeErrors: string[] = []
+      for (const route of routes) {
+        const currentGroups = route.groups ?? []
+        const nextGroups = new Set(currentGroups)
+        if (previousName && previousName !== name) {
+          nextGroups.delete(previousName)
+        }
+        if (selectedRouteIds.has(route.id)) nextGroups.add(name)
+        else nextGroups.delete(name)
+        const desired = [...nextGroups]
+        const unchanged =
+          desired.length === currentGroups.length &&
+          desired.every((group) => currentGroups.includes(group))
+        if (unchanged) continue
+        const routeRes = await saveModelRoute({ ...route, groups: desired })
+        if (!routeRes.success) {
+          routeErrors.push(`#${route.id} ${route.name}: ${routeRes.message ?? '未知错误'}`)
+        }
+      }
+
+      if (routeErrors.length > 0) {
+        toast.error(`分组已保存，但更新模型路由失败：${routeErrors[0]}`)
+      } else {
+        toast.success('分组已保存')
+      }
       await load(res.data?.id)
       if (goNext) {
         void navigate({ to: '/users' })
@@ -679,6 +735,110 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
                         </div>
                         {renderModelChips(orphanModels)}
                       </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 模型路由 */}
+                <div className='space-y-2'>
+                  <div className='flex flex-wrap items-center justify-between gap-2'>
+                    <div className='flex items-center gap-2'>
+                      <span className='text-sm font-semibold'>模型路由</span>
+                      <span className='text-muted-foreground text-xs'>
+                        勾选后保存分组时同步把路由加入/移出当前分组
+                      </span>
+                    </div>
+                    <Badge variant='outline' className='h-7 px-2 text-xs'>
+                      已选 {selectedRouteIds.size} / {routes.length}
+                    </Badge>
+                  </div>
+                  <div className='grid gap-2.5 xl:grid-cols-2'>
+                    {routes.length === 0 ? (
+                      <div className='text-muted-foreground rounded-lg border border-dashed p-4 text-center text-xs xl:col-span-2'>
+                        {loading ? '加载中…' : '暂无模型路由'}
+                      </div>
+                    ) : (
+                      routes.map((route) => {
+                        const checked = selectedRouteIds.has(route.id)
+                        const routeGroups = route.groups ?? []
+                        const targets = route.targets ?? []
+                        return (
+                          <div
+                            key={route.id}
+                            role='button'
+                            tabIndex={0}
+                            onClick={() => toggleRoute(route)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault()
+                                toggleRoute(route)
+                              }
+                            }}
+                            className={`rounded-lg border p-3 text-left transition-colors cursor-pointer ${
+                              checked
+                                ? 'border-primary bg-primary/5'
+                                : 'bg-background hover:border-primary/40'
+                            }`}
+                          >
+                            <div className='flex items-start gap-2.5'>
+                              <div
+                                className='pt-0.5'
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <Checkbox
+                                  checked={checked}
+                                  onCheckedChange={() => toggleRoute(route)}
+                                  aria-label={`将模型路由 ${route.name} ${checked ? '移出' : '加入'}分组`}
+                                />
+                              </div>
+                              <div className='min-w-0 flex-1 space-y-1.5'>
+                                <div className='flex flex-wrap items-center gap-1.5'>
+                                  <span className='truncate text-sm font-medium'>
+                                    {route.name || `路由 #${route.id}`}
+                                  </span>
+                                  <span className='bg-muted text-muted-foreground rounded px-1 py-px font-mono text-[10px] tabular-nums'>
+                                    #{route.id}
+                                  </span>
+                                  <Badge variant='secondary' className='text-[10px]'>
+                                    {route.strategy === 'failover'
+                                      ? '主备'
+                                      : route.strategy === 'sticky'
+                                        ? '会话保持'
+                                        : '负载均衡'}
+                                  </Badge>
+                                  {!route.enabled && (
+                                    <Badge variant='outline' className='text-[10px]'>
+                                      已停用
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className='text-muted-foreground truncate font-mono text-[11px]'>
+                                  {targets.length > 0
+                                    ? targets
+                                        .map(
+                                          (target) =>
+                                            `${target.channel_name || `#${target.channel_id}`} → ${target.upstream_model}`
+                                        )
+                                        .join(' · ')
+                                    : '暂无后端'}
+                                </div>
+                                <div className='flex flex-wrap items-center gap-1 text-[11px]'>
+                                  <span className='text-muted-foreground'>当前分组：</span>
+                                  {routeGroups.length > 0 ? (
+                                    routeGroups.map((group) => (
+                                      <Badge key={group} variant='outline' className='text-[10px]'>
+                                        {group}
+                                      </Badge>
+                                    ))
+                                  ) : (
+                                    <span className='text-muted-foreground'>跟随渠道</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })
                     )}
                   </div>
                 </div>
