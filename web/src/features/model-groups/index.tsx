@@ -93,29 +93,59 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
     [editing]
   )
 
-  const routeByModel = useMemo(
-    () => new Map(routes.map((route) => [route.name, route])),
-    [routes]
-  )
+  const routesByModel = useMemo(() => {
+    const map = new Map<string, ModelRoute[]>()
+    const add = (modelName: string, route: ModelRoute) => {
+      const key = modelName.trim()
+      if (!key) return
+      const existing = map.get(key) ?? []
+      if (!existing.some((item) => item.id === route.id)) {
+        existing.push(route)
+        map.set(key, existing)
+      }
+    }
+    routes.forEach((route) => {
+      add(route.name, route)
+      ;(route.targets ?? []).forEach((target) => add(target.upstream_model, route))
+    })
+    return map
+  }, [routes])
 
-  const routeBadge = (model: string, active = false) => {
-    const route = routeByModel.get(model)
-    if (!route) return null
-    const groups = route.groups?.length
-      ? `分组：${route.groups.join('、')}`
-      : '未设置分组（跟随渠道）'
-    return (
-      <span
-        title={`模型路由 #${route.id} · ${groups}`}
-        className={`shrink-0 rounded px-1 py-px font-mono text-[10px] tabular-nums ${
-          active
-            ? 'bg-primary-foreground/15 text-primary-foreground'
-            : 'bg-muted text-muted-foreground'
-        }`}
-      >
-        #{route.id}
-      </span>
-    )
+  const focusModelsRouteTitle = (model: string): string => {
+    const matched = routesByModel.get(model) ?? []
+    if (matched.length === 0) return model
+    const details = matched
+      .map((route) => {
+        const groups = route.groups?.length
+          ? `分组：${route.groups.join('、')}`
+          : '未设置分组（跟随渠道）'
+        return `模型路由 #${route.id}（${route.name}）· ${groups}`
+      })
+      .join('；')
+    return `${model} · ${details}`
+  }
+
+  const routeBadges = (model: string, active = false) => {
+    const matched = routesByModel.get(model) ?? []
+    if (matched.length === 0) return null
+    return matched.map((route) => {
+      const groups = route.groups?.length
+        ? `分组：${route.groups.join('、')}`
+        : '未设置分组（跟随渠道）'
+      return (
+        <span
+          key={`${model}-route-${route.id}`}
+          title={`模型路由 #${route.id}（${route.name}）· ${groups}`}
+          className={`shrink-0 rounded px-1 py-px font-mono text-[10px] tabular-nums ${
+            active
+              ? 'bg-primary-foreground/15 text-primary-foreground'
+              : 'bg-muted text-muted-foreground'
+          }`}
+        >
+          #{route.id}
+        </span>
+      )
+    })
   }
 
   const allGroupNames = useMemo(() => {
@@ -294,19 +324,12 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
       <div className='flex flex-wrap gap-1.5 px-3 pb-3'>
         {visible.map((model) => {
           const active = selectedSet.has(model)
-          const route = routeByModel.get(model)
           return (
             <button
               key={model}
               type='button'
               onClick={() => toggleModel(model)}
-              title={
-                route
-                  ? `${model} · 模型路由 #${route.id}${
-                      route.groups?.length ? `（分组：${route.groups.join('、')}）` : ''
-                    }`
-                  : model
-              }
+              title={focusModelsRouteTitle(model)}
               className={`group/chip inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
                 active
                   ? 'border-primary bg-primary text-primary-foreground shadow-xs'
@@ -315,7 +338,7 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
             >
               {active && <Check className='size-3 shrink-0' />}
               <span className='max-w-56 truncate font-mono'>{model}</span>
-              {routeBadge(model, active)}
+              {routeBadges(model, active)}
             </button>
           )
         })}
@@ -556,21 +579,13 @@ export function ModelGroupsPanel({ embedded = false }: { embedded?: boolean }) {
                               // eslint-disable-next-line react/no-array-index-key
                               key={`${model}-${index}`}
                               onDoubleClick={() => startRename(index, model)}
-                              title={
-                                routeByModel.get(model)
-                                  ? `${model} · 模型路由 #${routeByModel.get(model)!.id}${
-                                      routeByModel.get(model)!.groups?.length
-                                        ? `（分组：${routeByModel.get(model)!.groups.join('、')}）`
-                                        : ''
-                                    }（双击改名）`
-                                  : `${model}（双击改名）`
-                              }
+                              title={`${focusModelsRouteTitle(model)}（双击改名）`}
                               className='bg-background inline-flex max-w-full items-center gap-1 rounded-full border py-0.5 pr-1 pl-2.5 text-xs shadow-xs'
                             >
                               <span className='max-w-60 truncate font-mono'>
                                 {model}
                               </span>
-                              {routeBadge(model)}
+                              {routeBadges(model)}
                               <button
                                 type='button'
                                 aria-label={`移除 ${model}`}
