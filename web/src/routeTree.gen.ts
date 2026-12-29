@@ -21,6 +21,7 @@ import { Route as errors403RouteImport } from './routes/(errors)/403'
 import { Route as errors404RouteImport } from './routes/(errors)/404'
 import { Route as errors500RouteImport } from './routes/(errors)/500'
 import { Route as errors503RouteImport } from './routes/(errors)/503'
+import { Route as AuthenticatedGuardrailsRouteImport } from './routes/_authenticated/guardrails'
 import { Route as AuthenticatedSubscriptionsRouteImport } from './routes/_authenticated/subscriptions'
 import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_authenticated/system-settings/route'
 import { Route as SetupIndexRouteImport } from './routes/setup/index'
@@ -121,6 +122,11 @@ const errors503Route = errors503RouteImport.update({
   id: '/(errors)/503',
   path: '/503',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedGuardrailsRoute = AuthenticatedGuardrailsRouteImport.update({
+  id: '/guardrails',
+  path: '/guardrails',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedSubscriptionsRoute =
   AuthenticatedSubscriptionsRouteImport.update({
@@ -383,6 +389,7 @@ export interface FileRoutesByFullPath {
   '/404': typeof errors404Route
   '/500': typeof errors500Route
   '/503': typeof errors503Route
+  '/guardrails': typeof AuthenticatedGuardrailsRoute
   '/subscriptions': typeof AuthenticatedSubscriptionsRoute
   '/setup/': typeof SetupIndexRoute
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
@@ -436,6 +443,7 @@ export interface FileRoutesByTo {
   '/404': typeof errors404Route
   '/500': typeof errors500Route
   '/503': typeof errors503Route
+  '/guardrails': typeof AuthenticatedGuardrailsRoute
   '/subscriptions': typeof AuthenticatedSubscriptionsRoute
   '/setup': typeof SetupIndexRoute
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
@@ -493,6 +501,7 @@ export interface FileRoutesById {
   '/(errors)/404': typeof errors404Route
   '/(errors)/500': typeof errors500Route
   '/(errors)/503': typeof errors503Route
+  '/_authenticated/guardrails': typeof AuthenticatedGuardrailsRoute
   '/_authenticated/subscriptions': typeof AuthenticatedSubscriptionsRoute
   '/setup/': typeof SetupIndexRoute
   '/_authenticated/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
@@ -549,6 +558,7 @@ export interface FileRouteTypes {
     | '/404'
     | '/500'
     | '/503'
+    | '/guardrails'
     | '/subscriptions'
     | '/setup/'
     | '/dashboard/$section'
@@ -602,6 +612,7 @@ export interface FileRouteTypes {
     | '/404'
     | '/500'
     | '/503'
+    | '/guardrails'
     | '/subscriptions'
     | '/setup'
     | '/dashboard/$section'
@@ -658,6 +669,7 @@ export interface FileRouteTypes {
     | '/(errors)/404'
     | '/(errors)/500'
     | '/(errors)/503'
+    | '/_authenticated/guardrails'
     | '/_authenticated/subscriptions'
     | '/setup/'
     | '/_authenticated/dashboard/$section'
@@ -801,6 +813,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/503'
       preLoaderRoute: typeof errors503RouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/guardrails': {
+      id: '/_authenticated/guardrails'
+      path: '/guardrails'
+      fullPath: '/guardrails'
+      preLoaderRoute: typeof AuthenticatedGuardrailsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/subscriptions': {
       id: '/_authenticated/subscriptions'
@@ -1176,6 +1195,7 @@ const AuthenticatedSystemSettingsRouteRouteWithChildren =
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedSystemSettingsRouteRoute: typeof AuthenticatedSystemSettingsRouteRouteWithChildren
+  AuthenticatedGuardrailsRoute: typeof AuthenticatedGuardrailsRoute
   AuthenticatedSubscriptionsRoute: typeof AuthenticatedSubscriptionsRoute
   AuthenticatedDashboardSectionRoute: typeof AuthenticatedDashboardSectionRoute
   AuthenticatedDashboardTokenOverviewRoute: typeof AuthenticatedDashboardTokenOverviewRoute
@@ -1204,6 +1224,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSystemSettingsRouteRoute:
     AuthenticatedSystemSettingsRouteRouteWithChildren,
+  AuthenticatedGuardrailsRoute: AuthenticatedGuardrailsRoute,
   AuthenticatedSubscriptionsRoute: AuthenticatedSubscriptionsRoute,
   AuthenticatedDashboardSectionRoute: AuthenticatedDashboardSectionRoute,
   AuthenticatedDashboardTokenOverviewRoute:

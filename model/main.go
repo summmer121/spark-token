@@ -385,6 +385,8 @@ func migrateDB() error {
 		&UserPackRequest{},
 		&Benchmark{},
 		&BenchmarkPoint{},
+		&GuardrailPolicy{},
+		&GuardrailEvent{},
 	)
 	if err != nil {
 		return err

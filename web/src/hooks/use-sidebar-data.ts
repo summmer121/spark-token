@@ -27,6 +27,7 @@ import {
   Package,
   Radio,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   User,
 } from 'lucide-react'
@@ -138,6 +139,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Users'),
             url: '/users',
             icon: User,
+          },
+          {
+            title: '模型安全围栏',
+            url: '/guardrails',
+            icon: ShieldAlert,
+            requiredRole: ROLE.ADMIN,
           },
           {
             title: t('System Settings'),

@@ -292,6 +292,14 @@ func SetApiRouter(router *gin.Engine) {
 		modelGroup.DELETE("/:id", controller.DeleteModelGroup)
 		modelGroup.POST("/sync", controller.SyncModelGroupsFromChannels)
 
+		// 模型安全围栏：策略 CRUD、命中日志、试运行（仅管理员）
+		guardrailRoute := apiRouter.Group("/guardrail", middleware.AdminAuth())
+		guardrailRoute.GET("/policies", controller.ListGuardrailPolicies)
+		guardrailRoute.POST("/policies/save", controller.SaveGuardrailPolicy)
+		guardrailRoute.DELETE("/policies/:id", controller.DeleteGuardrailPolicy)
+		guardrailRoute.GET("/events", controller.ListGuardrailEvents)
+		guardrailRoute.POST("/dry_run", controller.DryRunGuardrail)
+
 		// 性能压测：渠道直连 + 自动寻优（仅管理员）
 		benchmarkRoute := apiRouter.Group("/benchmark", middleware.AdminAuth())
 		benchmarkRoute.GET("/", controller.ListBenchmarks)

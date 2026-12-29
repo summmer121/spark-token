@@ -23,6 +23,7 @@ import (
 	"github.com/summmer121/spark-token/relay/helper"
 	"github.com/summmer121/spark-token/relaykit/types"
 	"github.com/summmer121/spark-token/service"
+	"github.com/summmer121/spark-token/service/guardrail"
 	"github.com/summmer121/spark-token/setting/operation_setting"
 
 	"github.com/gin-gonic/gin"
@@ -104,7 +105,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			upstreamURLs := common.UpstreamAddresses(c)
 			if relayFormat != types.RelayFormatOpenAIRealtime && c.Writer.Written() &&
 				strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
-				helper.StreamErrorData(c, relayFormat, gatewayError)
+				if !c.GetBool("guardrail_stream_blocked") {
+					helper.StreamErrorData(c, relayFormat, gatewayError)
+				}
 				if relayInfo != nil {
 					recordRelayRequestDetail(c, relayInfo, gatewayError)
 				}
@@ -132,6 +135,37 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			}
 		}
 	}()
+
+	// 模型安全围栏：输入阶段拦截/脱敏必须在解析请求之前处理原始 JSON。
+	if relayFormat != types.RelayFormatOpenAIRealtime {
+		if storage, bodyErr := common.GetBodyStorage(c); bodyErr == nil {
+			if rawBody, rawErr := storage.Bytes(); rawErr == nil && len(rawBody) > 0 {
+				guardRes := guardrail.GuardInput(c, rawBody)
+				if guardRes.Blocked {
+					gatewayError = types.NewErrorWithStatusCode(
+						errors.New(guardRes.BlockMessage),
+						types.ErrorCodeGuardrailBlocked,
+						http.StatusForbidden,
+						types.ErrOptionWithSkipRetry(),
+					)
+					return
+				}
+				if guardRes.Modified && len(guardRes.Body) > 0 {
+					newStorage, createErr := common.CreateBodyStorage(guardRes.Body)
+					if createErr != nil {
+						gatewayError = types.NewErrorWithStatusCode(createErr, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+						return
+					}
+					c.Set(common.KeyBodyStorage, newStorage)
+					c.Request.Body = io.NopCloser(newStorage)
+					if c.Request.ContentLength > 0 {
+						c.Request.ContentLength = int64(len(guardRes.Body))
+					}
+					_ = storage.Close()
+				}
+			}
+		}
+	}
 
 	request, err := helper.GetAndValidateRequest(c, relayFormat)
 	if err != nil {
@@ -246,6 +280,15 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 		c.Request.Body = io.NopCloser(bodyStorage)
 
+		origWriter := c.Writer
+		var responseGuard *guardrail.ResponseGuard
+		if relayFormat != types.RelayFormatOpenAIRealtime {
+			guardMeta := guardrail.MetaFromContext(c, nil)
+			if policies := guardrail.MatchingPolicies(guardMeta, "output"); len(policies) > 0 {
+				responseGuard = guardrail.NewResponseGuard(origWriter, c, guardMeta, policies, relayFormat)
+				c.Writer = responseGuard
+			}
+		}
 		switch relayFormat {
 		case types.RelayFormatOpenAIRealtime:
 			gatewayError = relay.WssHelper(c, relayInfo)
@@ -255,6 +298,20 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			gatewayError = geminiRelayHandler(c, relayInfo)
 		default:
 			gatewayError = relayHandler(c, relayInfo)
+		}
+		if responseGuard != nil {
+			c.Writer = origWriter
+			if gatewayError == nil {
+				if guardErr := responseGuard.FinishSuccess(); guardErr != nil {
+					gatewayError = guardErr
+					if responseGuard.StreamBlocked() {
+						c.Set("guardrail_stream_blocked", true)
+					}
+					return
+				}
+			} else {
+				responseGuard.Abort()
+			}
 		}
 
 		if gatewayError == nil {
