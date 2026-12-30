@@ -316,6 +316,7 @@ func DepartmentUserDelete(c *gin.Context) {
 // DepartmentPackRequests 部门内（含下级）用户的 Token 申请列表。
 func DepartmentPackRequests(c *gin.Context) {
 	userId := c.GetInt("id")
+	admin := isPlatformAdmin(c)
 	depts, err := model.VisibleDepartments(userId)
 	if err != nil {
 		common.ApiError(c, err)
@@ -325,13 +326,19 @@ func DepartmentPackRequests(c *gin.Context) {
 	for _, d := range depts {
 		ids = append(ids, d.Id)
 	}
-	if len(ids) == 0 {
-		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": []any{}, "total": 0}})
-		return
-	}
 	query := model.DB.Table("user_pack_requests").
 		Joins("JOIN users ON users.id = user_pack_requests.user_id").
-		Where("users.department_id IN ?", ids)
+		Where("users.deleted_at IS NULL")
+	if !admin {
+		if len(ids) == 0 {
+			c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": []any{}, "total": 0}})
+			return
+		}
+		query = query.Where(
+			"(user_pack_requests.approver_dept_id IN ? OR (user_pack_requests.approver_dept_id = 0 AND users.department_id IN ?))",
+			ids, ids,
+		)
+	}
 	if raw := c.Query("status"); raw != "" {
 		if st, err := strconv.Atoi(raw); err == nil {
 			query = query.Where("user_pack_requests.status = ?", st)
@@ -347,23 +354,56 @@ func DepartmentPackRequests(c *gin.Context) {
 		return
 	}
 	var rows []struct {
-		Id          int    `json:"id"`
-		UserId      int    `json:"user_id"`
-		Amount      int64  `json:"amount"`
-		Reason      string `json:"reason"`
-		Status      int    `json:"status"`
-		ReviewNote  string `json:"review_note"`
-		ReviewerId  int    `json:"reviewer_id"`
-		CreatedAt   int64  `json:"created_at"`
-		ReviewedAt  int64  `json:"reviewed_at"`
-		Username    string `json:"username"`
-		DisplayName string `json:"display_name"`
-		Department  string `json:"department"`
+		Id               int    `json:"id"`
+		UserId           int    `json:"user_id"`
+		Amount           int64  `json:"amount"`
+		Reason           string `json:"reason"`
+		Status           int    `json:"status"`
+		ReviewNote       string `json:"review_note"`
+		ReviewerId       int    `json:"reviewer_id"`
+		ApproverDeptId   int    `json:"approver_dept_id"`
+		ApproverUserId   int    `json:"approver_user_id"`
+		ApproverDeptName string `json:"approver_dept_name"`
+		ApproverUserName string `json:"approver_user_name"`
+		CreatedAt        int64  `json:"created_at"`
+		ReviewedAt       int64  `json:"reviewed_at"`
+		Username         string `json:"username"`
+		DisplayName      string `json:"display_name"`
+		Department       string `json:"department"`
 	}
 	if err := query.Select("user_pack_requests.*, users.username, users.display_name, users.department").
 		Order("user_pack_requests.status asc, user_pack_requests.id desc").Limit(200).Scan(&rows).Error; err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	deptNameMap := map[int]string{}
+	userNameMap := map[int]string{}
+	for i := range rows {
+		if rows[i].ApproverDeptId > 0 {
+			if _, ok := deptNameMap[rows[i].ApproverDeptId]; !ok {
+				var d model.Department
+				if err := model.DB.Select("id", "name").First(&d, rows[i].ApproverDeptId).Error; err == nil {
+					deptNameMap[rows[i].ApproverDeptId] = d.Name
+				}
+			}
+			rows[i].ApproverDeptName = deptNameMap[rows[i].ApproverDeptId]
+		}
+		if rows[i].ApproverUserId > 0 {
+			if _, ok := userNameMap[rows[i].ApproverUserId]; !ok {
+				var u model.User
+				if err := model.DB.Select("id", "username", "display_name").First(&u, rows[i].ApproverUserId).Error; err == nil {
+					name := u.Username
+					if u.DisplayName != "" {
+						name = u.DisplayName
+					}
+					userNameMap[rows[i].ApproverUserId] = name
+				}
+			}
+			rows[i].ApproverUserName = userNameMap[rows[i].ApproverUserId]
+		}
+		if rows[i].ApproverDeptId <= 0 {
+			rows[i].ApproverDeptName = "平台管理员"
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"items": rows, "total": total}})
 }
@@ -379,8 +419,8 @@ func DepartmentPackReview(c *gin.Context, approve bool) {
 		common.ApiErrorT(c, "申请不存在")
 		return
 	}
-	if !model.CanManageUser(c.GetInt("id"), req.UserId) {
-		common.ApiErrorT(c, "无权审批该用户的申请")
+	if !model.CanApprovePackRequest(c.GetInt("id"), &req) {
+		common.ApiErrorT(c, "无权审批该申请（需由当前审批部门管理员或平台管理员处理）")
 		return
 	}
 	if approve {

@@ -20,17 +20,125 @@ const (
 const UserPackRequestUnit int64 = 100_000_000
 
 type UserPackRequest struct {
-	Id         int    `json:"id" gorm:"primaryKey;autoIncrement"`
-	UserId     int    `json:"user_id" gorm:"index"`
-	Amount     int64  `json:"amount"` // 申请的 token 数
-	Reason     string `json:"reason" gorm:"type:varchar(255);default:''"`
-	Status     int    `json:"status" gorm:"default:0;index"` // 0 待审批 1 已通过 2 已拒绝
-	ReviewNote string `json:"review_note" gorm:"type:varchar(255);default:''"`
-	ReviewerId int    `json:"reviewer_id" gorm:"default:0"`
-	CreatedAt  int64  `json:"created_at" gorm:"bigint;default:0"`
-	ReviewedAt int64  `json:"reviewed_at" gorm:"bigint;default:0"`
-	// 展示用：申请人用户名（不入库）
-	Username string `json:"username" gorm:"-"`
+	Id             int    `json:"id" gorm:"primaryKey;autoIncrement"`
+	UserId         int    `json:"user_id" gorm:"index"`
+	Amount         int64  `json:"amount"` // 申请的 token 数
+	Reason         string `json:"reason" gorm:"type:varchar(255);default:''"`
+	Status         int    `json:"status" gorm:"default:0;index"` // 0 待审批 1 已通过 2 已拒绝
+	ReviewNote     string `json:"review_note" gorm:"type:varchar(255);default:''"`
+	ReviewerId     int    `json:"reviewer_id" gorm:"default:0"`
+	ApproverDeptId int    `json:"approver_dept_id" gorm:"index;default:0"` // 自动路由到的审批部门（0=平台管理员）
+	ApproverUserId int    `json:"approver_user_id" gorm:"index;default:0"` // 提交时的审批管理员用户 ID
+	CreatedAt      int64  `json:"created_at" gorm:"bigint;default:0"`
+	ReviewedAt     int64  `json:"reviewed_at" gorm:"bigint;default:0"`
+	// 展示用：申请人用户名 / 审批人信息（不入库）
+	Username         string `json:"username" gorm:"-"`
+	ApproverDeptName string `json:"approver_dept_name" gorm:"-"`
+	ApproverUserName string `json:"approver_user_name" gorm:"-"`
+}
+
+// PackApprover 申请审批路由结果：最近一层设置了管理员的部门；都没有则为平台管理员。
+type PackApprover struct {
+	DeptId   int
+	DeptName string
+	UserId   int
+	UserName string
+}
+
+// ResolvePackApprover 从用户所属部门向上查找最近一个有有效管理员的部门。
+func ResolvePackApprover(userId int) PackApprover {
+	if userId <= 0 {
+		return PackApprover{}
+	}
+	var user User
+	if err := DB.Select("id", "department_id").First(&user, userId).Error; err != nil || user.DepartmentId <= 0 {
+		return PackApprover{}
+	}
+	var dept Department
+	if err := DB.First(&dept, user.DepartmentId).Error; err != nil {
+		return PackApprover{}
+	}
+	parts := strings.Split(strings.Trim(dept.Path, "/"), "/")
+	for i := len(parts) - 1; i >= 0; i-- {
+		var id int
+		if _, err := fmt.Sscanf(parts[i], "%d", &id); err != nil || id <= 0 {
+			continue
+		}
+		var d Department
+		if err := DB.First(&d, id).Error; err != nil || d.ManagerUserId <= 0 {
+			continue
+		}
+		var manager User
+		if err := DB.Select("id", "username", "display_name", "status").First(&manager, d.ManagerUserId).Error; err != nil {
+			continue
+		}
+		if manager.Status != common.UserStatusEnabled {
+			continue
+		}
+		return PackApprover{DeptId: d.Id, DeptName: d.Name, UserId: manager.Id, UserName: userDisplayLabel(&manager)}
+	}
+	return PackApprover{}
+}
+
+// CanApprovePackRequest 判断操作者是否有权审批这笔申请。
+func CanApprovePackRequest(actorId int, req *UserPackRequest) bool {
+	if actorId <= 0 || req == nil {
+		return false
+	}
+	if IsAdmin(actorId) {
+		return true
+	}
+	if req.ApproverDeptId > 0 {
+		return CanManageDepartment(actorId, req.ApproverDeptId)
+	}
+	if req.ApproverUserId > 0 {
+		return actorId == req.ApproverUserId
+	}
+	// 兼容历史未记录审批人的申请：仍按申请人的所属部门范围判断。
+	return CanManageUser(actorId, req.UserId)
+}
+
+func enrichPackRequests(list []*UserPackRequest) {
+	if len(list) == 0 {
+		return
+	}
+	deptIds := make([]int, 0)
+	userIds := make([]int, 0)
+	seenD := map[int]bool{}
+	seenU := map[int]bool{}
+	for _, r := range list {
+		if r.ApproverDeptId > 0 && !seenD[r.ApproverDeptId] {
+			seenD[r.ApproverDeptId] = true
+			deptIds = append(deptIds, r.ApproverDeptId)
+		}
+		if r.ApproverUserId > 0 && !seenU[r.ApproverUserId] {
+			seenU[r.ApproverUserId] = true
+			userIds = append(userIds, r.ApproverUserId)
+		}
+	}
+	deptNames := map[int]string{}
+	if len(deptIds) > 0 {
+		var depts []Department
+		DB.Select("id", "name").Where("id IN ?", deptIds).Find(&depts)
+		for _, d := range depts {
+			deptNames[d.Id] = d.Name
+		}
+	}
+	userNames := map[int]string{}
+	if len(userIds) > 0 {
+		var users []User
+		DB.Select("id", "username", "display_name").Where("id IN ?", userIds).Find(&users)
+		for _, u := range users {
+			userNames[u.Id] = userDisplayLabel(&u)
+		}
+	}
+	for _, r := range list {
+		r.ApproverDeptName = deptNames[r.ApproverDeptId]
+		r.ApproverUserName = userNames[r.ApproverUserId]
+		if r.ApproverDeptId <= 0 {
+			r.ApproverDeptName = "平台管理员"
+		}
+	}
 }
 
 // CreateUserPackRequest 用户提交叠加包申请。
@@ -49,12 +157,15 @@ func CreateUserPackRequest(userId int, amount int64, reason string) (*UserPackRe
 	if len(reason) > 200 {
 		return nil, errors.New("申请理由过长")
 	}
+	approver := ResolvePackApprover(userId)
 	req := &UserPackRequest{
-		UserId:    userId,
-		Amount:    amount,
-		Reason:    reason,
-		Status:    PackRequestPending,
-		CreatedAt: common.GetTimestamp(),
+		UserId:         userId,
+		Amount:         amount,
+		Reason:         reason,
+		Status:         PackRequestPending,
+		ApproverDeptId: approver.DeptId,
+		ApproverUserId: approver.UserId,
+		CreatedAt:      common.GetTimestamp(),
 	}
 	if err := DB.Create(req).Error; err != nil {
 		return nil, err
@@ -68,7 +179,12 @@ func CreateUserPackRequest(userId int, amount int64, reason string) (*UserPackRe
 	if reason != "" {
 		content += "，理由：" + reason
 	}
-	NotifyAdmins("pack_request", "新的 Token 叠加包申请", content, "/pack-requests")
+	if approver.UserId > 0 {
+		CreateNotification(approver.UserId, "pack_request", "新的 Token 叠加包申请", content, "/pack-requests")
+	} else {
+		NotifyAdmins("pack_request", "新的 Token 叠加包申请", content, "/pack-requests")
+	}
+	enrichPackRequests([]*UserPackRequest{req})
 	return req, nil
 }
 
@@ -81,6 +197,7 @@ func ListUserPackRequests(userId int, limit int) ([]*UserPackRequest, error) {
 	if err := DB.Where("user_id = ?", userId).Order("id desc").Limit(limit).Find(&list).Error; err != nil {
 		return nil, err
 	}
+	enrichPackRequests(list)
 	return list, nil
 }
 
@@ -134,6 +251,7 @@ func ListAllPackRequestsFiltered(status *int, keyword string, limit, offset int)
 			r.Username = nameByID[r.UserId]
 		}
 	}
+	enrichPackRequests(list)
 	return list, total, nil
 }
 

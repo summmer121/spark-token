@@ -31,7 +31,20 @@ type PackRequest = {
   review_note: string
   created_at: number
   reviewed_at: number
+  approver_dept_id?: number
+  approver_user_id?: number
+  approver_dept_name?: string
+  approver_user_name?: string
   username?: string
+}
+
+function approverLabel(req: PackRequest): string {
+  if (req.approver_user_name) {
+    return req.approver_dept_name
+      ? `${req.approver_user_name}（${req.approver_dept_name}）`
+      : req.approver_user_name
+  }
+  return req.approver_dept_name || '平台管理员'
 }
 
 type MyPackData = {
@@ -199,6 +212,15 @@ function PackRequestsTable(props: {
         size: 260,
         meta: { label: '理由' },
         cell: ({ row }) => <span className='whitespace-normal break-words'>{row.original.reason || '-'}</span>,
+      },
+      {
+        id: 'approver',
+        header: props.isAdmin ? '审批人' : '审批路由',
+        size: 170,
+        meta: { label: props.isAdmin ? '审批人' : '审批路由' },
+        cell: ({ row }) => (
+          <span className='text-xs whitespace-normal break-words'>{approverLabel(row.original)}</span>
+        ),
       },
       {
         id: 'status',
@@ -470,10 +492,12 @@ export function PackRequestsPage() {
     const value = units * PACK_UNIT
     setSubmitting(true)
     try {
-      requireServerSuccess(
-        (await api.post('/api/pack-request/create', { amount: value, reason })).data
+      const res = await api.post('/api/pack-request/create', { amount: value, reason })
+      requireServerSuccess(res.data)
+      const created = (res.data as { data?: PackRequest } | undefined)?.data
+      toast.success(
+        `已提交 ${fmtTokens(value)} 叠加包申请，审批人：${created ? approverLabel(created) : '等待管理员审批'}`
       )
-      toast.success(`已提交 ${fmtTokens(value)} 叠加包申请，等待管理员审批`)
       setAmount('')
       setReason('')
       await queryClient.invalidateQueries({ queryKey: ['my-pack-requests'] })

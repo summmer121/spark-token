@@ -36,6 +36,10 @@ export type DeptPackRequest = {
   reason: string
   status: number
   review_note: string
+  approver_dept_id?: number
+  approver_user_id?: number
+  approver_dept_name?: string
+  approver_user_name?: string
   created_at: number
   username: string
   display_name: string

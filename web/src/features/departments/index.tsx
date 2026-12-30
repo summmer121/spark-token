@@ -198,6 +198,9 @@ export function DepartmentsPage() {
                         <div>
                           <div className='font-medium'>{r.username || r.display_name} · 申请 {fmtTokens(r.amount)} tokens</div>
                           <div className='text-muted-foreground'>{r.reason || '无理由'} · {new Date(r.created_at * 1000).toLocaleString()}</div>
+                          <div className='text-muted-foreground mt-0.5'>
+                            审批人：{r.approver_user_name ? `${r.approver_user_name}${r.approver_dept_name ? `（${r.approver_dept_name}）` : ''}` : (r.approver_dept_name || '平台管理员')}
+                          </div>
                         </div>
                         {r.status === 0 ? (
                           <div className='flex gap-2'>
