@@ -38,6 +38,7 @@ export function DepartmentsPage() {
   const role = useAuthStore((s) => s.auth.user?.role ?? 0)
   const isAdmin = role >= ROLE.ADMIN
   const [tab, setTab] = useState<'members' | 'requests' | 'budget'>('members')
+  const [budgetSettingsSignal, setBudgetSettingsSignal] = useState(0)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [deptForm, setDeptForm] = useState<DeptForm | null>(null)
@@ -166,13 +167,16 @@ export function DepartmentsPage() {
                       <span>管理员：{selected.manager_name || selected.manager_username || selected.manager_user_id || '未设置'}</span>
                     </div>
                   </div>
-                  <Badge variant='secondary'>{selected.path}</Badge>
+                  <div className='flex items-center gap-2'>
+                    <Badge variant='secondary'>{selected.path}</Badge>
+                    <Button size='sm' onClick={() => { setTab('budget'); setBudgetSettingsSignal((v) => v + 1) }}>额度设置</Button>
+                  </div>
                 </div>
               </div>
               <div className='flex items-center gap-2 border-b px-3 py-2'>
                 <button type='button' onClick={() => setTab('members')} className={`rounded-md px-2 py-1 text-xs ${tab === 'members' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>部门成员</button>
                 <button type='button' onClick={() => setTab('requests')} className={`rounded-md px-2 py-1 text-xs ${tab === 'requests' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>Token 申请审批</button>
-                <button type='button' onClick={() => setTab('budget')} className={`rounded-md px-2 py-1 text-xs ${tab === 'budget' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>额度与成员分配</button>
+                <button type='button' onClick={() => setTab('budget')} className={`rounded-md px-2 py-1 text-xs ${tab === 'budget' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>额度概览</button>
               </div>
               <div className='min-h-0 flex-1 overflow-auto p-3'>
                 {tab === 'members' ? (
@@ -203,6 +207,7 @@ export function DepartmentsPage() {
                     deptName={selected.name}
                     depts={depts}
                     isAdmin={isAdmin}
+                    openSettingsSignal={budgetSettingsSignal}
                   />
                 ) : (
                   <div className='space-y-2'>
