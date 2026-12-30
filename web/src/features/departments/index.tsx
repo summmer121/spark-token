@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Building2, Pencil, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { useAuthStore } from '@/stores/auth-store'
+import { ROLE } from '@/lib/roles'
+import { DepartmentBudgetPanel } from './budget-panel'
 import { ManagerPicker } from './manager-picker'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -32,7 +35,9 @@ export function DepartmentsPage() {
   const [selectedId, setSelectedId] = useState<number>(0)
   const [users, setUsers] = useState<DeptUser[]>([])
   const [requests, setRequests] = useState<DeptPackRequest[]>([])
-  const [tab, setTab] = useState<'members' | 'requests'>('members')
+  const role = useAuthStore((s) => s.auth.user?.role ?? 0)
+  const isAdmin = role >= ROLE.ADMIN
+  const [tab, setTab] = useState<'members' | 'requests' | 'budget'>('members')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [deptForm, setDeptForm] = useState<DeptForm | null>(null)
@@ -167,6 +172,7 @@ export function DepartmentsPage() {
               <div className='flex items-center gap-2 border-b px-3 py-2'>
                 <button type='button' onClick={() => setTab('members')} className={`rounded-md px-2 py-1 text-xs ${tab === 'members' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>部门成员</button>
                 <button type='button' onClick={() => setTab('requests')} className={`rounded-md px-2 py-1 text-xs ${tab === 'requests' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>Token 申请审批</button>
+                <button type='button' onClick={() => setTab('budget')} className={`rounded-md px-2 py-1 text-xs ${tab === 'budget' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>额度与成员分配</button>
               </div>
               <div className='min-h-0 flex-1 overflow-auto p-3'>
                 {tab === 'members' ? (
@@ -191,6 +197,13 @@ export function DepartmentsPage() {
                       </table>
                     )}
                   </div>
+                ) : tab === 'budget' ? (
+                  <DepartmentBudgetPanel
+                    deptId={selected.id}
+                    deptName={selected.name}
+                    depts={depts}
+                    isAdmin={isAdmin}
+                  />
                 ) : (
                   <div className='space-y-2'>
                     {requests.length === 0 ? <div className='text-muted-foreground py-6 text-center text-xs'>暂无 Token 申请</div> : requests.map((r) => (

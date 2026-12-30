@@ -468,7 +468,10 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			subscriptionId = c.GetInt("plan_subscription_id")
 			fixedPrice = common.GetContextKeyBool(c, constant.ContextKeyFixedPriceBilling)
 		}
-		if c != nil && common.GetContextKeyBool(c, constant.ContextKeyUserPackPaid) {
+		if c != nil && common.GetContextKeyBool(c, constant.ContextKeyDeptBudgetPaid) {
+			// 本次请求由部门预算额度支付：扣减部门池与成员已用，不再消耗个人套餐/叠加包。
+			RecordDepartmentBudgetUsage(userId, int64(params.PromptTokens+params.CompletionTokens), params.Quota, fixedPrice)
+		} else if c != nil && common.GetContextKeyBool(c, constant.ContextKeyUserPackPaid) {
 			// 本次请求由用户级叠加包兜底：消耗记到用户的共享额度池。
 			RecordUserPackUsageWithFixedPrice(userId, params.PromptTokens, params.CompletionTokens, cacheTokens, params.Quota, fixedPrice)
 		} else if params.TokenId > 0 {

@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/summmer121/spark-token/common"
+	"github.com/summmer121/spark-token/constant"
+
 	"github.com/gin-gonic/gin"
 	"github.com/summmer121/spark-token/model"
 	relaycommon "github.com/summmer121/spark-token/relay/common"
@@ -19,6 +22,10 @@ func EnforceDepartmentQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *t
 		return nil
 	}
 	if model.IsAdmin(relayInfo.UserId) {
+		return nil
+	}
+	// 启用新部门预算体系的部门：旧硬上限不再拦截，额度不足时允许降级到个人余额。
+	if model.HasDepartmentBudgetConfig(relayInfo.UserId) {
 		return nil
 	}
 	chain, err := model.GetUserDepartmentQuotaChain(relayInfo.UserId)
@@ -53,4 +60,28 @@ func EnforceDepartmentQuota(c *gin.Context, relayInfo *relaycommon.RelayInfo) *t
 		return types.NewErrorWithStatusCode(errors.New(message), ErrorCodeDepartmentQuotaExceeded, http.StatusTooManyRequests, types.ErrOptionWithSkipRetry())
 	}
 	return nil
+}
+
+// TryUseDepartmentBudget 尝试用部门预算支付本次请求；成功时预占额度并打标，失败返回 false 交给个人额度兜底。
+func TryUseDepartmentBudget(c *gin.Context, relayInfo *relaycommon.RelayInfo, estimateTokens int64) bool {
+	if relayInfo == nil || relayInfo.UserId <= 0 || model.IsAdmin(relayInfo.UserId) {
+		return false
+	}
+	if estimateTokens <= 0 {
+		estimateTokens = 1
+	}
+	deptId, _, _, avail, _, ok := model.DepartmentBudgetAvailability(relayInfo.UserId, common.GetTimestamp())
+	if !ok || deptId <= 0 || avail <= 0 {
+		return false
+	}
+	deptKey := fmt.Sprintf("dept-budget:%d", deptId)
+	memberKey := fmt.Sprintf("dept-budget-member:%d", relayInfo.UserId)
+	reserved := model.ReservedBudget(deptKey) + model.ReservedBudget(memberKey)
+	if avail-reserved < estimateTokens {
+		return false
+	}
+	addRequestReservation(c, deptKey, estimateTokens)
+	addRequestReservation(c, memberKey, estimateTokens)
+	common.SetContextKey(c, constant.ContextKeyDeptBudgetPaid, true)
+	return true
 }

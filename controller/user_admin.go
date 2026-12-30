@@ -274,15 +274,20 @@ func AdminCreateUser(c *gin.Context) {
 		}
 		payload.Department = dept.Name
 	}
+	joinedAt := int64(0)
+	if payload.DepartmentId > 0 {
+		joinedAt = common.GetTimestamp()
+	}
 	user := &model.User{
-		Username:     username,
-		DisplayName:  strings.TrimSpace(payload.DisplayName),
-		Email:        strings.TrimSpace(payload.Email),
-		Phone:        strings.TrimSpace(payload.Phone),
-		Department:   strings.TrimSpace(payload.Department),
-		DepartmentId: payload.DepartmentId,
-		AutoGroups:   model.JoinGroupNames(payload.AutoGroups),
-		Role:         payload.Role,
+		Username:           username,
+		DisplayName:        strings.TrimSpace(payload.DisplayName),
+		Email:              strings.TrimSpace(payload.Email),
+		Phone:              strings.TrimSpace(payload.Phone),
+		Department:         strings.TrimSpace(payload.Department),
+		DepartmentId:       payload.DepartmentId,
+		DepartmentJoinedAt: joinedAt,
+		AutoGroups:         model.JoinGroupNames(payload.AutoGroups),
+		Role:               payload.Role,
 	}
 	if user.Role == 0 {
 		user.Role = common.RoleCommonUser
@@ -353,8 +358,16 @@ func AdminUpdateUser(c *gin.Context) {
 	user.Email = strings.TrimSpace(payload.Email)
 	user.Phone = strings.TrimSpace(payload.Phone)
 	user.Department = strings.TrimSpace(payload.Department)
+	oldDeptId := user.DepartmentId
 	if payload.DepartmentId != nil {
 		user.DepartmentId = *payload.DepartmentId
+		if user.DepartmentId != oldDeptId {
+			if user.DepartmentId > 0 {
+				user.DepartmentJoinedAt = common.GetTimestamp()
+			} else {
+				user.DepartmentJoinedAt = 0
+			}
+		}
 		if user.DepartmentId > 0 {
 			if dept, deptErr := model.GetDepartment(user.DepartmentId); deptErr == nil {
 				user.Department = dept.Name

@@ -730,9 +730,14 @@ func BulkSetUserDepartment(userIds []int, deptId int, deptName string) (int64, e
 	if len(ids) == 0 {
 		return 0, nil
 	}
+	joinedAt := int64(0)
+	if deptId > 0 {
+		joinedAt = common.GetTimestamp()
+	}
 	res := DB.Model(&User{}).Where("id IN ?", ids).Updates(map[string]any{
-		"department_id": deptId,
-		"department":    deptName,
+		"department_id":        deptId,
+		"department":           deptName,
+		"department_joined_at": joinedAt,
 	})
 	if res.Error != nil {
 		return 0, res.Error

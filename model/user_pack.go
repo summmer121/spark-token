@@ -214,9 +214,6 @@ func CreateUserPackRequest(userId int, amount int64, reason, requestType string,
 		if dept.ManagerUserId != userId {
 			return nil, errors.New("只有该部门管理员可以申请部门总 token 叠加包")
 		}
-		if dept.TokenQuota <= 0 {
-			return nil, errors.New("该部门未设置总 token 上限，无需申请部门额度")
-		}
 		targetDeptName = dept.Name
 	} else {
 		targetDeptId = 0
@@ -343,6 +340,16 @@ func DeleteUserPackRequest(id int) error {
 // ReviewUserPackRequest 管理员审批：通过时把数量加到用户的共享额度池。
 func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*UserPackRequest, error) {
 	var req UserPackRequest
+	var deptPeriod *DepartmentBudgetPeriod
+	if err := DB.First(&req, id).Error; err != nil {
+		return nil, err
+	}
+	if approve && req.RequestType == PackRequestTypeDepartment {
+		if req.TargetDeptId <= 0 {
+			return nil, errors.New("部门申请缺少目标部门")
+		}
+		deptPeriod, _ = ensureDeptBudgetPeriod(req.TargetDeptId, common.GetTimestamp(), 0)
+	}
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.First(&req, id).Error; err != nil {
 			return err
@@ -374,26 +381,21 @@ func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*
 				if req.TargetDeptId <= 0 {
 					return errors.New("部门申请缺少目标部门")
 				}
-				var dept Department
-				if err := tx.First(&dept, req.TargetDeptId).Error; err != nil {
-					return errors.New("目标部门不存在")
+				period := ""
+				if deptPeriod != nil {
+					period = deptPeriod.Period
 				}
-				if dept.TokenQuota <= 0 {
-					return errors.New("该部门未设置总 token 上限，无法追加额度")
+				if period == "" {
+					return errors.New("无法初始化部门预算周期")
 				}
-				if dept.ParentId > 0 {
-					var parent Department
-					if err := tx.First(&parent, dept.ParentId).Error; err == nil && parent.TokenQuota > 0 {
-						var siblingSum int64
-						_ = tx.Model(&Department{}).Where("parent_id = ? AND id <> ?", dept.ParentId, dept.Id).
-							Select("COALESCE(SUM(token_quota),0)").Scan(&siblingSum).Error
-						if siblingSum+dept.TokenQuota+req.Amount > parent.TokenQuota {
-							return fmt.Errorf("上级部门「%s」总 token 额度不足：子部门额度合计将超过 %d", parent.Name, parent.TokenQuota)
-						}
-					}
+				grantNote := "部门审批追加"
+				if strings.TrimSpace(req.Reason) != "" {
+					grantNote += "：" + req.Reason
 				}
-				if err := tx.Model(&Department{}).Where("id = ?", dept.Id).
-					UpdateColumn("token_quota", gorm.Expr("token_quota + ?", req.Amount)).Error; err != nil {
+				if err := tx.Create(&DepartmentBudgetGrant{
+					DeptId: req.TargetDeptId, Period: period, SourceType: DeptGrantOneTime,
+					Amount: req.Amount, Note: grantNote, CreatedBy: reviewerId, CreatedAt: common.GetTimestamp(),
+				}).Error; err != nil {
 					return err
 				}
 			} else {
@@ -415,6 +417,10 @@ func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*
 	})
 	if err != nil {
 		return nil, err
+	}
+	if approve && req.RequestType == PackRequestTypeDepartment && req.TargetDeptId > 0 && deptPeriod != nil && normalizeDeptBudgetMode(deptPeriod.Mode) == DeptBudgetModeEqual {
+		_, startAt, _, daysInMonth, _ := DeptBudgetCurrentPeriod(common.GetTimestamp())
+		_ = SyncEqualDepartmentAllocations(req.TargetDeptId, deptPeriod.Period, common.GetTimestamp(), daysInMonth, startAt)
 	}
 	if approve {
 		if req.RequestType == PackRequestTypeDepartment {

@@ -565,6 +565,38 @@ export function PackRequestsPage() {
     ? `${packApprover.user_name}${packApprover.dept_name ? `（${packApprover.dept_name}）` : ''}`
     : packApprover?.dept_name || '平台管理员'
 
+  const { data: myDeptBudget } = useQuery<{
+    has_department?: boolean
+    dept_name?: string
+    period?: string
+    mode?: string
+    total_budget?: number
+    total_used?: number
+    remaining?: number
+    shared_remaining?: number
+    allocation_type?: string
+    capped?: boolean
+    cap?: number
+    used?: number
+    my_remaining?: number
+    deduction_order?: string
+  }>({
+    queryKey: ['my-department-budget'],
+    enabled: !isAdmin,
+    queryFn: async () => {
+      const res = await api.get('/api/department/budget/me')
+      requireServerSuccess(res.data)
+      return res.data?.data ?? {}
+    },
+  })
+
+  const deptModeLabel =
+    myDeptBudget?.mode === 'equal'
+      ? '成员均分（按天折算）'
+      : myDeptBudget?.mode === 'custom'
+        ? '指定成员封顶 + 其余共享'
+        : '共享总量'
+
   const { data: all, isFetching: allFetching } = useQuery<AllPackData>({
     queryKey: [
       'all-pack-requests',
@@ -628,6 +660,7 @@ export function PackRequestsPage() {
       setReason('')
       await queryClient.invalidateQueries({ queryKey: ['my-pack-requests'] })
       await queryClient.invalidateQueries({ queryKey: ['my-pack-approver'] })
+      await queryClient.invalidateQueries({ queryKey: ['my-department-budget'] })
       if (isAdmin) {
         await queryClient.invalidateQueries({ queryKey: ['all-pack-requests'] })
       }
@@ -705,6 +738,25 @@ export function PackRequestsPage() {
                   剩余：<b className='tabular-nums'>{fmtTokens(mine?.remaining ?? 0)}</b>
                 </span>
               </div>
+
+              {myDeptBudget?.has_department && (
+                <div className='rounded-lg border p-4 text-xs'>
+                  <h3 className='mb-2 text-sm font-semibold'>部门额度（{myDeptBudget.dept_name} · {myDeptBudget.period}）</h3>
+                  <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
+                    <div>分配模式：<b>{deptModeLabel}</b></div>
+                    <div>我的额度：<b>{myDeptBudget.capped ? fmtTokens(myDeptBudget.cap ?? 0) : '共享池'}</b></div>
+                    <div>我已用：<b>{fmtTokens(myDeptBudget.used ?? 0)}</b></div>
+                    <div>我的可用：<b>{fmtTokens(myDeptBudget.my_remaining ?? 0)}</b></div>
+                    <div>部门总额：<b>{fmtTokens(myDeptBudget.total_budget ?? 0)}</b></div>
+                    <div>部门已用：<b>{fmtTokens(myDeptBudget.total_used ?? 0)}</b></div>
+                    <div>部门剩余：<b>{fmtTokens(myDeptBudget.remaining ?? 0)}</b></div>
+                    <div>共享池剩余：<b>{fmtTokens(myDeptBudget.shared_remaining ?? 0)}</b></div>
+                  </div>
+                  <div className='text-muted-foreground mt-2 border-t pt-2'>
+                    扣减顺序：{myDeptBudget.deduction_order || '部门额度优先 → 个人套餐 → 个人叠加包 → 钱包余额；每月 1 日 00:00 重置，不结转'}
+                  </div>
+                </div>
+              )}
 
               <div className='rounded-lg border p-4'>
                 <h3 className='mb-2 text-sm font-semibold'>申请叠加包</h3>
