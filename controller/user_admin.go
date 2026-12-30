@@ -266,6 +266,14 @@ func AdminCreateUser(c *gin.Context) {
 		common.ApiErrorT(c, "密码至少 8 位")
 		return
 	}
+	if payload.DepartmentId > 0 {
+		dept, deptErr := model.GetDepartment(payload.DepartmentId)
+		if deptErr != nil {
+			common.ApiErrorT(c, "部门不存在")
+			return
+		}
+		payload.Department = dept.Name
+	}
 	user := &model.User{
 		Username:     username,
 		DisplayName:  strings.TrimSpace(payload.DisplayName),
