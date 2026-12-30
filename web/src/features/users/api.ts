@@ -10,6 +10,7 @@ export type AdminUser = {
   email: string
   phone: string
   department: string
+  department_id: number
   auto_groups: string[]
   source: string
   pack_total: number
@@ -39,6 +40,7 @@ export type AdminUserListParams = {
   email?: string
   phone?: string
   department?: string
+  department_id?: number
   status?: number
   available?: number
   source?: string

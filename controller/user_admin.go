@@ -24,6 +24,7 @@ type adminUserDTO struct {
 	Email             string   `json:"email"`
 	Phone             string   `json:"phone"`
 	Department        string   `json:"department"`
+	DepartmentId      int      `json:"department_id"`
 	Remark            string   `json:"remark"`
 	AutoGroups        []string `json:"auto_groups"`
 	Source            string   `json:"source"`
@@ -60,6 +61,7 @@ func toAdminUserDTOWithUsage(user *model.User, tokenCount, todayTokens int64) ad
 		Email:         user.Email,
 		Phone:         user.Phone,
 		Department:    user.Department,
+		DepartmentId:  user.DepartmentId,
 		Remark:        user.Remark,
 		AutoGroups:    user.AutoGroupList(),
 		Source:        user.Source,
@@ -91,6 +93,11 @@ func parseAdminUserFilter(c *gin.Context) model.AdminUserFilter {
 		Group:       c.Query("group"),
 		Source:      c.Query("source"),
 		PlanFilter:  c.Query("plan"),
+	}
+	if raw := c.Query("department_id"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			f.DepartmentId = v
+		}
 	}
 	if raw := c.Query("status"); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil {

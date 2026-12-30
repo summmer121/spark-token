@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Clapperboard, Download, Loader2, Play, RefreshCw, Trash2, X } from 'lucide-react'
+import { Clapperboard, Download, Loader2, Maximize2, Minimize2, Play, RefreshCw, Trash2, X } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -130,6 +130,8 @@ export function VideoTest() {
   const [busy, setBusy] = useState(false)
   const [tasks, setTasks] = useState<TaskRow[]>([])
   const [previewTask, setPreviewTask] = useState<TaskRow | null>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const accessToken = useAuthStore((s) => s.auth.accessToken)
   const mediaUrl = useCallback((url: string) => {
     if (!url || !url.startsWith('/api/') || !accessToken) return url
@@ -137,6 +139,33 @@ export function VideoTest() {
   }, [accessToken])
   const polls = useRef(0)
   const timer = useRef<number | null>(null)
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+
+  const toggleFullscreen = () => {
+    const video = videoRef.current
+    if (!video) return
+    if (document.fullscreenElement) {
+      void document.exitFullscreen()
+      return
+    }
+    type IOSVideo = HTMLVideoElement & {
+      webkitEnterFullscreen?: () => void
+      webkitSupportsFullscreen?: boolean
+    }
+    const iosVideo = video as IOSVideo
+    if (video.requestFullscreen) {
+      video.requestFullscreen().catch(() => {
+        if (iosVideo.webkitEnterFullscreen) iosVideo.webkitEnterFullscreen()
+      })
+    } else if (iosVideo.webkitEnterFullscreen) {
+      iosVideo.webkitEnterFullscreen()
+    }
+  }
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
@@ -343,7 +372,7 @@ export function VideoTest() {
   }
 
   return (
-    <div className='flex min-h-0 w-full flex-1 flex-col gap-4 lg:flex-row'>
+    <div className='flex min-h-0 w-full flex-1 flex-col gap-4 overflow-y-auto pb-6 lg:flex-row lg:overflow-visible'>
       <section className='flex w-full shrink-0 flex-col gap-3 lg:w-80'>
         <div className='space-y-1.5'>
           <div className='flex items-baseline justify-between'>
@@ -557,17 +586,31 @@ export function VideoTest() {
           )}
           {videoUrl ? (
             <div className='space-y-2'>
-              <video src={videoUrl} controls playsInline preload='metadata' className='w-full rounded-lg border' />
-              <a
-                href={videoUrl}
-                download={`video-task-${previewTask?.id ?? 'live'}.mp4`}
-                target='_blank'
-                rel='noreferrer'
-                className='inline-flex items-center gap-1 text-xs underline'
-              >
-                <Download className='size-3.5' />
-                {t('Download video')}
-              </a>
+              <video
+                ref={videoRef}
+                src={videoUrl}
+                controls
+                playsInline
+                preload='metadata'
+                style={{ touchAction: 'pan-y' }}
+                className='max-h-[70vh] w-full rounded-lg border bg-black object-contain'
+              />
+              <div className='flex flex-wrap items-center gap-3'>
+                <a
+                  href={videoUrl}
+                  download={`video-task-${previewTask?.id ?? 'live'}.mp4`}
+                  target='_blank'
+                  rel='noreferrer'
+                  className='inline-flex items-center gap-1 text-xs underline'
+                >
+                  <Download className='size-3.5' />
+                  {t('Download video')}
+                </a>
+                <Button size='sm' variant='outline' className='h-7 gap-1 text-xs' onClick={toggleFullscreen}>
+                  {isFullscreen ? <Minimize2 className='size-3.5' /> : <Maximize2 className='size-3.5' />}
+                  {isFullscreen ? '退出全屏' : '全屏预览'}
+                </Button>
+              </div>
             </div>
           ) : (
             <div className='text-muted-foreground flex h-full min-h-64 flex-col items-center justify-center gap-2 text-sm'>

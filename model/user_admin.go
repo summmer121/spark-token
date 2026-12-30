@@ -142,6 +142,7 @@ type AdminUserFilter struct {
 	Email         string
 	Phone         string
 	Department    string
+	DepartmentId  int
 	Group         string
 	Source        string
 	ExcludeLDAP   bool   // LDAP 功能关闭时始终隐藏 source=ldap 用户（CAS/自建仍显示）
@@ -177,6 +178,11 @@ func buildAdminUsersQuery(f AdminUserFilter) *gorm.DB {
 	likeField("email", f.Email)
 	likeField("phone", f.Phone)
 	likeField("department", f.Department)
+	if f.DepartmentId > 0 {
+		if ids, err := DepartmentSubtreeIDs(f.DepartmentId); err == nil && len(ids) > 0 {
+			query = query.Where("department_id IN ?", ids)
+		}
+	}
 	if f.Status != nil {
 		query = query.Where("status = ?", *f.Status)
 	}

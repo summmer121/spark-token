@@ -230,6 +230,22 @@ func VisibleDepartments(userId int) ([]Department, error) {
 	return out, nil
 }
 
+// DepartmentSubtreeIDs 返回部门及所有下级部门 ID。
+func DepartmentSubtreeIDs(deptId int) ([]int, error) {
+	dept, err := GetDepartment(deptId)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int
+	if err := DB.Model(&Department{}).Where("path LIKE ?", dept.Path+"%").Pluck("id", &ids).Error; err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		ids = []int{dept.Id}
+	}
+	return ids, nil
+}
+
 // DepartmentSubtreeUsedTokens 统计部门及下级累计使用 token。
 func DepartmentSubtreeUsedTokens(dept *Department) int64 {
 	if dept == nil {

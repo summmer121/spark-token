@@ -2,6 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { confirmDialog } from '@/components/confirm-dialog-service'
 import { useNavigate } from '@tanstack/react-router'
 import {
+  Building2,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Loader2,
   Lock,
@@ -51,6 +54,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { CopyConnectionDialog } from '@/features/keys/components/dialogs/copy-connection-dialog'
 import { resolveApiKeyModels } from '@/features/keys/lib/api-key-models'
+import { api } from '@/lib/api'
 import { getServerAddress } from '@/lib/server-address'
 
 import {
@@ -299,6 +303,9 @@ export function UsersPage() {
   const [usernameFilter, setUsernameFilter] = useState('')
   const [displayNameFilter, setDisplayNameFilter] = useState('')
   const [deptFilter, setDeptFilter] = useState('')
+  const [orgDeptId, setOrgDeptId] = useState(0)
+  const [orgExpanded, setOrgExpanded] = useState<Set<number>>(new Set())
+  const orgExpandedInit = useRef(false)
   const [emailFilter, setEmailFilter] = useState('')
   const [phoneFilter, setPhoneFilter] = useState('')
   const [accountStatusFilter, setAccountStatusFilter] = useState<string>('')
@@ -413,12 +420,38 @@ export function UsersPage() {
     staleTime: 60_000,
   })
 
+  type OrgDept = { id: number; name: string; parent_id: number; path: string; member_count: number }
+  const { data: orgDepartments = [] } = useQuery({
+    queryKey: ['admin-departments'],
+    queryFn: async () => {
+      const res = await api.get<{ success: boolean; data?: OrgDept[] }>('/api/department/tree')
+      return res.data.data ?? []
+    },
+    staleTime: 30_000,
+  })
+  const orgChildren = useMemo(() => {
+    const map = new Map<number, OrgDept[]>()
+    for (const d of orgDepartments) {
+      const key = d.parent_id || 0
+      const list = map.get(key) ?? []
+      list.push(d)
+      map.set(key, list)
+    }
+    return map
+  }, [orgDepartments])
+  useEffect(() => {
+    if (orgExpandedInit.current || orgDepartments.length === 0) return
+    orgExpandedInit.current = true
+    setOrgExpanded(new Set(orgDepartments.map((d) => d.id)))
+  }, [orgDepartments])
+
   const filterParams = useMemo(
     () => ({
       keyword: keyword.trim() || undefined,
       username: usernameFilter.trim() || undefined,
       display_name: displayNameFilter.trim() || undefined,
       department: deptFilter.trim() || undefined,
+      department_id: orgDeptId || undefined,
       email: emailFilter.trim() || undefined,
       phone: phoneFilter.trim() || undefined,
       available: statusFilter === '' ? undefined : Number(statusFilter),
@@ -463,6 +496,7 @@ export function UsersPage() {
     usernameFilter.trim(),
     displayNameFilter.trim(),
     deptFilter.trim(),
+    orgDeptId || '',
     emailFilter.trim(),
     phoneFilter.trim(),
     statusFilter,
@@ -481,6 +515,7 @@ export function UsersPage() {
     setUsernameFilter('')
     setDisplayNameFilter('')
     setDeptFilter('')
+    setOrgDeptId(0)
     setEmailFilter('')
     setPhoneFilter('')
     setStatusFilter('')
@@ -504,6 +539,7 @@ export function UsersPage() {
       usernameFilter,
       displayNameFilter,
       deptFilter,
+      orgDeptId,
       emailFilter,
       phoneFilter,
       statusFilter,
@@ -539,6 +575,7 @@ export function UsersPage() {
     usernameFilter,
     displayNameFilter,
     deptFilter,
+    orgDeptId,
     emailFilter,
     phoneFilter,
     statusFilter,
@@ -1535,11 +1572,89 @@ export function UsersPage() {
 
   const groups = editing?.auto_groups ?? []
 
+  const toggleOrgDept = (id: number) => {
+    setOrgExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const renderOrgNodes = (parentId: number, depth: number): ReactNode =>
+    (orgChildren.get(parentId) ?? []).map((d) => {
+      const children = orgChildren.get(d.id) ?? []
+      const expanded = orgExpanded.has(d.id)
+      return (
+        <div key={d.id}>
+          <div
+            className={`flex items-center gap-0.5 rounded-md py-0.5 pr-1 text-xs ${
+              orgDeptId === d.id ? 'bg-primary/10 text-primary' : 'hover:bg-muted'
+            }`}
+            style={{ paddingLeft: 4 + depth * 14 }}
+          >
+            {children.length > 0 ? (
+              <button
+                type='button'
+                className='hover:bg-background rounded p-0.5'
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleOrgDept(d.id)
+                }}
+              >
+                {expanded ? <ChevronDown className='size-3.5' /> : <ChevronRight className='size-3.5' />}
+              </button>
+            ) : (
+              <span className='inline-block w-[18px]' />
+            )}
+            <button
+              type='button'
+              className='min-w-0 flex-1 truncate text-left'
+              onClick={() => {
+                setOrgDeptId(d.id)
+                setPage(1)
+              }}
+            >
+              {d.name}
+            </button>
+            <span className='text-muted-foreground shrink-0 text-[10px]'>{d.member_count}</span>
+          </div>
+          {expanded && renderOrgNodes(d.id, depth + 1)}
+        </div>
+      )
+    })
+
   return (
     <>
       <SectionPageLayout>
         <SectionPageLayout.Title>用户管理</SectionPageLayout.Title>
         <SectionPageLayout.Content>
+          <div className='flex flex-col gap-3 lg:flex-row'>
+            <aside className='bg-card h-fit w-full shrink-0 rounded-lg border p-2 lg:w-56'>
+              <div className='mb-2 flex items-center gap-1.5 px-1 text-xs font-semibold'>
+                <Building2 className='size-3.5' />
+                部门组织架构
+              </div>
+              <button
+                type='button'
+                onClick={() => {
+                  setOrgDeptId(0)
+                  setPage(1)
+                }}
+                className={`mb-1 flex w-full items-center justify-between rounded-md px-2 py-1 text-xs ${
+                  orgDeptId === 0 ? 'bg-primary/10 text-primary' : 'hover:bg-muted'
+                }`}
+              >
+                <span>全部用户</span>
+                <span className='text-muted-foreground text-[10px]'>{total}</span>
+              </button>
+              {orgDepartments.length === 0 ? (
+                <div className='text-muted-foreground px-2 py-3 text-center text-[11px]'>暂无部门</div>
+              ) : (
+                <div className='max-h-[60vh] overflow-auto'>{renderOrgNodes(0, 0)}</div>
+              )}
+            </aside>
+            <div className='min-w-0 flex-1'>
           <div className='mb-3 flex flex-wrap items-center gap-2'>
             <input
               value={keyword}
@@ -1854,6 +1969,8 @@ export function UsersPage() {
                 跳转
               </Button>
             </span>
+          </div>
+            </div>
           </div>
         </SectionPageLayout.Content>
       </SectionPageLayout>
