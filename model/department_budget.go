@@ -674,7 +674,7 @@ func TransferDepartmentBudget(parentId, childId int, transferType string, amount
 	if err != nil || childPeriod == nil {
 		return err
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
+	err = DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&DepartmentBudgetGrant{
 			DeptId: parentId, Period: parentPeriod.Period, SourceType: DeptGrantTransferOut,
 			Amount: -amount, Note: "单次下发子部门「" + child.Name + "」" + note, CreatedBy: operator, CreatedAt: now,
@@ -687,10 +687,14 @@ func TransferDepartmentBudget(parentId, childId int, transferType string, amount
 		}).Error; err != nil {
 			return err
 		}
-		if normalizeDeptBudgetMode(childPeriod.Mode) == DeptBudgetModeEqual {
-			_, startAt, _, daysInMonth, _ := DeptBudgetCurrentPeriod(now)
-			_ = SyncEqualDepartmentAllocations(childId, childPeriod.Period, now, daysInMonth, startAt)
-		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if normalizeDeptBudgetMode(childPeriod.Mode) == DeptBudgetModeEqual {
+		_, startAt, _, daysInMonth, _ := DeptBudgetCurrentPeriod(now)
+		_ = SyncEqualDepartmentAllocations(childId, childPeriod.Period, now, daysInMonth, startAt)
+	}
+	return nil
 }
