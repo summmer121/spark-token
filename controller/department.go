@@ -361,6 +361,7 @@ func DepartmentPackRequests(c *gin.Context) {
 		Status           int    `json:"status"`
 		ReviewNote       string `json:"review_note"`
 		ReviewerId       int    `json:"reviewer_id"`
+		ReviewerName     string `json:"reviewer_name"`
 		ApproverDeptId   int    `json:"approver_dept_id"`
 		ApproverUserId   int    `json:"approver_user_id"`
 		ApproverDeptName string `json:"approver_dept_name"`
@@ -400,6 +401,19 @@ func DepartmentPackRequests(c *gin.Context) {
 				}
 			}
 			rows[i].ApproverUserName = userNameMap[rows[i].ApproverUserId]
+		}
+		if rows[i].ReviewerId > 0 {
+			if _, ok := userNameMap[rows[i].ReviewerId]; !ok {
+				var u model.User
+				if err := model.DB.Select("id", "username", "display_name").First(&u, rows[i].ReviewerId).Error; err == nil {
+					name := u.Username
+					if u.DisplayName != "" {
+						name = u.DisplayName
+					}
+					userNameMap[rows[i].ReviewerId] = name
+				}
+			}
+			rows[i].ReviewerName = userNameMap[rows[i].ReviewerId]
 		}
 		if rows[i].ApproverDeptId <= 0 {
 			rows[i].ApproverDeptName = "平台管理员"

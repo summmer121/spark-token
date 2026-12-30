@@ -133,3 +133,8 @@ func reviewPackRequest(c *gin.Context, approve bool) {
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": req})
 }
+
+// GetMyPackApprover 普通用户提交申请前查看当前审批路由。
+func GetMyPackApprover(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": model.PackApproverDisplay(c.GetInt("id"))})
+}

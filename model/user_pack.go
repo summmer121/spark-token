@@ -35,6 +35,7 @@ type UserPackRequest struct {
 	Username         string `json:"username" gorm:"-"`
 	ApproverDeptName string `json:"approver_dept_name" gorm:"-"`
 	ApproverUserName string `json:"approver_user_name" gorm:"-"`
+	ReviewerName     string `json:"reviewer_name" gorm:"-"`
 }
 
 // PackApprover 申请审批路由结果：最近一层设置了管理员的部门；都没有则为平台管理员。
@@ -115,6 +116,10 @@ func enrichPackRequests(list []*UserPackRequest) {
 			seenU[r.ApproverUserId] = true
 			userIds = append(userIds, r.ApproverUserId)
 		}
+		if r.ReviewerId > 0 && !seenU[r.ReviewerId] {
+			seenU[r.ReviewerId] = true
+			userIds = append(userIds, r.ReviewerId)
+		}
 	}
 	deptNames := map[int]string{}
 	if len(deptIds) > 0 {
@@ -135,6 +140,7 @@ func enrichPackRequests(list []*UserPackRequest) {
 	for _, r := range list {
 		r.ApproverDeptName = deptNames[r.ApproverDeptId]
 		r.ApproverUserName = userNames[r.ApproverUserId]
+		r.ReviewerName = userNames[r.ReviewerId]
 		if r.ApproverDeptId <= 0 {
 			r.ApproverDeptName = "平台管理员"
 		}
@@ -394,4 +400,19 @@ func RecordUserPackUsageWithFixedPrice(userId, promptTokens, completionTokens, c
 		return
 	}
 	ConsumeUserPack(userId, weighted)
+}
+
+// PackApproverDisplay 返回审批路由的展示结构。
+func PackApproverDisplay(userId int) map[string]any {
+	p := ResolvePackApprover(userId)
+	deptName := p.DeptName
+	if p.DeptId <= 0 || deptName == "" {
+		deptName = "平台管理员"
+	}
+	return map[string]any{
+		"dept_id":   p.DeptId,
+		"dept_name": deptName,
+		"user_id":   p.UserId,
+		"user_name": p.UserName,
+	}
 }

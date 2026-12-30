@@ -25,6 +25,7 @@ import {
   sanitizeAuthRedirect,
 } from '@/features/auth/lib/auth-redirect'
 import { applyAuthBundle, isAuthBundle } from '@/lib/api'
+import { safeHomeForRole } from '@/lib/role-home'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { useAuthStore, type AuthBundle } from '@/stores/auth-store'
 
@@ -66,9 +67,10 @@ export function useAuthRedirect() {
       }
 
       const role = useAuthStore.getState().auth.user?.role ?? 0
-      const defaultPath = role >= 10 ? '/dashboard/models' : '/my-usage'
-      const targetPath =
-        sanitizeAuthRedirect(redirectTo, window.location.origin) ?? defaultPath
+      const targetPath = safeHomeForRole(
+        role,
+        sanitizeAuthRedirect(redirectTo, window.location.origin)
+      )
       await navigate({ href: targetPath, replace: true })
     },
     [navigate, sessionID]

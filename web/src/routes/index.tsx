@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
 import { resolveAuthentication } from '@/lib/auth-session'
+import { defaultHomePath } from '@/lib/role-home'
+import { useAuthStore } from '@/stores/auth-store'
 
 /**
  * The root is not a landing page: this deployment is a single administrator's
@@ -37,11 +39,8 @@ export const Route = createFileRoute('/')({
       })
     }
     if (outcome.kind === 'authenticated') {
-      throw redirect({
-        to: '/dashboard/$section',
-        params: { section: 'models' },
-        replace: true,
-      })
+      const role = useAuthStore.getState().auth.user?.role ?? 0
+      throw redirect({ href: defaultHomePath(role), replace: true })
     }
     throw redirect({ to: '/sign-in', replace: true })
   },

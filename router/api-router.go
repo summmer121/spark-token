@@ -176,6 +176,7 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			packRoute.POST("/create", controller.CreateUserPackRequest)
 			packRoute.GET("/my", controller.ListMyPackRequests)
+			packRoute.GET("/approver", controller.GetMyPackApprover)
 			packRoute.GET("/list", middleware.AdminAuth(), controller.AdminListPackRequests)
 			packRoute.POST("/:id/approve", middleware.AdminAuth(), controller.AdminApprovePackRequest)
 			packRoute.POST("/:id/reject", middleware.AdminAuth(), controller.AdminRejectPackRequest)

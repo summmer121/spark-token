@@ -35,6 +35,7 @@ type PackRequest = {
   approver_user_id?: number
   approver_dept_name?: string
   approver_user_name?: string
+  reviewer_name?: string
   username?: string
 }
 
@@ -45,6 +46,21 @@ function approverLabel(req: PackRequest): string {
       : req.approver_user_name
   }
   return req.approver_dept_name || '平台管理员'
+}
+
+function actualApproverLabel(req: PackRequest): string {
+  if (req.status !== 0 && req.reviewer_name) return req.reviewer_name
+  return approverLabel(req)
+}
+
+function progressSummary(req: PackRequest): { step: string; detail: string } {
+  if (req.status === 1) {
+    return { step: '第 3/3 步 · 已完成', detail: '审批通过，额度已到账' }
+  }
+  if (req.status === 2) {
+    return { step: '已结束 · 未通过', detail: '申请被拒绝' }
+  }
+  return { step: '第 2/3 步 · 待审批', detail: `等待 ${approverLabel(req)} 审批` }
 }
 
 type MyPackData = {
@@ -215,12 +231,27 @@ function PackRequestsTable(props: {
       },
       {
         id: 'approver',
-        header: props.isAdmin ? '审批人' : '审批路由',
-        size: 170,
-        meta: { label: props.isAdmin ? '审批人' : '审批路由' },
+        header: '审批人',
+        size: 160,
+        meta: { label: '审批人' },
         cell: ({ row }) => (
-          <span className='text-xs whitespace-normal break-words'>{approverLabel(row.original)}</span>
+          <span className='text-xs whitespace-normal break-words'>{actualApproverLabel(row.original)}</span>
         ),
+      },
+      {
+        id: 'progress',
+        header: '审批进度',
+        size: 210,
+        meta: { label: '审批进度' },
+        cell: ({ row }) => {
+          const p = progressSummary(row.original)
+          return (
+            <div className='flex flex-col gap-0.5 text-[11px]'>
+              <span className='font-medium'>{p.step}</span>
+              <span className='text-muted-foreground whitespace-normal break-words'>{p.detail}</span>
+            </div>
+          )
+        },
       },
       {
         id: 'status',
@@ -454,6 +485,25 @@ export function PackRequestsPage() {
     },
   })
 
+  const { data: packApprover } = useQuery<{
+    dept_id: number
+    dept_name: string
+    user_id: number
+    user_name: string
+  }>({
+    queryKey: ['my-pack-approver'],
+    enabled: !isAdmin,
+    queryFn: async () => {
+      const res = await api.get('/api/pack-request/approver')
+      requireServerSuccess(res.data)
+      return res.data?.data ?? { dept_id: 0, dept_name: '平台管理员', user_id: 0, user_name: '' }
+    },
+  })
+
+  const packApproverLabel = packApprover?.user_name
+    ? `${packApprover.user_name}${packApprover.dept_name ? `（${packApprover.dept_name}）` : ''}`
+    : packApprover?.dept_name || '平台管理员'
+
   const { data: all, isFetching: allFetching } = useQuery<AllPackData>({
     queryKey: [
       'all-pack-requests',
@@ -501,6 +551,7 @@ export function PackRequestsPage() {
       setAmount('')
       setReason('')
       await queryClient.invalidateQueries({ queryKey: ['my-pack-requests'] })
+      await queryClient.invalidateQueries({ queryKey: ['my-pack-approver'] })
       if (isAdmin) {
         await queryClient.invalidateQueries({ queryKey: ['all-pack-requests'] })
       }
@@ -581,6 +632,15 @@ export function PackRequestsPage() {
 
               <div className='rounded-lg border p-4'>
                 <h3 className='mb-2 text-sm font-semibold'>申请叠加包</h3>
+                <div className='bg-muted/40 mb-3 rounded-md border px-3 py-2 text-xs'>
+                  <div>
+                    当前审批人：<b>{packApproverLabel}</b>
+                    {packApprover?.dept_id ? `（${packApprover.dept_name}）` : ''}
+                  </div>
+                  <div className='text-muted-foreground mt-0.5'>
+                    审批流程：提交申请 → 对应部门管理员审批 → 额度到账；当前为第 1/3 步（待提交）
+                  </div>
+                </div>
                 <div className='flex flex-wrap gap-2'>
                   <input
                     className={`${fieldClass} w-48`}
