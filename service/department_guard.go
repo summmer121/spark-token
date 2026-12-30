@@ -70,16 +70,12 @@ func TryUseDepartmentBudget(c *gin.Context, relayInfo *relaycommon.RelayInfo, es
 	if estimateTokens <= 0 {
 		estimateTokens = 1
 	}
-	deptId, _, _, avail, _, ok := model.DepartmentBudgetAvailability(relayInfo.UserId, common.GetTimestamp())
-	if !ok || deptId <= 0 || avail <= 0 {
+	deptId, avail, ok := model.DepartmentBudgetAvailableForRequest(relayInfo.UserId, common.GetTimestamp())
+	if !ok || deptId <= 0 || avail < estimateTokens {
 		return false
 	}
 	deptKey := fmt.Sprintf("dept-budget:%d", deptId)
 	memberKey := fmt.Sprintf("dept-budget-member:%d", relayInfo.UserId)
-	reserved := model.ReservedBudget(deptKey) + model.ReservedBudget(memberKey)
-	if avail-reserved < estimateTokens {
-		return false
-	}
 	addRequestReservation(c, deptKey, estimateTokens)
 	addRequestReservation(c, memberKey, estimateTokens)
 	common.SetContextKey(c, constant.ContextKeyDeptBudgetPaid, true)

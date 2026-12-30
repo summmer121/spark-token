@@ -176,6 +176,10 @@ func ensureDeptBudgetPeriod(deptId int, now int64, depth int) (*DepartmentBudget
 					DeptId: rule.ChildDeptId, Period: childPeriod.Period, SourceType: DeptGrantParentMonthly,
 					Amount: rule.Amount, Note: "上级部门下发包月额度：" + dept.Name, ParentDeptId: deptId, CreatedAt: now,
 				}).Error
+				if normalizeDeptBudgetMode(childPeriod.Mode) == DeptBudgetModeEqual {
+					_, cStart, _, cDays, _ := DeptBudgetCurrentPeriod(now)
+					_ = SyncEqualDepartmentAllocations(rule.ChildDeptId, childPeriod.Period, now, cDays, cStart)
+				}
 			}
 		}
 	}
@@ -327,6 +331,22 @@ func EnsureDepartmentMemberAllocation(deptId int, period, mode string, userId in
 	return &alloc
 }
 
+func deptCustomReserved(deptId int, period string) int64 {
+	members := deptBudgetMembers(deptId)
+	if len(members) == 0 {
+		return 0
+	}
+	ids := make([]int, 0, len(members))
+	for i := range members {
+		ids = append(ids, members[i].Id)
+	}
+	var reserved int64
+	DB.Model(&DepartmentMemberAllocation{}).
+		Where("dept_id = ? AND period = ? AND allocation_type = ? AND user_id IN ?", deptId, period, DeptBudgetModeCustom, ids).
+		Select("COALESCE(SUM(CASE WHEN cap > used THEN cap - used ELSE 0 END),0)").Scan(&reserved)
+	return reserved
+}
+
 // DepartmentBudgetAvailability 返回成员当前可用部门额度及相关信息。
 func DepartmentBudgetAvailability(userId int, now int64) (deptId int, period string, mode string, available int64, alloc *DepartmentMemberAllocation, ok bool) {
 	if userId <= 0 {
@@ -361,11 +381,7 @@ func DepartmentBudgetAvailability(userId int, now int64) (deptId int, period str
 				available = remaining
 			}
 		} else {
-			var customReserved int64
-			DB.Model(&DepartmentMemberAllocation{}).
-				Where("dept_id = ? AND period = ? AND allocation_type = ?", deptID, p.Period, DeptBudgetModeCustom).
-				Select("COALESCE(SUM(CASE WHEN cap > used THEN cap - used ELSE 0 END),0)").Scan(&customReserved)
-			available = remaining - customReserved
+			available = remaining - deptCustomReserved(deptID, p.Period)
 		}
 	}
 	if available < 0 {
@@ -385,7 +401,8 @@ func HasDepartmentBudgetConfig(userId int) bool {
 	}
 	var cfg DepartmentBudgetConfig
 	if err := DB.First(&cfg, deptID).Error; err == nil {
-		return cfg.MonthlyAmount > 0 || cfg.Mode != "" && cfg.Mode != DeptBudgetModeShared
+		// 只要保存过部门额度配置就视为启用新预算体系，避免 0 额度时回落到旧硬上限。
+		return true
 	}
 	var cnt int64
 	DB.Model(&DepartmentBudgetGrant{}).Where("dept_id = ?", deptID).Count(&cnt)
@@ -434,9 +451,12 @@ func RecordDepartmentBudgetUsage(userId int, tokens int64, quota int, fixedPrice
 		remaining -= take
 	}
 	if remaining > 0 {
-		// 预估值偏低导致的最后一笔超支：记到第一笔正额度，下一次请求会被拦截或降级。
-		DB.Model(&DepartmentBudgetGrant{}).Where("dept_id = ? AND period = ? AND amount > 0", deptID, p.Period).
-			UpdateColumn("used", gorm.Expr("used + ?", remaining))
+		// 预估值偏低导致的最后一笔超支：只记到第一笔正额度，下一次请求会被拦截或降级。
+		var first DepartmentBudgetGrant
+		if err := DB.Where("dept_id = ? AND period = ? AND amount > 0", deptID, p.Period).Order("id asc").First(&first).Error; err == nil {
+			DB.Model(&DepartmentBudgetGrant{}).Where("id = ?", first.Id).
+				UpdateColumn("used", gorm.Expr("used + ?", remaining))
+		}
 	}
 	mode := normalizeDeptBudgetMode(p.Mode)
 	alloc := EnsureDepartmentMemberAllocation(deptID, p.Period, mode, userId, now)
@@ -488,35 +508,105 @@ func SaveDepartmentBudgetConfig(deptId int, monthly int64, mode string, operator
 		return err
 	}
 	oldCfg := getDeptBudgetConfig(deptId)
-	cfg := DepartmentBudgetConfig{DeptId: deptId, MonthlyAmount: monthly, Mode: mode, UpdatedBy: operator, UpdatedAt: now}
-	if err := DB.Save(&cfg).Error; err != nil {
-		return err
-	}
 	diff := monthly - oldCfg.MonthlyAmount
 	if diff != 0 {
-		var total int64
+		var total, used int64
 		DB.Model(&DepartmentBudgetGrant{}).Where("dept_id = ? AND period = ?", deptId, p.Period).
 			Select("COALESCE(SUM(amount),0)").Scan(&total)
+		DB.Model(&DepartmentBudgetGrant{}).Where("dept_id = ? AND period = ?", deptId, p.Period).
+			Select("COALESCE(SUM(used),0)").Scan(&used)
 		if total+diff < 0 {
-			return errors.New("当前周期已使用额度，不能将包月额度降到负数余额")
+			return errors.New("当前周期额度余额不足，不能将包月额度下调到负数")
 		}
-		_ = DB.Create(&DepartmentBudgetGrant{
-			DeptId: deptId, Period: p.Period, SourceType: DeptGrantAdjustment,
-			Amount: diff, Note: "包月额度调整", CreatedBy: operator, CreatedAt: now,
-		}).Error
+		if total+diff < used {
+			return fmt.Errorf("当前周期已使用 %d tokens，包月调整后总额度 %d 不能低于已用量", used, total+diff)
+		}
 	}
-	_ = DB.Model(&DepartmentBudgetPeriod{}).Where("id = ?", p.Id).
-		Updates(map[string]any{"mode": mode, "monthly_amount": monthly}).Error
-	if mode == DeptBudgetModeEqual {
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		cfg := DepartmentBudgetConfig{DeptId: deptId, MonthlyAmount: monthly, Mode: mode, UpdatedBy: operator, UpdatedAt: now}
+		if err := tx.Save(&cfg).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&DepartmentBudgetPeriod{}).Where("id = ?", p.Id).
+			Updates(map[string]any{"mode": mode, "monthly_amount": monthly}).Error; err != nil {
+			return err
+		}
+		if diff != 0 {
+			source := DeptGrantAdjustment
+			if oldCfg.MonthlyAmount == 0 && monthly > 0 {
+				source = DeptGrantMonthly
+			}
+			if err := tx.Create(&DepartmentBudgetGrant{
+				DeptId: deptId, Period: p.Period, SourceType: source,
+				Amount: diff, Note: "包月额度调整", CreatedBy: operator, CreatedAt: now,
+			}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	switch mode {
+	case DeptBudgetModeEqual:
 		_, startAt, _, daysInMonth, _ := DeptBudgetCurrentPeriod(now)
 		_ = SyncEqualDepartmentAllocations(deptId, p.Period, now, daysInMonth, startAt)
-	} else if mode == DeptBudgetModeCustom {
-		// 切换到自定义模式时，保留已有 custom 行；其余成员按共享池处理。
+	case DeptBudgetModeCustom:
+		// 切换到自定义模式时，旧的均分/共享记录回到共享池；保留已有 custom 行。
 		_ = DB.Model(&DepartmentMemberAllocation{}).
 			Where("dept_id = ? AND period = ? AND allocation_type = ?", deptId, p.Period, DeptBudgetModeEqual).
-			Updates(map[string]any{"allocation_type": "shared", "cap": 0}).Error
+			Updates(map[string]any{"allocation_type": "shared", "cap": 0, "updated_at": now}).Error
+	case DeptBudgetModeShared:
+		// 切回全员共享时清空所有个人封顶，避免旧上限残留。
+		_ = DB.Model(&DepartmentMemberAllocation{}).
+			Where("dept_id = ? AND period = ?", deptId, p.Period).
+			Updates(map[string]any{"allocation_type": "shared", "cap": 0, "updated_at": now}).Error
 	}
 	return nil
+}
+
+// DepartmentBudgetAvailableForRequest 计算扣减在途预占后的实际可申请额度（按部门池与成员上限分别校验）。
+func DepartmentBudgetAvailableForRequest(userId int, now int64) (int, int64, bool) {
+	deptID, period, mode, _, alloc, ok := DepartmentBudgetAvailability(userId, now)
+	if !ok || deptID <= 0 {
+		return 0, 0, false
+	}
+	remaining := deptBudgetRemaining(deptID, period)
+	deptReserved := ReservedBudget(fmt.Sprintf("dept-budget:%d", deptID))
+	memberReserved := ReservedBudget(fmt.Sprintf("dept-budget-member:%d", userId))
+	var available int64
+	switch mode {
+	case DeptBudgetModeEqual:
+		capAvail := int64(0)
+		if alloc != nil {
+			capAvail = alloc.Cap - alloc.Used - memberReserved
+		}
+		poolAvail := remaining - deptReserved
+		if capAvail < poolAvail {
+			available = capAvail
+		} else {
+			available = poolAvail
+		}
+	case DeptBudgetModeCustom:
+		if alloc != nil && alloc.AllocationType == DeptBudgetModeCustom {
+			capAvail := alloc.Cap - alloc.Used - memberReserved
+			poolAvail := remaining - deptReserved
+			if capAvail < poolAvail {
+				available = capAvail
+			} else {
+				available = poolAvail
+			}
+		} else {
+			available = remaining - deptCustomReserved(deptID, period) - deptReserved
+		}
+	default:
+		available = remaining - deptReserved
+	}
+	if available < 0 {
+		available = 0
+	}
+	return deptID, available, true
 }
 
 type DeptMemberCapInput struct {
@@ -607,11 +697,15 @@ func SetDepartmentMemberCaps(deptId int, caps []DeptMemberCapInput, operator int
 		return err
 	}
 	var cfg DepartmentBudgetConfig
-	if DB.First(&cfg, deptId).Error == nil {
+	if err := DB.First(&cfg, deptId).Error; err == nil {
 		cfg.Mode = DeptBudgetModeCustom
 		cfg.UpdatedAt = now
 		cfg.UpdatedBy = operator
 		_ = DB.Save(&cfg).Error
+	} else {
+		_ = DB.Create(&DepartmentBudgetConfig{
+			DeptId: deptId, Mode: DeptBudgetModeCustom, UpdatedAt: now, UpdatedBy: operator,
+		}).Error
 	}
 	return nil
 }
@@ -656,7 +750,10 @@ func TransferDepartmentBudget(parentId, childId int, transferType string, amount
 		DB.Model(&DepartmentBudgetTransferRule{}).
 			Where("parent_dept_id = ? AND active = ? AND transfer_type = ?", parentId, true, "monthly").
 			Select("COALESCE(SUM(amount),0)").Scan(&existingSum)
-		if parentCfg.MonthlyAmount > 0 && existingSum+amount > parentCfg.MonthlyAmount {
+		if parentCfg.MonthlyAmount <= 0 {
+			return errors.New("父部门未设置包月额度，无法配置包月下发")
+		}
+		if existingSum+amount > parentCfg.MonthlyAmount {
 			return fmt.Errorf("包月下发合计超过父部门包月额度 %d", parentCfg.MonthlyAmount)
 		}
 		rule := &DepartmentBudgetTransferRule{

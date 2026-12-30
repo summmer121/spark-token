@@ -154,6 +154,13 @@ export function DepartmentBudgetPanel({
   }, [openSettingsSignal])
 
   useEffect(() => {
+    setSettingsOpen(false)
+    setGrantOpen(false)
+    setTransferOpen(false)
+    setDetailOpen(false)
+  }, [deptId])
+
+  useEffect(() => {
     if (children.some((c) => c.id === childId)) return
     setChildId(children[0]?.id ?? 0)
   }, [children, childId])
@@ -179,6 +186,16 @@ export function DepartmentBudgetPanel({
       toast.error('请输入有效的每月额度')
       return
     }
+    const customItems = (summary.members || [])
+      .map((m) => ({ user_id: m.user_id, cap: Math.max(0, Number(caps[m.user_id] || 0)) }))
+      .filter((x) => x.cap > 0)
+    if (mode === 'custom') {
+      const sumCaps = customItems.reduce((acc, x) => acc + x.cap, 0)
+      if (sumCaps > summary.total_budget) {
+        toast.error(`成员个人上限合计 ${fmtTokens(sumCaps)} 超过本月总额度 ${fmtTokens(summary.total_budget)}`)
+        return
+      }
+    }
     setBusy(true)
     try {
       let data = await post('/api/department/budget/config', {
@@ -187,10 +204,7 @@ export function DepartmentBudgetPanel({
         mode,
       })
       if (mode === 'custom') {
-        const items = (summary.members || [])
-          .map((m) => ({ user_id: m.user_id, cap: Math.max(0, Number(caps[m.user_id] || 0)) }))
-          .filter((x) => x.cap > 0)
-        data = await post('/api/department/budget/member-caps', { dept_id: deptId, caps: items })
+        data = await post('/api/department/budget/member-caps', { dept_id: deptId, caps: customItems })
       }
       await refreshAfter(data)
       toast.success('部门额度设置已保存')
