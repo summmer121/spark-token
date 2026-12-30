@@ -102,6 +102,7 @@ export type AdminUserPayload = {
   email?: string
   phone?: string
   department?: string
+  department_id?: number
   auto_groups?: string[]
   role?: number
   status?: number
@@ -392,4 +393,14 @@ export async function updateLdapSyncConfig(schedule: LdapSyncSchedule) {
   const res = await api.post('/api/user/admin/ldap-sync-config', { schedule })
   const body = res.data
   if (!body?.success) throw new Error(body?.message || '保存 LDAP 同步周期失败')
+}
+
+export async function bulkSetAdminUserDepartment(userIds: number[], departmentId: number) {
+  const res = await api.post('/api/user/admin/bulk-department', {
+    user_ids: userIds,
+    department_id: departmentId,
+  })
+  const body = res.data
+  if (!body?.success) throw new Error(body?.message || '移动部门失败')
+  return body.data as { updated: number }
 }

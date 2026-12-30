@@ -155,6 +155,7 @@ func SetApiRouter(router *gin.Engine) {
 			adminUserRoute.PUT("/login-access", controller.AdminSetUserLoginAccess)
 			adminUserRoute.POST("/bulk-groups", controller.AdminBulkSetUserGroups)
 			adminUserRoute.POST("/bulk-login-access", controller.AdminBulkSetUserLoginAccess)
+			adminUserRoute.POST("/bulk-department", controller.AdminBulkSetUserDepartment)
 			adminUserRoute.POST("/migrate-keys", controller.AdminMigrateKeys)
 		}
 

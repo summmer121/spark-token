@@ -347,6 +347,11 @@ func AdminUpdateUser(c *gin.Context) {
 	user.Department = strings.TrimSpace(payload.Department)
 	if payload.DepartmentId != nil {
 		user.DepartmentId = *payload.DepartmentId
+		if user.DepartmentId > 0 {
+			if dept, deptErr := model.GetDepartment(user.DepartmentId); deptErr == nil {
+				user.Department = dept.Name
+			}
+		}
 	}
 	if payload.Remark != nil {
 		user.Remark = *payload.Remark
@@ -908,4 +913,41 @@ func AdminBulkSetUserLoginAccess(c *gin.Context) {
 		updated++
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": gin.H{"updated": updated, "skipped": skipped}})
+}
+
+type adminBulkDepartmentPayload struct {
+	UserIds      []int `json:"user_ids"`
+	DepartmentId int   `json:"department_id"`
+}
+
+// AdminBulkSetUserDepartment 批量移动用户到部门（department_id=0 移出部门）。
+func AdminBulkSetUserDepartment(c *gin.Context) {
+	var payload adminBulkDepartmentPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		common.ApiErrorT(c, "参数不合法")
+		return
+	}
+	if len(payload.UserIds) == 0 {
+		common.ApiErrorT(c, "请选择用户")
+		return
+	}
+	deptName := ""
+	if payload.DepartmentId > 0 {
+		dept, err := model.GetDepartment(payload.DepartmentId)
+		if err != nil {
+			common.ApiErrorT(c, "部门不存在")
+			return
+		}
+		deptName = dept.Name
+	}
+	if payload.DepartmentId < 0 {
+		common.ApiErrorT(c, "无效的部门")
+		return
+	}
+	count, err := model.BulkSetUserDepartment(payload.UserIds, payload.DepartmentId, deptName)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "", "data": gin.H{"updated": count}})
 }

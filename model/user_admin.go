@@ -717,3 +717,28 @@ func DisableUserByExternalSync(userId int, reason string) error {
 	_, _ = RevokeAllUserSessions(userId, reason)
 	return nil
 }
+
+// BulkSetUserDepartment 批量把普通用户移动到部门（deptId=0 表示移出部门）。
+func BulkSetUserDepartment(userIds []int, deptId int, deptName string) (int64, error) {
+	if len(userIds) == 0 {
+		return 0, nil
+	}
+	var ids []int
+	if err := DB.Model(&User{}).Where("id IN ? AND role < ?", userIds, common.RoleAdminUser).Pluck("id", &ids).Error; err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	res := DB.Model(&User{}).Where("id IN ?", ids).Updates(map[string]any{
+		"department_id": deptId,
+		"department":    deptName,
+	})
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	for _, id := range ids {
+		_ = invalidateUserCache(id)
+	}
+	return res.RowsAffected, nil
+}
