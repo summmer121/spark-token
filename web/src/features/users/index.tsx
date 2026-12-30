@@ -307,6 +307,7 @@ export function UsersPage() {
   const [deptFilter, setDeptFilter] = useState('')
   const [orgDeptId, setOrgDeptId] = useState(0)
   const [orgExpanded, setOrgExpanded] = useState<Set<number>>(new Set())
+  const [tableCollapsedDepts, setTableCollapsedDepts] = useState<Set<number>>(new Set())
   const orgExpandedInit = useRef(false)
   const [deptDialog, setDeptDialog] = useState<{
     id?: number
@@ -449,6 +450,19 @@ export function UsersPage() {
       const list = map.get(key) ?? []
       list.push(d)
       map.set(key, list)
+    }
+    return map
+  }, [orgDepartments])
+  const deptPathNames = useMemo(() => {
+    const byId = new Map(orgDepartments.map((d) => [d.id, d]))
+    const map = new Map<number, string>()
+    for (const d of orgDepartments) {
+      const names = d.path
+        .split('/')
+        .filter(Boolean)
+        .map((id) => byId.get(Number(id))?.name)
+        .filter(Boolean)
+      map.set(d.id, names.length > 0 ? names.join(' / ') : d.name)
     }
     return map
   }, [orgDepartments])
@@ -1297,7 +1311,7 @@ export function UsersPage() {
       case 'phone':
         return u.phone || '-'
       case 'department':
-        return u.department || '-'
+        return deptPathNames.get(u.department_id) || u.department || '-'
       case 'groups':
         if (u.role >= 10) {
           return (
@@ -1620,7 +1634,7 @@ export function UsersPage() {
       </TableRow>
     )
   } else {
-    tableBody = users.map((u) => (
+    const renderUserRow = (u: AdminUser) => (
       <TableRow key={u.id}>
         <TableCell className='pr-0' style={{ width: CHECKBOX_COL_WIDTH }}>
           <input
@@ -1645,7 +1659,92 @@ export function UsersPage() {
           </TableCell>
         ))}
       </TableRow>
-    ))
+    )
+
+    const validDeptIds = new Set(orgDepartments.map((d) => d.id))
+    const usersByDept = new Map<number, AdminUser[]>()
+    for (const u of users) {
+      const key = u.department_id && validDeptIds.has(u.department_id) ? u.department_id : -1
+      const list = usersByDept.get(key) ?? []
+      list.push(u)
+      usersByDept.set(key, list)
+    }
+    const activeDeptIds = new Set<number>()
+    for (const u of users) {
+      if (!u.department_id || !validDeptIds.has(u.department_id)) continue
+      const dept = orgDepartments.find((d) => d.id === u.department_id)
+      if (!dept) continue
+      for (const id of dept.path.split('/').filter(Boolean)) {
+        const n = Number(id)
+        if (n > 0) activeDeptIds.add(n)
+      }
+    }
+    const countDeptUsers = (dept: OrgDept) =>
+      users.filter((u) => {
+        if (!u.department_id || !validDeptIds.has(u.department_id)) return false
+        const d = orgDepartments.find((x) => x.id === u.department_id)
+        return Boolean(d && d.path.startsWith(dept.path))
+      }).length
+    const toggleTableDept = (id: number) => {
+      setTableCollapsedDepts((prev) => {
+        const next = new Set(prev)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      })
+    }
+    const rows: ReactNode[] = []
+    const renderDeptGroup = (dept: OrgDept, depth: number) => {
+      if (!activeDeptIds.has(dept.id)) return
+      const directUsers = usersByDept.get(dept.id) ?? []
+      const children = (orgChildren.get(dept.id) ?? []).filter((c) => activeDeptIds.has(c.id))
+      const collapsed = tableCollapsedDepts.has(dept.id)
+      rows.push(
+        <TableRow key={`dept-${dept.id}`} className='bg-muted/40 hover:bg-muted/50'>
+          <TableCell colSpan={colCount} className='py-1' style={{ paddingLeft: 8 + depth * 18 }}>
+            <button
+              type='button'
+              onClick={() => toggleTableDept(dept.id)}
+              className='flex items-center gap-1.5 text-xs font-medium'
+            >
+              {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
+              <Building2 className='size-3.5' />
+              <span>{dept.name}</span>
+              <span className='text-muted-foreground font-normal'>({countDeptUsers(dept)})</span>
+            </button>
+          </TableCell>
+        </TableRow>
+      )
+      if (collapsed) return
+      directUsers.forEach((u) => rows.push(renderUserRow(u)))
+      children.forEach((c) => renderDeptGroup(c, depth + 1))
+    }
+    const roots = orgDeptId > 0
+      ? orgDepartments.filter((d) => d.id === orgDeptId)
+      : orgDepartments.filter((d) => !d.parent_id)
+    roots.forEach((d) => renderDeptGroup(d, 0))
+    const unassigned = usersByDept.get(-1) ?? []
+    if (unassigned.length > 0) {
+      const collapsed = tableCollapsedDepts.has(-1)
+      rows.push(
+        <TableRow key='dept-unassigned' className='bg-muted/40 hover:bg-muted/50'>
+          <TableCell colSpan={colCount} className='py-1 pl-2'>
+            <button
+              type='button'
+              onClick={() => toggleTableDept(-1)}
+              className='flex items-center gap-1.5 text-xs font-medium'
+            >
+              {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
+              <Building2 className='size-3.5' />
+              <span>未分配部门</span>
+              <span className='text-muted-foreground font-normal'>({unassigned.length})</span>
+            </button>
+          </TableCell>
+        </TableRow>
+      )
+      if (!collapsed) unassigned.forEach((u) => rows.push(renderUserRow(u)))
+    }
+    tableBody = rows
   }
 
   const groups = editing?.auto_groups ?? []

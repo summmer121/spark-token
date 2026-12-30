@@ -68,6 +68,15 @@ func SaveDepartment(d *Department) (*Department, error) {
 	if d.ParentId == d.Id && d.Id > 0 {
 		return nil, errors.New("不能把部门挂到自己下面")
 	}
+	var duplicate int64
+	if err := DB.Model(&Department{}).
+		Where("parent_id = ? AND LOWER(TRIM(name)) = LOWER(?) AND id <> ?", d.ParentId, name, d.Id).
+		Count(&duplicate).Error; err != nil {
+		return nil, err
+	}
+	if duplicate > 0 {
+		return nil, errors.New("同级部门下已存在同名部门")
+	}
 	now := time.Now().Unix()
 	var saved *Department
 	err := DB.Transaction(func(tx *gorm.DB) error {
