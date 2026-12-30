@@ -359,6 +359,9 @@ func DepartmentPackRequests(c *gin.Context) {
 		Amount           int64  `json:"amount"`
 		Reason           string `json:"reason"`
 		Status           int    `json:"status"`
+		RequestType      string `json:"request_type"`
+		TargetDeptId     int    `json:"target_dept_id"`
+		TargetDeptName   string `json:"target_dept_name"`
 		ReviewNote       string `json:"review_note"`
 		ReviewerId       int    `json:"reviewer_id"`
 		ReviewerName     string `json:"reviewer_name"`
@@ -380,6 +383,18 @@ func DepartmentPackRequests(c *gin.Context) {
 	deptNameMap := map[int]string{}
 	userNameMap := map[int]string{}
 	for i := range rows {
+		if rows[i].TargetDeptId > 0 {
+			if _, ok := deptNameMap[rows[i].TargetDeptId]; !ok {
+				var d model.Department
+				if err := model.DB.Select("id", "name").First(&d, rows[i].TargetDeptId).Error; err == nil {
+					deptNameMap[rows[i].TargetDeptId] = d.Name
+				}
+			}
+			rows[i].TargetDeptName = deptNameMap[rows[i].TargetDeptId]
+		}
+		if rows[i].RequestType == "" {
+			rows[i].RequestType = model.PackRequestTypePersonal
+		}
 		if rows[i].ApproverDeptId > 0 {
 			if _, ok := deptNameMap[rows[i].ApproverDeptId]; !ok {
 				var d model.Department
@@ -437,7 +452,7 @@ func DepartmentPackReview(c *gin.Context, approve bool) {
 		common.ApiErrorT(c, "无权审批该申请（需由当前审批部门管理员或平台管理员处理）")
 		return
 	}
-	if approve {
+	if approve && req.RequestType != model.PackRequestTypeDepartment {
 		if err := model.ValidatePackApprovalQuota(req.UserId, req.Amount); err != nil {
 			common.ApiError(c, err)
 			return

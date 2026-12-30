@@ -12,8 +12,10 @@ import (
 // ---- 用户端：申请 token 叠加包 ----
 
 type packRequestCreatePayload struct {
-	Amount int64  `json:"amount"`
-	Reason string `json:"reason"`
+	Amount       int64  `json:"amount"`
+	Reason       string `json:"reason"`
+	RequestType  string `json:"request_type"`
+	TargetDeptId int    `json:"target_dept_id"`
 }
 
 // CreateUserPackRequest 普通用户提交叠加包申请。
@@ -27,7 +29,7 @@ func CreateUserPackRequest(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	req, err := model.CreateUserPackRequest(c.GetInt("id"), payload.Amount, payload.Reason)
+	req, err := model.CreateUserPackRequest(c.GetInt("id"), payload.Amount, payload.Reason, payload.RequestType, payload.TargetDeptId)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -136,5 +138,13 @@ func reviewPackRequest(c *gin.Context, approve bool) {
 
 // GetMyPackApprover 普通用户提交申请前查看当前审批路由。
 func GetMyPackApprover(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": model.PackApproverDisplay(c.GetInt("id"))})
+	requestType := c.Query("type")
+	if requestType == "" {
+		requestType = c.Query("request_type")
+	}
+	deptId, _ := strconv.Atoi(c.Query("dept_id"))
+	if deptId <= 0 {
+		deptId, _ = strconv.Atoi(c.Query("target_dept_id"))
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": model.PackApproverDisplayFor(c.GetInt("id"), requestType, deptId)})
 }

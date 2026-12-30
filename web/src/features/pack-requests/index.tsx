@@ -36,7 +36,17 @@ type PackRequest = {
   approver_dept_name?: string
   approver_user_name?: string
   reviewer_name?: string
+  request_type?: string
+  target_dept_id?: number
+  target_dept_name?: string
   username?: string
+}
+
+function requestTypeLabel(req: PackRequest): string {
+  if (req.request_type === 'department') {
+    return `部门总 Token${req.target_dept_name ? `（${req.target_dept_name}）` : ''}`
+  }
+  return '个人叠加包'
 }
 
 function approverLabel(req: PackRequest): string {
@@ -54,13 +64,20 @@ function actualApproverLabel(req: PackRequest): string {
 }
 
 function progressSummary(req: PackRequest): { step: string; detail: string } {
+  const isDept = req.request_type === 'department'
   if (req.status === 1) {
-    return { step: '第 3/3 步 · 已完成', detail: '审批通过，额度已到账' }
+    return {
+      step: '第 3/3 步 · 已完成',
+      detail: isDept ? '审批通过，部门总 token 已增加' : '审批通过，额度已到账',
+    }
   }
   if (req.status === 2) {
     return { step: '已结束 · 未通过', detail: '申请被拒绝' }
   }
-  return { step: '第 2/3 步 · 待审批', detail: `等待 ${approverLabel(req)} 审批` }
+  return {
+    step: '第 2/3 步 · 待审批',
+    detail: `等待 ${approverLabel(req)} 审批`,
+  }
 }
 
 type MyPackData = {
@@ -213,6 +230,17 @@ function PackRequestsTable(props: {
             },
           ] as ColumnDef<PackRequest>[])
         : []),
+      {
+        id: 'request_type',
+        header: '类型',
+        size: 170,
+        meta: { label: '类型' },
+        cell: ({ row }) => (
+          <Badge variant={row.original.request_type === 'department' ? 'default' : 'secondary'}>
+            {requestTypeLabel(row.original)}
+          </Badge>
+        ),
+      },
       {
         accessorKey: 'amount',
         header: () => <span className='block text-right'>数量</span>,
@@ -461,10 +489,15 @@ function PackRequestsTable(props: {
 /** token 叠加包：用户申请 + 管理员审批 */
 export function PackRequestsPage() {
   const role = useAuthStore((s) => s.auth.user?.role ?? 0)
+  const currentUserId = useAuthStore((s) => s.auth.user?.id ?? 0)
   const isAdmin = role >= ROLE.ADMIN
   const queryClient = useQueryClient()
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
+  const [requestType, setRequestType] = useState<'personal' | 'department'>('personal')
+  const [targetDeptId, setTargetDeptId] = useState(0)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmValue, setConfirmValue] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const [adminStatus, setAdminStatus] = useState(-1)
   const [adminKeyword, setAdminKeyword] = useState('')
@@ -485,16 +518,44 @@ export function PackRequestsPage() {
     },
   })
 
+  const { data: myDepts = [] } = useQuery<
+    { id: number; name: string; parent_id: number; path: string; manager_user_id: number }[]
+  >({
+    queryKey: ['pack-request-departments'],
+    enabled: !isAdmin,
+    queryFn: async () => {
+      const res = await api.get('/api/department/tree')
+      requireServerSuccess(res.data)
+      return res.data?.data ?? []
+    },
+  })
+  const managedDepts = useMemo(
+    () => myDepts.filter((d) => d.manager_user_id === currentUserId),
+    [myDepts, currentUserId]
+  )
+  useEffect(() => {
+    if (managedDepts.length === 0) {
+      setRequestType('personal')
+      setTargetDeptId(0)
+      return
+    }
+    if (requestType === 'department' && !managedDepts.some((d) => d.id === targetDeptId)) {
+      setTargetDeptId(managedDepts[0].id)
+    }
+  }, [managedDepts, requestType, targetDeptId])
+
   const { data: packApprover } = useQuery<{
     dept_id: number
     dept_name: string
     user_id: number
     user_name: string
   }>({
-    queryKey: ['my-pack-approver'],
+    queryKey: ['my-pack-approver', requestType, targetDeptId],
     enabled: !isAdmin,
     queryFn: async () => {
-      const res = await api.get('/api/pack-request/approver')
+      const params = new URLSearchParams({ type: requestType })
+      if (requestType === 'department') params.set('dept_id', String(targetDeptId))
+      const res = await api.get(`/api/pack-request/approver?${params.toString()}`)
       requireServerSuccess(res.data)
       return res.data?.data ?? { dept_id: 0, dept_name: '平台管理员', user_id: 0, user_name: '' }
     },
@@ -529,7 +590,7 @@ export function PackRequestsPage() {
     },
   })
 
-  const submit = async () => {
+  const submit = () => {
     const units = Number(amount)
     if (!Number.isSafeInteger(units) || units <= 0) {
       toast.error('请输入正整数份数（1 = 100M）')
@@ -539,15 +600,30 @@ export function PackRequestsPage() {
       toast.error('申请份数过大')
       return
     }
-    const value = units * PACK_UNIT
+    if (requestType === 'department' && targetDeptId <= 0) {
+      toast.error('请选择申请部门')
+      return
+    }
+    setConfirmValue(units * PACK_UNIT)
+    setConfirmOpen(true)
+  }
+
+  const doSubmit = async () => {
+    if (confirmValue <= 0) return
     setSubmitting(true)
     try {
-      const res = await api.post('/api/pack-request/create', { amount: value, reason })
+      const res = await api.post('/api/pack-request/create', {
+        amount: confirmValue,
+        reason,
+        request_type: requestType,
+        target_dept_id: requestType === 'department' ? targetDeptId : 0,
+      })
       requireServerSuccess(res.data)
       const created = (res.data as { data?: PackRequest } | undefined)?.data
       toast.success(
-        `已提交 ${fmtTokens(value)} 叠加包申请，审批人：${created ? approverLabel(created) : '等待管理员审批'}`
+        `已提交 ${fmtTokens(confirmValue)} 申请，审批人：${created ? approverLabel(created) : packApproverLabel}`
       )
+      setConfirmOpen(false)
       setAmount('')
       setReason('')
       await queryClient.invalidateQueries({ queryKey: ['my-pack-requests'] })
@@ -632,12 +708,51 @@ export function PackRequestsPage() {
 
               <div className='rounded-lg border p-4'>
                 <h3 className='mb-2 text-sm font-semibold'>申请叠加包</h3>
+                {managedDepts.length > 0 && (
+                  <div className='mb-3 flex flex-wrap items-center gap-2 text-xs'>
+                    <span className='text-muted-foreground'>申请类型：</span>
+                    <Button
+                      size='sm'
+                      variant={requestType === 'personal' ? 'default' : 'outline'}
+                      onClick={() => setRequestType('personal')}
+                    >
+                      个人叠加包
+                    </Button>
+                    <Button
+                      size='sm'
+                      variant={requestType === 'department' ? 'default' : 'outline'}
+                      onClick={() => setRequestType('department')}
+                    >
+                      部门总 Token 叠加包
+                    </Button>
+                    {requestType === 'department' && (
+                      <select
+                        className={fieldClass}
+                        value={targetDeptId}
+                        onChange={(e) => setTargetDeptId(Number(e.target.value))}
+                      >
+                        {managedDepts.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
                 <div className='bg-muted/40 mb-3 rounded-md border px-3 py-2 text-xs'>
                   <div>
                     当前审批人：<b>{packApproverLabel}</b>
                   </div>
+                  {managedDepts.length > 0 && (
+                    <div className='text-muted-foreground mt-0.5'>
+                      部门管理员申请将自动提交给上一级管理员审批（不会自己审批自己）
+                    </div>
+                  )}
                   <div className='text-muted-foreground mt-0.5'>
-                    审批流程：提交申请 → 对应部门管理员审批 → 额度到账；当前为第 1/3 步（待提交）
+                    {requestType === 'department'
+                      ? '审批流程：提交申请 → 上级管理员审批 → 部门总 token 增加；当前为第 1/3 步（待提交）'
+                      : '审批流程：提交申请 → 对应审批人审批 → 个人叠加包到账；当前为第 1/3 步（待提交）'}
                   </div>
                 </div>
                 <div className='flex flex-wrap gap-2'>
@@ -655,7 +770,7 @@ export function PackRequestsPage() {
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                   />
-                  <Button onClick={() => void submit()} disabled={submitting}>
+                  <Button onClick={submit} disabled={submitting}>
                     {submitting ? '提交中…' : '提交申请'}
                   </Button>
                 </div>
@@ -719,6 +834,26 @@ export function PackRequestsPage() {
         </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>
+    {confirmOpen && (
+      <div className='fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4'>
+        <div className='bg-card w-full max-w-md space-y-3 rounded-lg border p-4 text-sm shadow-xl'>
+          <div className='text-base font-semibold'>确认提交申请</div>
+          <div className='space-y-1.5 text-xs'>
+            <div>申请类型：<b>{requestType === 'department' ? `部门总 Token 叠加包（${managedDepts.find((d) => d.id === targetDeptId)?.name || ''}）` : '个人叠加包'}</b></div>
+            <div>申请数量：<b>{fmtTokens(confirmValue)} tokens</b></div>
+            {reason.trim() && <div>申请理由：{reason.trim()}</div>}
+            <div>审批人：<b className='text-primary'>{packApproverLabel}</b></div>
+            <div className='text-muted-foreground'>流程：已提交 → 待审批（第 2/3 步）→ 完成（第 3/3 步）</div>
+          </div>
+          <div className='flex justify-end gap-2'>
+            <Button size='sm' variant='outline' disabled={submitting} onClick={() => setConfirmOpen(false)}>返回修改</Button>
+            <Button size='sm' disabled={submitting} onClick={() => void doSubmit()}>
+              {submitting ? '提交中…' : '确认提交'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    )}
     <ConfirmDialog
       open={deleteTarget !== null}
       onOpenChange={(open) => {

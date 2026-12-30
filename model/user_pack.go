@@ -19,11 +19,18 @@ const (
 // UserPackRequestUnit 叠加包固定申请单位：100M tokens。
 const UserPackRequestUnit int64 = 100_000_000
 
+const (
+	PackRequestTypePersonal   = "personal"
+	PackRequestTypeDepartment = "department"
+)
+
 type UserPackRequest struct {
 	Id             int    `json:"id" gorm:"primaryKey;autoIncrement"`
 	UserId         int    `json:"user_id" gorm:"index"`
 	Amount         int64  `json:"amount"` // 申请的 token 数
 	Reason         string `json:"reason" gorm:"type:varchar(255);default:''"`
+	RequestType    string `json:"request_type" gorm:"size:32;index;default:'personal'"`
+	TargetDeptId   int    `json:"target_dept_id" gorm:"index;default:0"`
 	Status         int    `json:"status" gorm:"default:0;index"` // 0 待审批 1 已通过 2 已拒绝
 	ReviewNote     string `json:"review_note" gorm:"type:varchar(255);default:''"`
 	ReviewerId     int    `json:"reviewer_id" gorm:"default:0"`
@@ -36,6 +43,7 @@ type UserPackRequest struct {
 	ApproverDeptName string `json:"approver_dept_name" gorm:"-"`
 	ApproverUserName string `json:"approver_user_name" gorm:"-"`
 	ReviewerName     string `json:"reviewer_name" gorm:"-"`
+	TargetDeptName   string `json:"target_dept_name" gorm:"-"`
 }
 
 // PackApprover 申请审批路由结果：最近一层设置了管理员的部门；都没有则为平台管理员。
@@ -48,18 +56,30 @@ type PackApprover struct {
 
 // ResolvePackApprover 从用户所属部门向上查找最近一个有有效管理员的部门。
 func ResolvePackApprover(userId int) PackApprover {
+	return ResolvePackApproverForRequest(userId, PackRequestTypePersonal, 0)
+}
+
+// ResolvePackApproverForRequest 解析审批路由：部门申请从目标部门向上找；跳过申请人自己（不自己审批）。
+func ResolvePackApproverForRequest(userId int, requestType string, targetDeptId int) PackApprover {
 	if userId <= 0 {
 		return PackApprover{}
 	}
-	var user User
-	if err := DB.Select("id", "department_id").First(&user, userId).Error; err != nil || user.DepartmentId <= 0 {
-		return PackApprover{}
+	requestType = strings.ToLower(strings.TrimSpace(requestType))
+	var startDept Department
+	if requestType == PackRequestTypeDepartment && targetDeptId > 0 {
+		if err := DB.First(&startDept, targetDeptId).Error; err != nil {
+			return PackApprover{}
+		}
+	} else {
+		var user User
+		if err := DB.Select("id", "department_id").First(&user, userId).Error; err != nil || user.DepartmentId <= 0 {
+			return PackApprover{}
+		}
+		if err := DB.First(&startDept, user.DepartmentId).Error; err != nil {
+			return PackApprover{}
+		}
 	}
-	var dept Department
-	if err := DB.First(&dept, user.DepartmentId).Error; err != nil {
-		return PackApprover{}
-	}
-	parts := strings.Split(strings.Trim(dept.Path, "/"), "/")
+	parts := strings.Split(strings.Trim(startDept.Path, "/"), "/")
 	for i := len(parts) - 1; i >= 0; i-- {
 		var id int
 		if _, err := fmt.Sscanf(parts[i], "%d", &id); err != nil || id <= 0 {
@@ -67,6 +87,10 @@ func ResolvePackApprover(userId int) PackApprover {
 		}
 		var d Department
 		if err := DB.First(&d, id).Error; err != nil || d.ManagerUserId <= 0 {
+			continue
+		}
+		if d.ManagerUserId == userId {
+			// 部门管理员申请：不能自己审批自己，继续向上一层找。
 			continue
 		}
 		var manager User
@@ -120,6 +144,10 @@ func enrichPackRequests(list []*UserPackRequest) {
 			seenU[r.ReviewerId] = true
 			userIds = append(userIds, r.ReviewerId)
 		}
+		if r.TargetDeptId > 0 && !seenD[r.TargetDeptId] {
+			seenD[r.TargetDeptId] = true
+			deptIds = append(deptIds, r.TargetDeptId)
+		}
 	}
 	deptNames := map[int]string{}
 	if len(deptIds) > 0 {
@@ -141,6 +169,10 @@ func enrichPackRequests(list []*UserPackRequest) {
 		r.ApproverDeptName = deptNames[r.ApproverDeptId]
 		r.ApproverUserName = userNames[r.ApproverUserId]
 		r.ReviewerName = userNames[r.ReviewerId]
+		r.TargetDeptName = deptNames[r.TargetDeptId]
+		if r.RequestType == "" {
+			r.RequestType = PackRequestTypePersonal
+		}
 		if r.ApproverDeptId <= 0 {
 			r.ApproverDeptName = "平台管理员"
 		}
@@ -148,9 +180,16 @@ func enrichPackRequests(list []*UserPackRequest) {
 }
 
 // CreateUserPackRequest 用户提交叠加包申请。
-func CreateUserPackRequest(userId int, amount int64, reason string) (*UserPackRequest, error) {
+func CreateUserPackRequest(userId int, amount int64, reason, requestType string, targetDeptId int) (*UserPackRequest, error) {
 	if amount <= 0 || amount%UserPackRequestUnit != 0 {
 		return nil, errors.New("Token 叠加包固定按 100M 申请：请输入 100M 的整数倍（1 = 100M，2 = 200M）")
+	}
+	requestType = strings.ToLower(strings.TrimSpace(requestType))
+	if requestType == "" {
+		requestType = PackRequestTypePersonal
+	}
+	if requestType != PackRequestTypePersonal && requestType != PackRequestTypeDepartment {
+		return nil, errors.New("无效的申请类型")
 	}
 	var account User
 	if err := DB.Select("id", "billing_mode").First(&account, userId).Error; err != nil {
@@ -163,11 +202,32 @@ func CreateUserPackRequest(userId int, amount int64, reason string) (*UserPackRe
 	if len(reason) > 200 {
 		return nil, errors.New("申请理由过长")
 	}
-	approver := ResolvePackApprover(userId)
+	targetDeptName := ""
+	if requestType == PackRequestTypeDepartment {
+		if targetDeptId <= 0 {
+			return nil, errors.New("请选择申请部门")
+		}
+		var dept Department
+		if err := DB.First(&dept, targetDeptId).Error; err != nil {
+			return nil, errors.New("部门不存在")
+		}
+		if dept.ManagerUserId != userId {
+			return nil, errors.New("只有该部门管理员可以申请部门总 token 叠加包")
+		}
+		if dept.TokenQuota <= 0 {
+			return nil, errors.New("该部门未设置总 token 上限，无需申请部门额度")
+		}
+		targetDeptName = dept.Name
+	} else {
+		targetDeptId = 0
+	}
+	approver := ResolvePackApproverForRequest(userId, requestType, targetDeptId)
 	req := &UserPackRequest{
 		UserId:         userId,
 		Amount:         amount,
 		Reason:         reason,
+		RequestType:    requestType,
+		TargetDeptId:   targetDeptId,
 		Status:         PackRequestPending,
 		ApproverDeptId: approver.DeptId,
 		ApproverUserId: approver.UserId,
@@ -182,6 +242,9 @@ func CreateUserPackRequest(userId int, amount int64, reason string) (*UserPackRe
 		userName = userDisplayLabel(&user)
 	}
 	content := fmt.Sprintf("%s 申请 %d tokens", userName, req.Amount)
+	if requestType == PackRequestTypeDepartment {
+		content = fmt.Sprintf("%s 申请部门总 token 叠加包 %d tokens（部门：%s）", userName, req.Amount, targetDeptName)
+	}
 	if reason != "" {
 		content += "，理由：" + reason
 	}
@@ -307,16 +370,44 @@ func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*
 			return errors.New("该申请已处理")
 		}
 		if approve {
-			var account User
-			if err := tx.Select("id", "billing_mode").First(&account, req.UserId).Error; err != nil {
-				return err
-			}
-			if UserBillingMode(&account) == BillingModeWallet {
-				return errors.New("该用户当前为钱包余额模式，叠加包不会生效；请先切换计费模式或改为充值余额")
-			}
-			if err := tx.Model(&User{}).Where("id = ?", req.UserId).
-				UpdateColumn("pack_total", gorm.Expr("pack_total + ?", req.Amount)).Error; err != nil {
-				return err
+			if req.RequestType == PackRequestTypeDepartment {
+				if req.TargetDeptId <= 0 {
+					return errors.New("部门申请缺少目标部门")
+				}
+				var dept Department
+				if err := tx.First(&dept, req.TargetDeptId).Error; err != nil {
+					return errors.New("目标部门不存在")
+				}
+				if dept.TokenQuota <= 0 {
+					return errors.New("该部门未设置总 token 上限，无法追加额度")
+				}
+				if dept.ParentId > 0 {
+					var parent Department
+					if err := tx.First(&parent, dept.ParentId).Error; err == nil && parent.TokenQuota > 0 {
+						var siblingSum int64
+						_ = tx.Model(&Department{}).Where("parent_id = ? AND id <> ?", dept.ParentId, dept.Id).
+							Select("COALESCE(SUM(token_quota),0)").Scan(&siblingSum).Error
+						if siblingSum+dept.TokenQuota+req.Amount > parent.TokenQuota {
+							return fmt.Errorf("上级部门「%s」总 token 额度不足：子部门额度合计将超过 %d", parent.Name, parent.TokenQuota)
+						}
+					}
+				}
+				if err := tx.Model(&Department{}).Where("id = ?", dept.Id).
+					UpdateColumn("token_quota", gorm.Expr("token_quota + ?", req.Amount)).Error; err != nil {
+					return err
+				}
+			} else {
+				var account User
+				if err := tx.Select("id", "billing_mode").First(&account, req.UserId).Error; err != nil {
+					return err
+				}
+				if UserBillingMode(&account) == BillingModeWallet {
+					return errors.New("该用户当前为钱包余额模式，叠加包不会生效；请先切换计费模式或改为充值余额")
+				}
+				if err := tx.Model(&User{}).Where("id = ?", req.UserId).
+					UpdateColumn("pack_total", gorm.Expr("pack_total + ?", req.Amount)).Error; err != nil {
+					return err
+				}
 			}
 		}
 		req.Status = status
@@ -326,8 +417,13 @@ func ReviewUserPackRequest(id int, approve bool, note string, reviewerId int) (*
 		return nil, err
 	}
 	if approve {
-		CreateNotification(req.UserId, "pack_request", "叠加包申请已通过",
-			fmt.Sprintf("你申请的 %d tokens 叠加包已通过，额度已到账。", req.Amount), "/pack-requests")
+		if req.RequestType == PackRequestTypeDepartment {
+			CreateNotification(req.UserId, "pack_request", "部门总 token 叠加包已通过",
+				fmt.Sprintf("你申请的部门总 token 叠加包 %d tokens 已通过，部门额度已增加。", req.Amount), "/pack-requests")
+		} else {
+			CreateNotification(req.UserId, "pack_request", "叠加包申请已通过",
+				fmt.Sprintf("你申请的 %d tokens 叠加包已通过，额度已到账。", req.Amount), "/pack-requests")
+		}
 	} else {
 		msg := fmt.Sprintf("你申请的 %d tokens 叠加包未通过。", req.Amount)
 		if note := strings.TrimSpace(note); note != "" {
@@ -404,7 +500,12 @@ func RecordUserPackUsageWithFixedPrice(userId, promptTokens, completionTokens, c
 
 // PackApproverDisplay 返回审批路由的展示结构。
 func PackApproverDisplay(userId int) map[string]any {
-	p := ResolvePackApprover(userId)
+	return PackApproverDisplayFor(userId, PackRequestTypePersonal, 0)
+}
+
+// PackApproverDisplayFor 按申请类型返回审批路由展示结构。
+func PackApproverDisplayFor(userId int, requestType string, targetDeptId int) map[string]any {
+	p := ResolvePackApproverForRequest(userId, requestType, targetDeptId)
 	deptName := p.DeptName
 	if p.DeptId <= 0 || deptName == "" {
 		deptName = "平台管理员"
