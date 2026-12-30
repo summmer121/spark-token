@@ -298,6 +298,7 @@ func SetApiRouter(router *gin.Engine) {
 		// 部门架构：平台管理员与部门管理员共用
 		departmentRoute := apiRouter.Group("/department", middleware.UserAuth())
 		departmentRoute.GET("/tree", controller.DepartmentTree)
+		departmentRoute.GET("/user-options", controller.DepartmentUserOptions)
 		departmentRoute.POST("/save", controller.DepartmentSave)
 		departmentRoute.DELETE("/:id", controller.DepartmentDelete)
 		departmentRoute.GET("/:id/users", controller.DepartmentUsers)

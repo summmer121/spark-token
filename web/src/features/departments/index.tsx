@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Building2, Pencil, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { ManagerPicker } from './manager-picker'
 import { Badge } from '@/components/ui/badge'
 import {
   deleteDepartment,
@@ -222,7 +223,14 @@ export function DepartmentsPage() {
             <div className='flex items-center justify-between'><div className='font-semibold'>{deptForm.id ? '编辑部门' : '新建部门'}</div><button type='button' onClick={() => setDeptForm(null)}><X className='size-4' /></button></div>
             <label className='block text-xs'>部门名称<input className='border-border bg-background mt-1 h-8 w-full rounded-md border px-2' value={deptForm.name} onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })} /></label>
             <label className='block text-xs'>上级部门<select className='border-border bg-background mt-1 h-8 w-full rounded-md border px-2' value={deptForm.parent_id} onChange={(e) => setDeptForm({ ...deptForm, parent_id: Number(e.target.value) })}><option value={0}>无（顶级）</option>{visibleParentOptions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-            <label className='block text-xs'>部门管理员用户 ID<input type='number' className='border-border bg-background mt-1 h-8 w-full rounded-md border px-2' value={deptForm.manager_user_id} onChange={(e) => setDeptForm({ ...deptForm, manager_user_id: Number(e.target.value) })} /></label>
+            <div className='space-y-2 text-xs'>
+              部门管理员
+              <ManagerPicker
+                departments={depts}
+                value={deptForm.manager_user_id}
+                onChange={(id) => setDeptForm({ ...deptForm, manager_user_id: id })}
+              />
+            </div>
             <label className='block text-xs'>部门总 token（0=不限）<input type='number' className='border-border bg-background mt-1 h-8 w-full rounded-md border px-2' value={deptForm.token_quota} onChange={(e) => setDeptForm({ ...deptForm, token_quota: Number(e.target.value) })} /></label>
             <div className='flex justify-end gap-2'><Button size='sm' variant='outline' onClick={() => setDeptForm(null)}>取消</Button><Button size='sm' onClick={() => void submitDept()}>保存</Button></div>
           </div>

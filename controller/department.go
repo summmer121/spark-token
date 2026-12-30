@@ -319,18 +319,18 @@ func DepartmentPackRequests(c *gin.Context) {
 		return
 	}
 	var rows []struct {
-		Id         int    `json:"id"`
-		UserId     int    `json:"user_id"`
-		Amount     int64  `json:"amount"`
-		Reason     string `json:"reason"`
-		Status     int    `json:"status"`
-		ReviewNote string `json:"review_note"`
-		ReviewerId int    `json:"reviewer_id"`
-		CreatedAt  int64  `json:"created_at"`
-		ReviewedAt int64  `json:"reviewed_at"`
-		Username   string `json:"username"`
+		Id          int    `json:"id"`
+		UserId      int    `json:"user_id"`
+		Amount      int64  `json:"amount"`
+		Reason      string `json:"reason"`
+		Status      int    `json:"status"`
+		ReviewNote  string `json:"review_note"`
+		ReviewerId  int    `json:"reviewer_id"`
+		CreatedAt   int64  `json:"created_at"`
+		ReviewedAt  int64  `json:"reviewed_at"`
+		Username    string `json:"username"`
 		DisplayName string `json:"display_name"`
-		Department string `json:"department"`
+		Department  string `json:"department"`
 	}
 	if err := query.Select("user_pack_requests.*, users.username, users.display_name, users.department").
 		Order("user_pack_requests.status asc, user_pack_requests.id desc").Limit(200).Scan(&rows).Error; err != nil {
@@ -375,3 +375,49 @@ func DepartmentPackReview(c *gin.Context, approve bool) {
 
 func DepartmentPackApprove(c *gin.Context) { DepartmentPackReview(c, true) }
 func DepartmentPackReject(c *gin.Context)  { DepartmentPackReview(c, false) }
+
+type departmentUserOption struct {
+	Id           int    `json:"id"`
+	Username     string `json:"username"`
+	DisplayName  string `json:"display_name"`
+	Department   string `json:"department"`
+	DepartmentId int    `json:"department_id"`
+}
+
+// DepartmentUserOptions 返回可选择为部门管理员的用户列表（按可见部门范围）。
+func DepartmentUserOptions(c *gin.Context) {
+	actor := c.GetInt("id")
+	if !model.IsDepartmentAdmin(actor) {
+		common.ApiErrorT(c, "无权查看用户列表")
+		return
+	}
+	query := model.DB.Table("users").
+		Select("id, username, display_name, department, department_id").
+		Where("users.deleted_at IS NULL")
+	if !isPlatformAdmin(c) {
+		depts, err := model.VisibleDepartments(actor)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		ids := make([]int, 0, len(depts))
+		for _, d := range depts {
+			ids = append(ids, d.Id)
+		}
+		if len(ids) == 0 {
+			c.JSON(http.StatusOK, gin.H{"success": true, "data": []departmentUserOption{}})
+			return
+		}
+		query = query.Where("users.department_id IN ?", ids)
+	}
+	if kw := strings.TrimSpace(c.Query("keyword")); kw != "" {
+		like := "%" + kw + "%"
+		query = query.Where("users.username LIKE ? OR users.display_name LIKE ? OR users.department LIKE ?", like, like, like)
+	}
+	var rows []departmentUserOption
+	if err := query.Order("users.department_id ASC, users.id ASC").Limit(2000).Scan(&rows).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": rows})
+}

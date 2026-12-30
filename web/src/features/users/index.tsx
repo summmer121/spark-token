@@ -53,6 +53,7 @@ import {
 } from '@/components/ui/table'
 import { Separator } from '@/components/ui/separator'
 import { CopyConnectionDialog } from '@/features/keys/components/dialogs/copy-connection-dialog'
+import { ManagerPicker } from '@/features/departments/manager-picker'
 import { resolveApiKeyModels } from '@/features/keys/lib/api-key-models'
 import { api } from '@/lib/api'
 import { getServerAddress } from '@/lib/server-address'
@@ -2867,26 +2868,23 @@ export function UsersPage() {
                 ))}
               </select>
             </label>
-            <div className='grid grid-cols-2 gap-3'>
-              <label className='block text-xs'>
-                部门管理员用户 ID
-                <input
-                  type='number'
-                  value={deptDialog.manager_user_id}
-                  onChange={(e) => setDeptDialog({ ...deptDialog, manager_user_id: Number(e.target.value) })}
-                  className={fieldClass()}
-                />
-              </label>
-              <label className='block text-xs'>
-                部门总 token（0=不限）
-                <input
-                  type='number'
-                  value={deptDialog.token_quota}
-                  onChange={(e) => setDeptDialog({ ...deptDialog, token_quota: Number(e.target.value) })}
-                  className={fieldClass()}
-                />
-              </label>
+            <div className='space-y-1 text-xs'>
+              部门管理员
+              <ManagerPicker
+                departments={orgDepartments}
+                value={deptDialog.manager_user_id}
+                onChange={(id) => setDeptDialog({ ...deptDialog, manager_user_id: id })}
+              />
             </div>
+            <label className='block text-xs'>
+              部门总 token（0=不限）
+              <input
+                type='number'
+                value={deptDialog.token_quota}
+                onChange={(e) => setDeptDialog({ ...deptDialog, token_quota: Number(e.target.value) })}
+                className={fieldClass()}
+              />
+            </label>
             <label className='block text-xs'>
               备注
               <input
