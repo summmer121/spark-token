@@ -214,7 +214,7 @@ func classifyDashboardCredential(c *gin.Context) (*model.UserBase, service.AuthI
 		// takes the token from the query string instead. Only the stream route
 		// accepts it, and the token travels over the same TLS channel as the
 		// rest of the dashboard.
-		if c.Query("token") != "" && strings.HasSuffix(c.FullPath(), "/stream") {
+		if c.Query("token") != "" && (strings.HasSuffix(c.FullPath(), "/stream") || c.FullPath() == "/api/model-test/video/content") {
 			raw = strings.TrimSpace(c.Query("token"))
 			ok = raw != ""
 		}

@@ -659,13 +659,23 @@ func ModelTestVideoContent(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	req, err := http.NewRequest(http.MethodGet, base+"/videos/"+taskId+"/content", nil)
+	method := http.MethodGet
+	if c.Request.Method == http.MethodHead {
+		method = http.MethodHead
+	}
+	req, err := http.NewRequest(method, base+"/videos/"+taskId+"/content", nil)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
 	}
 	if strings.TrimSpace(key) != "" {
 		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(key))
+	}
+	if rng := strings.TrimSpace(c.GetHeader("Range")); rng != "" {
+		req.Header.Set("Range", rng)
+	}
+	if ifRange := strings.TrimSpace(c.GetHeader("If-Range")); ifRange != "" {
+		req.Header.Set("If-Range", ifRange)
 	}
 	client := &http.Client{Timeout: 30 * time.Minute}
 	resp, err := client.Do(req)
@@ -674,7 +684,7 @@ func ModelTestVideoContent(c *gin.Context) {
 		return
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 400 && resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": fmt.Sprintf("上游返回 HTTP %d", resp.StatusCode)})
 		return
 	}
@@ -682,9 +692,18 @@ func ModelTestVideoContent(c *gin.Context) {
 	if ct == "" {
 		ct = "video/mp4"
 	}
+	for _, h := range []string{"Accept-Ranges", "Content-Range", "Content-Length", "ETag", "Last-Modified"} {
+		if v := resp.Header.Get(h); v != "" {
+			c.Header(h, v)
+		}
+	}
 	c.Header("Content-Type", ct)
-	c.Status(http.StatusOK)
-	_, _ = io.Copy(c.Writer, resp.Body)
+	c.Header("Content-Disposition", "inline")
+	c.Header("Cache-Control", "private, max-age=3600")
+	c.Status(resp.StatusCode)
+	if c.Request.Method != http.MethodHead {
+		_, _ = io.Copy(c.Writer, resp.Body)
+	}
 }
 
 // syncOpenAIVideoTask 刷新一个 OpenAI 风格视频任务的上游状态（列表页用）。

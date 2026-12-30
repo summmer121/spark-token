@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 
 const STORAGE_KEY = 'spark-token:video-test'
 
@@ -129,6 +130,11 @@ export function VideoTest() {
   const [busy, setBusy] = useState(false)
   const [tasks, setTasks] = useState<TaskRow[]>([])
   const [previewTask, setPreviewTask] = useState<TaskRow | null>(null)
+  const accessToken = useAuthStore((s) => s.auth.accessToken)
+  const mediaUrl = useCallback((url: string) => {
+    if (!url || !url.startsWith('/api/') || !accessToken) return url
+    return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(accessToken)}`
+  }, [accessToken])
   const polls = useRef(0)
   const timer = useRef<number | null>(null)
 
@@ -195,7 +201,7 @@ export function VideoTest() {
         const next = res.data.data?.status ?? ''
         setStatus(next)
         if (res.data.data?.download_url) {
-          setVideoUrl(res.data.data.download_url)
+          setVideoUrl(mediaUrl(res.data.data.download_url))
           setBusy(false)
           void loadTasks()
           return
@@ -317,7 +323,7 @@ export function VideoTest() {
     setStatus(task.status)
     if (task.video_url) {
       setBusy(false)
-      setVideoUrl(task.video_url)
+      setVideoUrl(mediaUrl(task.video_url))
       return
     }
     setVideoUrl(null)
@@ -551,7 +557,7 @@ export function VideoTest() {
           )}
           {videoUrl ? (
             <div className='space-y-2'>
-              <video src={videoUrl} controls className='w-full rounded-lg border' />
+              <video src={videoUrl} controls playsInline preload='metadata' className='w-full rounded-lg border' />
               <a
                 href={videoUrl}
                 download={`video-task-${previewTask?.id ?? 'live'}.mp4`}
@@ -610,7 +616,7 @@ export function VideoTest() {
                     </Button>
                     {task.video_url && (
                       <a
-                        href={task.video_url}
+                        href={mediaUrl(task.video_url)}
                         download={`video-task-${task.id}.mp4`}
                         target='_blank'
                         rel='noreferrer'

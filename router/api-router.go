@@ -205,6 +205,7 @@ func SetApiRouter(router *gin.Engine) {
 		modelTestRoute.POST("/video/submit", middleware.AdminAuth(), controller.ModelTestVideoSubmit)
 		modelTestRoute.GET("/video/status", middleware.AdminAuth(), controller.ModelTestVideoStatus)
 		apiRouter.GET("/model-test/video/content", middleware.UserAuth(), controller.ModelTestVideoContent)
+		apiRouter.HEAD("/model-test/video/content", middleware.UserAuth(), controller.ModelTestVideoContent)
 		videoTaskRoute := apiRouter.Group("/model-test/video/tasks")
 		videoTaskRoute.Use(middleware.UserAuth())
 		videoTaskRoute.GET("/", controller.PlaygroundVideoTasks)
