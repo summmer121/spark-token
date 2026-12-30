@@ -6,7 +6,7 @@
 
 `Go + Gin + React` · 单二进制 · SQLite · 单管理员
 
-> **spark-token 定制版** · 生产部署分支 `main` · 当前线上版本 `70bb276-lite434`
+> **spark-token 定制版** · 生产部署分支 `main` · 当前线上版本 `3a59aae-lite435`
 > 仓库地址：https://github.com/summmer121/spark-token
 
 </div>
@@ -123,6 +123,7 @@ M1–M5 之后陆续完成：品牌与会话持久化、健康检查、自动备
 ## 变更记录
 
 ### 2026-12-30
+- 修复移动端视频无法预览（lite435）：视频内容代理透传 `Range`/`If-Range`，返回 206/Content-Range/Accept-Ranges 与 Content-Disposition: inline；视频接口支持 query token；前端 `<video>` 加 `playsInline` 并自动附 token。
 - 生视频分辨率扩展（lite434）：新增 320P/384P/480P/576P/768P/1080P 档位，按短边档位+画面比例自动计算 32 像素对齐的 WxH（H3 实际画布约束），前端显示各档实际尺寸。
 - 生视频任务状态优化（lite433）：区分「排队中 / 生成中 / 已完成 / 失败」；任务列表每 15 秒自动刷新并同步上游状态；轮询等待上限从 10 分钟放宽到 75 分钟（适配本地 H3 慢速生成）。
 - 新增「部门架构」（lite432）：不限层级部门树（parent_id + path）；部门管理员可管理本部门及下级成员、审批部门内 Token 申请、给下级分配总 token；平台管理员可管理全部部门。请求鉴权按部门链检查总 token，超额返回 `department_quota_exceeded` 硬拦截；新增侧边栏「部门架构」页面。
