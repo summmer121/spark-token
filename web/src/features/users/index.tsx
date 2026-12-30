@@ -16,6 +16,7 @@ import {
   Search,
   Trash2,
   Upload,
+  UserCog,
   X,
 } from 'lucide-react'
 import {
@@ -435,7 +436,7 @@ export function UsersPage() {
     staleTime: 60_000,
   })
 
-  type OrgDept = { id: number; name: string; parent_id: number; path: string; member_count: number; manager_user_id?: number; token_quota?: number; remark?: string }
+  type OrgDept = { id: number; name: string; parent_id: number; path: string; member_count: number; manager_user_id?: number; manager_name?: string; manager_username?: string; token_quota?: number; remark?: string }
   const { data: orgDepartments = [] } = useQuery({
     queryKey: ['admin-departments'],
     queryFn: async () => {
@@ -465,6 +466,16 @@ export function UsersPage() {
         .map((id) => byId.get(Number(id))?.name)
         .filter(Boolean)
       map.set(d.id, names.length > 0 ? names.join(' / ') : d.name)
+    }
+    return map
+  }, [orgDepartments])
+  const managedDeptsByUser = useMemo(() => {
+    const map = new Map<number, string[]>()
+    for (const d of orgDepartments) {
+      if (!d.manager_user_id) continue
+      const list = map.get(d.manager_user_id) ?? []
+      list.push(d.name)
+      map.set(d.manager_user_id, list)
     }
     return map
   }, [orgDepartments])
@@ -1299,6 +1310,15 @@ export function UsersPage() {
         return (
           <span className='inline-flex items-center gap-1.5 font-medium'>
             {renderUserLink(u, <span className='truncate'>{u.username}</span>)}
+            {(managedDeptsByUser.get(u.id)?.length ?? 0) > 0 && (
+              <Badge
+                variant='outline'
+                className='border-primary/50 text-primary shrink-0 text-[10px]'
+                title={`部门管理员：${(managedDeptsByUser.get(u.id) ?? []).join('、')}`}
+              >
+                部门管理员
+              </Badge>
+            )}
             {u.login_disabled && (
               <Badge variant='outline' className='text-destructive shrink-0'>
                 禁止登录
@@ -1722,6 +1742,12 @@ export function UsersPage() {
               <Building2 className='size-3.5' />
               <span>{dept.name}</span>
               <span className='text-muted-foreground font-normal'>({countDeptUsers(dept)})</span>
+              {dept.manager_user_id ? (
+                <span className='text-primary/90 ml-1 inline-flex items-center gap-1 text-[11px] font-normal'>
+                  <UserCog className='size-3' />
+                  管理员：{dept.manager_name || dept.manager_username || `#${dept.manager_user_id}`}
+                </span>
+              ) : null}
             </button>
           </TableCell>
         </TableRow>
@@ -1803,6 +1829,14 @@ export function UsersPage() {
             >
               {d.name}
             </button>
+            {d.manager_user_id ? (
+              <span
+                className='text-primary shrink-0'
+                title={`部门管理员：${d.manager_name || d.manager_username || `#${d.manager_user_id}`}`}
+              >
+                <UserCog className='size-3' />
+              </span>
+            ) : null}
             <span className='text-muted-foreground shrink-0 text-[10px]'>{d.member_count}</span>
             <button
               type='button'

@@ -12,9 +12,11 @@ import (
 
 type departmentView struct {
 	model.Department
-	MemberCount     int64 `json:"member_count"`
-	SubtreeUsed     int64 `json:"subtree_used"`
-	AllocatedTokens int64 `json:"allocated_tokens"`
+	MemberCount     int64  `json:"member_count"`
+	SubtreeUsed     int64  `json:"subtree_used"`
+	AllocatedTokens int64  `json:"allocated_tokens"`
+	ManagerName     string `json:"manager_name"`
+	ManagerUsername string `json:"manager_username"`
 }
 
 func isPlatformAdmin(c *gin.Context) bool {
@@ -29,14 +31,40 @@ func DepartmentTree(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	type managerBrief struct {
+		Id          int
+		Username    string
+		DisplayName string
+	}
+	managerIds := make([]int, 0)
+	seenManager := make(map[int]bool)
+	for i := range depts {
+		id := depts[i].ManagerUserId
+		if id > 0 && !seenManager[id] {
+			seenManager[id] = true
+			managerIds = append(managerIds, id)
+		}
+	}
+	managers := make(map[int]managerBrief)
+	if len(managerIds) > 0 {
+		var briefs []managerBrief
+		_ = model.DB.Table("users").Select("id, username, display_name").
+			Where("id IN ?", managerIds).Scan(&briefs).Error
+		for _, b := range briefs {
+			managers[b.Id] = b
+		}
+	}
 	views := make([]departmentView, 0, len(depts))
 	for i := range depts {
 		d := depts[i]
+		m := managers[d.ManagerUserId]
 		views = append(views, departmentView{
 			Department:      d,
 			MemberCount:     model.DepartmentMemberCount(&d),
 			SubtreeUsed:     model.DepartmentSubtreeUsedTokens(&d),
 			AllocatedTokens: model.DepartmentSubtreeAllocatedTokens(&d),
+			ManagerName:     m.DisplayName,
+			ManagerUsername: m.Username,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": views})

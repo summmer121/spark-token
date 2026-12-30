@@ -158,7 +158,7 @@ export function DepartmentsPage() {
                       <span>已用 {fmtTokens(selected.subtree_used)} tokens</span>
                       <span>部门总 token：{selected.token_quota > 0 ? fmtTokens(selected.token_quota) : '不限'}</span>
                       <span>已分配：{fmtTokens(selected.allocated_tokens)}</span>
-                      <span>管理员 ID：{selected.manager_user_id || '未设置'}</span>
+                      <span>管理员：{selected.manager_name || selected.manager_username || selected.manager_user_id || '未设置'}</span>
                     </div>
                   </div>
                   <Badge variant='secondary'>{selected.path}</Badge>

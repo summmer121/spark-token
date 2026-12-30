@@ -7,6 +7,8 @@ export type Department = {
   parent_id: number
   path: string
   manager_user_id: number
+  manager_name?: string
+  manager_username?: string
   token_quota: number
   used_tokens: number
   member_count: number
