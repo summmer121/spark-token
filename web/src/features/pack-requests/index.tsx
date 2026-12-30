@@ -635,7 +635,6 @@ export function PackRequestsPage() {
                 <div className='bg-muted/40 mb-3 rounded-md border px-3 py-2 text-xs'>
                   <div>
                     当前审批人：<b>{packApproverLabel}</b>
-                    {packApprover?.dept_id ? `（${packApprover.dept_name}）` : ''}
                   </div>
                   <div className='text-muted-foreground mt-0.5'>
                     审批流程：提交申请 → 对应部门管理员审批 → 额度到账；当前为第 1/3 步（待提交）
