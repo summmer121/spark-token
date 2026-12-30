@@ -593,7 +593,7 @@ func SetDepartmentMemberCaps(deptId int, caps []DeptMemberCapInput, operator int
 			}
 			var existing DepartmentMemberAllocation
 			if err := tx.Where("dept_id = ? AND period = ? AND user_id = ?", deptId, p.Period, uid).First(&existing).Error; err == nil {
-				if existing.AllocationType == DeptBudgetModeCustom {
+				if existing.AllocationType == DeptBudgetModeCustom || existing.AllocationType == DeptBudgetModeEqual {
 					if err := tx.Model(&existing).Updates(map[string]any{"allocation_type": "shared", "cap": 0, "updated_at": now}).Error; err != nil {
 						return err
 					}
