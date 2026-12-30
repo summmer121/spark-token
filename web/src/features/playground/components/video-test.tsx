@@ -27,7 +27,7 @@ const DEFAULT_SETTINGS: StoredSettings = {
 const POLL_MS = 5000
 const MAX_POLLS = 900 // 75 minutes for slow local video models
 const DURATIONS = [4, 5, 6, 8, 10]
-const RESOLUTIONS = ['768P', '1080P']
+const RESOLUTIONS = ['320P', '384P', '480P', '576P', '768P', '1080P']
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3']
 
 type VideoMode = 'text' | 'image' | 'reference'
@@ -84,6 +84,24 @@ function statusLabel(status: string): string {
       return '失败'
   }
   return status || '等待中'
+}
+
+function resolutionSize(resolution: string, aspectRatio: string): string {
+  const shortMap: Record<string, number> = {
+    '320P': 320,
+    '384P': 384,
+    '480P': 480,
+    '576P': 576,
+    '768P': 768,
+    '1080P': 1088,
+  }
+  const shortEdge = shortMap[resolution]
+  if (!shortEdge) return ''
+  const parts = aspectRatio.split(':').map(Number)
+  const ratio = parts.length === 2 && parts[0] > 0 && parts[1] > 0 ? parts[0] / parts[1] : 16 / 9
+  const align = (v: number) => Math.max(32, Math.floor(v / 32) * 32)
+  if (ratio >= 1) return `${align(shortEdge * ratio)}x${shortEdge}`
+  return `${shortEdge}x${align(shortEdge / ratio)}`
 }
 
 function videoFirst(models: string[]): string[] {
@@ -372,7 +390,7 @@ export function VideoTest() {
                   settings.resolution === value ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'
                 }`}
               >
-                {value}
+                {value} <span className='opacity-70'>{resolutionSize(value, settings.aspectRatio)}</span>
               </button>
             ))}
           </div>

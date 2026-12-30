@@ -328,18 +328,54 @@ func modelTestDoMultipart(url, key string, fields map[string]string, files []mod
 	return decoded, nil
 }
 
-func videoResolutionSize(resolution string) string {
-	switch strings.ToUpper(strings.TrimSpace(resolution)) {
-	case "768P":
-		return "1280x720"
-	case "1080P":
-		return "1920x1080"
+// videoResolutionSize 按短边档位 + 画面比例计算 H3 画布（宽高各对齐 32 像素）。
+func videoResolutionSize(resolution, aspectRatio string) string {
+	res := strings.ToUpper(strings.TrimSpace(resolution))
+	shortEdge := 0
+	switch res {
+	case "320P":
+		shortEdge = 320
+	case "360P":
+		shortEdge = 384
+	case "384P":
+		shortEdge = 384
 	case "480P":
-		return "854x480"
-	case "720P":
-		return "1280x720"
+		shortEdge = 480
+	case "576P", "540P":
+		shortEdge = 576
+	case "720P", "768P":
+		shortEdge = 768
+	case "1080P":
+		shortEdge = 1088
+	default:
+		return ""
 	}
-	return ""
+	ratio := 16.0 / 9.0
+	parts := strings.Split(strings.TrimSpace(aspectRatio), ":")
+	if len(parts) == 2 {
+		var w, h float64
+		if _, errW := fmt.Sscanf(parts[0], "%f", &w); errW == nil {
+			if _, errH := fmt.Sscanf(parts[1], "%f", &h); errH == nil && w > 0 && h > 0 {
+				ratio = w / h
+			}
+		}
+	}
+	align := func(v float64) int {
+		n := int((v+16)/32) * 32
+		if n < 32 {
+			n = 32
+		}
+		return n
+	}
+	var width, height int
+	if ratio >= 1 {
+		height = shortEdge
+		width = align(float64(shortEdge) * ratio)
+	} else {
+		width = shortEdge
+		height = align(float64(shortEdge) / ratio)
+	}
+	return fmt.Sprintf("%dx%d", width, height)
 }
 
 // ModelTestVideoSubmit starts a video generation task. minimaxh3 走 OpenAI
@@ -442,16 +478,16 @@ func ModelTestVideoSubmit(c *gin.Context) {
 		if req.Duration > 0 {
 			fields["seconds"] = strconv.Itoa(req.Duration)
 		}
-		size := strings.TrimSpace(req.Size)
-		if size == "" {
-			size = videoResolutionSize(req.Resolution)
-		}
-		if size != "" {
-			fields["size"] = size
-		}
 		aspect := strings.TrimSpace(req.AspectRatio)
 		if aspect == "" {
 			aspect = "16:9"
+		}
+		size := strings.TrimSpace(req.Size)
+		if size == "" {
+			size = videoResolutionSize(req.Resolution, aspect)
+		}
+		if size != "" {
+			fields["size"] = size
 		}
 		fields["aspect_ratio"] = aspect
 		decoded, err = modelTestDoMultipart(base+"/videos", info.Key, fields, files)
