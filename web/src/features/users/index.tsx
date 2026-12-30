@@ -451,6 +451,7 @@ export function UsersPage() {
       list.push(d)
       map.set(key, list)
     }
+    for (const list of map.values()) list.sort((a, b) => a.id - b.id)
     return map
   }, [orgDepartments])
   const deptPathNames = useMemo(() => {
@@ -1679,6 +1680,15 @@ export function UsersPage() {
         if (n > 0) activeDeptIds.add(n)
       }
     }
+    if (orgDeptId > 0) {
+      const selectedDept = orgDepartments.find((d) => d.id === orgDeptId)
+      if (selectedDept) {
+        for (const id of selectedDept.path.split('/').filter(Boolean)) {
+          const n = Number(id)
+          if (n > 0) activeDeptIds.add(n)
+        }
+      }
+    }
     const countDeptUsers = (dept: OrgDept) =>
       users.filter((u) => {
         if (!u.department_id || !validDeptIds.has(u.department_id)) return false
@@ -1719,9 +1729,7 @@ export function UsersPage() {
       directUsers.forEach((u) => rows.push(renderUserRow(u)))
       children.forEach((c) => renderDeptGroup(c, depth + 1))
     }
-    const roots = orgDeptId > 0
-      ? orgDepartments.filter((d) => d.id === orgDeptId)
-      : orgDepartments.filter((d) => !d.parent_id)
+    const roots = orgDepartments.filter((d) => !d.parent_id)
     roots.forEach((d) => renderDeptGroup(d, 0))
     const unassigned = usersByDept.get(-1) ?? []
     if (unassigned.length > 0) {
@@ -1923,6 +1931,30 @@ export function UsersPage() {
             <span className='text-muted-foreground shrink-0 text-xs whitespace-nowrap'>
               共 {total} 人
             </span>
+            <Button
+              size='sm'
+              variant='ghost'
+              className='h-7 shrink-0 px-2 text-xs'
+              onClick={() => setTableCollapsedDepts(new Set())}
+              title='展开全部分组'
+            >
+              <ChevronDown className='mr-1 size-3.5' />
+              展开分组
+            </Button>
+            <Button
+              size='sm'
+              variant='ghost'
+              className='h-7 shrink-0 px-2 text-xs'
+              onClick={() =>
+                setTableCollapsedDepts(
+                  new Set([...orgDepartments.map((d) => d.id), -1])
+                )
+              }
+              title='收起全部分组'
+            >
+              <ChevronRight className='mr-1 size-3.5' />
+              收起分组
+            </Button>
             <Button
               size='sm'
               variant='outline'
