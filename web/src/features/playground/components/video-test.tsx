@@ -25,7 +25,7 @@ const DEFAULT_SETTINGS: StoredSettings = {
 }
 
 const POLL_MS = 5000
-const MAX_POLLS = 120 // ten minutes
+const MAX_POLLS = 900 // 75 minutes for slow local video models
 const DURATIONS = [4, 5, 6, 8, 10]
 const RESOLUTIONS = ['768P', '1080P']
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3']
@@ -71,6 +71,21 @@ function formatTime(seconds: number): string {
 }
 
 /** Models that look like video generators sort first in the picker. */
+function statusLabel(status: string): string {
+  switch (status) {
+    case 'Queueing':
+      return '排队中'
+    case 'Processing':
+      return '生成中'
+    case 'Success':
+      return '已完成'
+    case 'Fail':
+    case 'Failed':
+      return '失败'
+  }
+  return status || '等待中'
+}
+
 function videoFirst(models: string[]): string[] {
   const isVideo = (name: string) =>
     /video|hailuo|minimax|wan|kling|sora|veo/i.test(name)
@@ -139,6 +154,8 @@ export function VideoTest() {
 
   useEffect(() => {
     void loadTasks()
+    const id = window.setInterval(() => void loadTasks(), 15000)
+    return () => window.clearInterval(id)
   }, [loadTasks])
 
   const poll = useCallback(
@@ -532,7 +549,7 @@ export function VideoTest() {
             <div className='text-muted-foreground flex h-full min-h-64 flex-col items-center justify-center gap-2 text-sm'>
               <Clapperboard className='size-8 opacity-40' />
               {busy ? t('Waiting for the upstream task…') : t('The video will appear here')}
-              {status && <Badge variant='secondary'>{status}</Badge>}
+              {status && <Badge variant='secondary'>{statusLabel(status)}</Badge>}
             </div>
           )}
         </div>
@@ -559,7 +576,7 @@ export function VideoTest() {
                     <p className='truncate text-xs font-medium'>{task.prompt}</p>
                     <p className='text-muted-foreground truncate text-[11px] tabular-nums'>
                       {formatTime(task.created_at)} · {task.duration}s · {task.resolution} ·{' '}
-                      {task.model || t('default model')} · {task.status}
+                      {task.model || t('default model')} · {statusLabel(task.status)}
                       {task.error ? ` · ${task.error}` : ''}
                     </p>
                   </div>

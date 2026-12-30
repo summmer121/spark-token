@@ -550,7 +550,9 @@ func ModelTestVideoStatus(c *gin.Context) {
 			norm = "Success"
 		case "failed", "failure", "cancelled", "canceled", "error":
 			norm = "Fail"
-		case "queued", "in_progress", "processing", "running":
+		case "queued":
+			norm = "Queueing"
+		case "in_progress", "processing", "running":
 			norm = "Processing"
 		}
 		result := gin.H{"status": norm, "raw_status": rawStatus}
@@ -649,12 +651,57 @@ func ModelTestVideoContent(c *gin.Context) {
 	_, _ = io.Copy(c.Writer, resp.Body)
 }
 
+// syncOpenAIVideoTask 刷新一个 OpenAI 风格视频任务的上游状态（列表页用）。
+func syncOpenAIVideoTask(row *model.VideoTestTask) {
+	if row == nil || row.Protocol != "openai_video" || row.TaskId == "" {
+		return
+	}
+	if row.Status == "Success" || row.Status == "Fail" {
+		return
+	}
+	base, key, err := videoChannel(row.Model)
+	if err != nil {
+		return
+	}
+	decoded, err := modelTestDo(http.MethodGet, base+"/videos/"+row.TaskId, key, nil)
+	if err != nil {
+		return
+	}
+	rawStatus, _ := decoded["status"].(string)
+	norm := "Processing"
+	switch strings.ToLower(strings.TrimSpace(rawStatus)) {
+	case "completed", "succeeded", "success":
+		norm = "Success"
+	case "failed", "failure", "cancelled", "canceled", "error":
+		norm = "Fail"
+	case "queued":
+		norm = "Queueing"
+	case "in_progress", "processing", "running":
+		norm = "Processing"
+	}
+	row.Status = norm
+	if norm == "Success" {
+		row.VideoURL = "/api/model-test/video/content?task_id=" + row.TaskId
+	}
+	if errObj, ok := decoded["error"].(map[string]any); ok && errObj != nil {
+		if msg, _ := errObj["message"].(string); msg != "" {
+			row.Error = msg
+		}
+	}
+	_ = model.UpdateVideoTestTask(row)
+}
+
 // PlaygroundVideoTasks lists the caller's video jobs.
 func PlaygroundVideoTasks(c *gin.Context) {
 	tasks, err := model.ListVideoTestTasks(30, c.GetInt("id"))
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
 		return
+	}
+	for i := range tasks {
+		if tasks[i].Protocol == "openai_video" && tasks[i].Status != "Success" && tasks[i].Status != "Fail" {
+			syncOpenAIVideoTask(&tasks[i])
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": tasks})
 }
