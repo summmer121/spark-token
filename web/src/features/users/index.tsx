@@ -54,7 +54,6 @@ import {
 } from '@/components/ui/table'
 import { Separator } from '@/components/ui/separator'
 import { CopyConnectionDialog } from '@/features/keys/components/dialogs/copy-connection-dialog'
-import { ManagerPicker } from '@/features/departments/manager-picker'
 import { resolveApiKeyModels } from '@/features/keys/lib/api-key-models'
 import { api } from '@/lib/api'
 import { getServerAddress } from '@/lib/server-address'
@@ -311,15 +310,6 @@ export function UsersPage() {
   const [orgExpanded, setOrgExpanded] = useState<Set<number>>(new Set())
   const [tableCollapsedDepts, setTableCollapsedDepts] = useState<Set<number>>(new Set())
   const orgExpandedInit = useRef(false)
-  const [deptDialog, setDeptDialog] = useState<{
-    id?: number
-    name: string
-    parent_id: number
-    manager_user_id: number
-    token_quota: number
-    remark: string
-  } | null>(null)
-  const [deptSaving, setDeptSaving] = useState(false)
   const [bulkDeptOpen, setBulkDeptOpen] = useState(false)
   const [bulkDeptId, setBulkDeptId] = useState(0)
   const [emailFilter, setEmailFilter] = useState('')
@@ -831,48 +821,6 @@ export function UsersPage() {
       queryClient.invalidateQueries({ queryKey: ['admin-departments'] }),
       queryClient.invalidateQueries({ queryKey: ['admin-users'] }),
     ])
-  }
-
-  const saveOrgDept = async () => {
-    if (!deptDialog) return
-    if (!deptDialog.name.trim()) {
-      toast.error('请输入部门名称')
-      return
-    }
-    setDeptSaving(true)
-    try {
-      const res = await api.post('/api/department/save', {
-        ...deptDialog,
-        name: deptDialog.name.trim(),
-      })
-      if (!res.data?.success) throw new Error(res.data?.message || '保存失败')
-      toast.success(deptDialog.id ? '部门已保存' : '部门已创建')
-      setDeptDialog(null)
-      await refreshOrg()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-    } finally {
-      setDeptSaving(false)
-    }
-  }
-
-  const deleteOrgDept = async (dept: OrgDept) => {
-    const ok = await confirmDialog({
-      title: '删除部门',
-      desc: `确认删除部门「${dept.name}」？部门下有成员或子部门时无法删除。`,
-      confirmText: '删除',
-      destructive: true,
-    })
-    if (!ok) return
-    try {
-      const res = await api.delete(`/api/department/${dept.id}`)
-      if (!res.data?.success) throw new Error(res.data?.message || '删除失败')
-      toast.success('部门已删除')
-      if (orgDeptId === dept.id) setOrgDeptId(0)
-      await refreshOrg()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error))
-    }
   }
 
   const runBulkDept = async () => {
@@ -1896,35 +1844,6 @@ export function UsersPage() {
               </span>
             ) : null}
             <span className='text-muted-foreground shrink-0 text-[10px]'>{d.member_count}</span>
-            <button
-              type='button'
-              title='编辑部门'
-              className='hover:bg-background rounded p-0.5 opacity-70 hover:opacity-100'
-              onClick={(e) => {
-                e.stopPropagation()
-                setDeptDialog({
-                  id: d.id,
-                  name: d.name,
-                  parent_id: d.parent_id,
-                  manager_user_id: d.manager_user_id ?? 0,
-                  token_quota: d.token_quota ?? 0,
-                  remark: d.remark ?? '',
-                })
-              }}
-            >
-              <Pencil className='size-3' />
-            </button>
-            <button
-              type='button'
-              title='删除部门'
-              className='hover:bg-background text-destructive rounded p-0.5 opacity-70 hover:opacity-100'
-              onClick={(e) => {
-                e.stopPropagation()
-                void deleteOrgDept(d)
-              }}
-            >
-              <Trash2 className='size-3' />
-            </button>
           </div>
           {expanded && renderOrgNodes(d.id, depth + 1)}
         </div>
@@ -1960,22 +1879,6 @@ export function UsersPage() {
                   >
                     <ChevronRight className='size-3.5' />
                   </button>
-                  <button
-                    type='button'
-                    title='新建部门'
-                    className='hover:bg-muted rounded p-1'
-                    onClick={() =>
-                      setDeptDialog({
-                        name: '',
-                        parent_id: orgDeptId || 0,
-                        manager_user_id: 0,
-                        token_quota: 0,
-                        remark: '',
-                      })
-                    }
-                  >
-                    <Plus className='size-3.5' />
-                  </button>
                 </span>
               </div>
               <button
@@ -1996,6 +1899,13 @@ export function UsersPage() {
               ) : (
                 <div className='max-h-[60vh] overflow-auto'>{renderOrgNodes(0, 0)}</div>
               )}
+              <button
+                type='button'
+                className='text-primary mt-2 w-full rounded-md border border-dashed px-2 py-1.5 text-[11px] hover:bg-muted'
+                onClick={() => void navigate({ to: '/departments' })}
+              >
+                部门增删改 / 额度设置 → 部门架构
+              </button>
             </aside>
             <div className='min-w-0 flex-1'>
           <div className='mb-3 flex flex-wrap items-center gap-2'>
@@ -2929,69 +2839,6 @@ export function UsersPage() {
         </div>
       )}
 
-      {deptDialog && (
-        <div className='fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4'>
-          <div className='bg-card w-full max-w-md space-y-3 rounded-lg border p-4 shadow-lg'>
-            <div className='flex items-center justify-between'>
-              <div className='font-semibold'>{deptDialog.id ? '编辑部门' : '新建部门'}</div>
-              <button type='button' onClick={() => setDeptDialog(null)}><X className='size-4' /></button>
-            </div>
-            <label className='block text-xs'>
-              部门名称
-              <input
-                value={deptDialog.name}
-                onChange={(e) => setDeptDialog({ ...deptDialog, name: e.target.value })}
-                className={fieldClass()}
-              />
-            </label>
-            <label className='block text-xs'>
-              上级部门
-              <select
-                value={deptDialog.parent_id}
-                onChange={(e) => setDeptDialog({ ...deptDialog, parent_id: Number(e.target.value) })}
-                className={fieldClass()}
-              >
-                <option value={0}>无（顶级）</option>
-                {orgDepartments.filter((d) => d.id !== deptDialog.id).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {'　'.repeat(Math.max(0, d.path.split('/').filter(Boolean).length - 1))}
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className='space-y-1 text-xs'>
-              部门管理员
-              <ManagerPicker
-                departments={orgDepartments}
-                value={deptDialog.manager_user_id}
-                onChange={(id) => setDeptDialog({ ...deptDialog, manager_user_id: id })}
-              />
-            </div>
-            <label className='block text-xs'>
-              部门总 token（0=不限）
-              <input
-                type='number'
-                value={deptDialog.token_quota}
-                onChange={(e) => setDeptDialog({ ...deptDialog, token_quota: Number(e.target.value) })}
-                className={fieldClass()}
-              />
-            </label>
-            <label className='block text-xs'>
-              备注
-              <input
-                value={deptDialog.remark}
-                onChange={(e) => setDeptDialog({ ...deptDialog, remark: e.target.value })}
-                className={fieldClass()}
-              />
-            </label>
-            <div className='flex justify-end gap-2'>
-              <Button size='sm' variant='outline' onClick={() => setDeptDialog(null)}>取消</Button>
-              <Button size='sm' disabled={deptSaving} onClick={() => void saveOrgDept()}>保存</Button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   )
 }
