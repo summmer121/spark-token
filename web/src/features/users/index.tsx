@@ -1768,6 +1768,16 @@ export function UsersPage() {
         <TableRow key={`dept-${dept.id}`} className='bg-muted/40 hover:bg-muted/50'>
           <TableCell colSpan={colCount} className='py-1' style={{ paddingLeft: 8 + depth * 18 }}>
             <div className='flex flex-wrap items-center gap-2'>
+              {deptSubtreeUserIds(dept).length > 0 && (
+                <label className='text-muted-foreground inline-flex cursor-pointer items-center gap-1 text-[11px] font-normal'>
+                  <input
+                    type='checkbox'
+                    checked={deptSubtreeUserIds(dept).every((id) => selectedIds.has(id))}
+                    onChange={() => toggleSelectDept(dept)}
+                  />
+                  全选
+                </label>
+              )}
               <button
                 type='button'
                 onClick={() => toggleTableDept(dept.id)}
@@ -1784,16 +1794,6 @@ export function UsersPage() {
                   </span>
                 ) : null}
               </button>
-              {deptSubtreeUserIds(dept).length > 0 && (
-                <label className='text-muted-foreground inline-flex cursor-pointer items-center gap-1 text-[11px] font-normal'>
-                  <input
-                    type='checkbox'
-                    checked={deptSubtreeUserIds(dept).every((id) => selectedIds.has(id))}
-                    onChange={() => toggleSelectDept(dept)}
-                  />
-                  全选
-                </label>
-              )}
             </div>
           </TableCell>
         </TableRow>
@@ -1811,16 +1811,6 @@ export function UsersPage() {
         <TableRow key='dept-unassigned' className='bg-muted/40 hover:bg-muted/50'>
           <TableCell colSpan={colCount} className='py-1 pl-2'>
             <div className='flex flex-wrap items-center gap-2'>
-              <button
-                type='button'
-                onClick={() => toggleTableDept(-1)}
-                className='flex items-center gap-1.5 text-xs font-medium'
-              >
-                {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
-                <Building2 className='size-3.5' />
-                <span>未分配部门</span>
-                <span className='text-muted-foreground font-normal'>({unassigned.length})</span>
-              </button>
               {unassigned.length > 0 && (
                 <label className='text-muted-foreground inline-flex cursor-pointer items-center gap-1 text-[11px] font-normal'>
                   <input
@@ -1831,6 +1821,16 @@ export function UsersPage() {
                   全选
                 </label>
               )}
+              <button
+                type='button'
+                onClick={() => toggleTableDept(-1)}
+                className='flex items-center gap-1.5 text-xs font-medium'
+              >
+                {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
+                <Building2 className='size-3.5' />
+                <span>未分配部门</span>
+                <span className='text-muted-foreground font-normal'>({unassigned.length})</span>
+              </button>
             </div>
           </TableCell>
         </TableRow>
