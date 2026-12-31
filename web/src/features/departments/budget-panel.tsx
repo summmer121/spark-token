@@ -39,6 +39,8 @@ type BudgetSummary = {
   custom_reserved_remaining: number
   grants: Grant[]
   members: Member[]
+  direct_member_count?: number
+  subtree_member_count?: number
   transfer_rules: TransferRule[]
   deduction_order: string
 }
@@ -391,7 +393,17 @@ export function DepartmentBudgetPanel({
       <div className='rounded-md border p-3'>
         <div className='mb-2 flex flex-wrap items-center justify-between gap-2'>
           <div>
-            <div className='text-sm font-semibold'>成员分配与用量（{summary.members.length} 人）</div>
+            <div className='text-sm font-semibold'>
+              成员分配与用量（直属 {summary.members.length} 人）
+              {(summary.subtree_member_count ?? summary.members.length) > summary.members.length
+                ? ` · 含下级部门共 ${summary.subtree_member_count} 人`
+                : ''}
+            </div>
+            <div className='text-muted-foreground mt-0.5'>
+              {((summary.subtree_member_count ?? summary.members.length) > summary.members.length)
+                ? '部门额度只作用于本部门直属成员；下级部门成员由各自部门额度管理（可通过上方“下发给子部门”分配额度）。'
+                : ''}
+            </div>
             <div className='text-muted-foreground mt-0.5'>
               {mode === 'custom'
                 ? '填写个人上限即为单独封顶，留空成员共享剩余额度；修改后点保存设置。'

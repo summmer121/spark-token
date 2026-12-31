@@ -21,22 +21,24 @@ type DeptBudgetMemberView struct {
 }
 
 type DeptBudgetSummary struct {
-	DeptId          int                            `json:"dept_id"`
-	DeptName        string                         `json:"dept_name"`
-	Period          string                         `json:"period"`
-	PeriodStart     int64                          `json:"period_start"`
-	PeriodEnd       int64                          `json:"period_end"`
-	Mode            string                         `json:"mode"`
-	MonthlyAmount   int64                          `json:"monthly_amount"`
-	TotalBudget     int64                          `json:"total_budget"`
-	TotalUsed       int64                          `json:"total_used"`
-	Remaining       int64                          `json:"remaining"`
-	SharedRemaining int64                          `json:"shared_remaining"`
-	CustomReserved  int64                          `json:"custom_reserved_remaining"`
-	Grants          []DepartmentBudgetGrant        `json:"grants"`
-	Members         []DeptBudgetMemberView         `json:"members"`
-	TransferRules   []DepartmentBudgetTransferRule `json:"transfer_rules"`
-	DeductionOrder  string                         `json:"deduction_order"`
+	DeptId             int                            `json:"dept_id"`
+	DeptName           string                         `json:"dept_name"`
+	Period             string                         `json:"period"`
+	PeriodStart        int64                          `json:"period_start"`
+	PeriodEnd          int64                          `json:"period_end"`
+	Mode               string                         `json:"mode"`
+	MonthlyAmount      int64                          `json:"monthly_amount"`
+	TotalBudget        int64                          `json:"total_budget"`
+	TotalUsed          int64                          `json:"total_used"`
+	Remaining          int64                          `json:"remaining"`
+	SharedRemaining    int64                          `json:"shared_remaining"`
+	CustomReserved     int64                          `json:"custom_reserved_remaining"`
+	Grants             []DepartmentBudgetGrant        `json:"grants"`
+	Members            []DeptBudgetMemberView         `json:"members"`
+	DirectMemberCount  int                            `json:"direct_member_count"`
+	SubtreeMemberCount int64                          `json:"subtree_member_count"`
+	TransferRules      []DepartmentBudgetTransferRule `json:"transfer_rules"`
+	DeductionOrder     string                         `json:"deduction_order"`
 }
 
 func GetDepartmentBudgetSummary(deptId int) (*DeptBudgetSummary, error) {
@@ -119,6 +121,7 @@ func GetDepartmentBudgetSummary(deptId int) (*DeptBudgetSummary, error) {
 		MonthlyAmount: p.MonthlyAmount, TotalBudget: total, TotalUsed: used,
 		Remaining: remaining, SharedRemaining: sharedRemaining,
 		CustomReserved: customReserved, Grants: grants, Members: memberViews,
+		DirectMemberCount: len(memberViews), SubtreeMemberCount: DepartmentMemberCount(&dept),
 		TransferRules: rules, DeductionOrder: DeptBudgetDeductionOrder,
 	}, nil
 }

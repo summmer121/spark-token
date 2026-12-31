@@ -132,7 +132,9 @@ export function DepartmentsPage() {
                     >
                       <span className='min-w-0 truncate'>{d.name}</span>
                       <span className='flex shrink-0 items-center gap-1'>
-                        <span className='text-muted-foreground text-[10px]'>{d.member_count}人</span>
+                        <span className='text-muted-foreground text-[10px]' title={d.direct_member_count !== undefined && d.direct_member_count !== d.member_count ? `直属 ${d.direct_member_count} 人，含下级部门共 ${d.member_count} 人` : undefined}>
+                        {d.member_count}人{d.direct_member_count !== undefined && d.direct_member_count !== d.member_count ? '（含下级）' : ''}
+                      </span>
                         <button
                           type='button'
                           className='hover:bg-background rounded p-1 opacity-70 hover:opacity-100'
@@ -173,7 +175,7 @@ export function DepartmentsPage() {
                 </div>
               </div>
               <div className='flex items-center gap-2 border-b px-3 py-2'>
-                <button type='button' onClick={() => setTab('members')} className={`rounded-md px-2 py-1 text-xs ${tab === 'members' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>部门成员</button>
+                <button type='button' onClick={() => setTab('members')} className={`rounded-md px-2 py-1 text-xs ${tab === 'members' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>部门及下级成员{users.length > 0 ? `（${users.length}）` : ''}</button>
                 <button type='button' onClick={() => setTab('requests')} className={`rounded-md px-2 py-1 text-xs ${tab === 'requests' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>Token 申请审批</button>
                 <button type='button' onClick={() => setTab('budget')} className={`rounded-md px-2 py-1 text-xs ${tab === 'budget' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>额度与成员分配</button>
               </div>

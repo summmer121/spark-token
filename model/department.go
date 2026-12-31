@@ -278,6 +278,16 @@ func DepartmentSubtreeAllocatedTokens(dept *Department) int64 {
 	return allocated
 }
 
+// DepartmentDirectMemberCount 统计仅直属本部门的成员数（不含下级部门）。
+func DepartmentDirectMemberCount(dept *Department) int64 {
+	if dept == nil {
+		return 0
+	}
+	var count int64
+	_ = DB.Table("users").Where("department_id = ? AND deleted_at IS NULL", dept.Id).Count(&count)
+	return count
+}
+
 func DepartmentMemberCount(dept *Department) int64 {
 	var count int64
 	if dept == nil {

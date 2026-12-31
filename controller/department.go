@@ -12,11 +12,12 @@ import (
 
 type departmentView struct {
 	model.Department
-	MemberCount     int64  `json:"member_count"`
-	SubtreeUsed     int64  `json:"subtree_used"`
-	AllocatedTokens int64  `json:"allocated_tokens"`
-	ManagerName     string `json:"manager_name"`
-	ManagerUsername string `json:"manager_username"`
+	MemberCount       int64  `json:"member_count"`
+	DirectMemberCount int64  `json:"direct_member_count"`
+	SubtreeUsed       int64  `json:"subtree_used"`
+	AllocatedTokens   int64  `json:"allocated_tokens"`
+	ManagerName       string `json:"manager_name"`
+	ManagerUsername   string `json:"manager_username"`
 }
 
 func isPlatformAdmin(c *gin.Context) bool {
@@ -59,12 +60,13 @@ func DepartmentTree(c *gin.Context) {
 		d := depts[i]
 		m := managers[d.ManagerUserId]
 		views = append(views, departmentView{
-			Department:      d,
-			MemberCount:     model.DepartmentMemberCount(&d),
-			SubtreeUsed:     model.DepartmentSubtreeUsedTokens(&d),
-			AllocatedTokens: model.DepartmentSubtreeAllocatedTokens(&d),
-			ManagerName:     m.DisplayName,
-			ManagerUsername: m.Username,
+			Department:        d,
+			MemberCount:       model.DepartmentMemberCount(&d),
+			DirectMemberCount: model.DepartmentDirectMemberCount(&d),
+			SubtreeUsed:       model.DepartmentSubtreeUsedTokens(&d),
+			AllocatedTokens:   model.DepartmentSubtreeAllocatedTokens(&d),
+			ManagerName:       m.DisplayName,
+			ManagerUsername:   m.Username,
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": views})
