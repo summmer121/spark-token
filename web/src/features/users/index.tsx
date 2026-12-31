@@ -1724,6 +1724,40 @@ export function UsersPage() {
         return next
       })
     }
+    const deptSubtreeUserIds = (dept: OrgDept) =>
+      users
+        .filter((u) => {
+          if (!u.department_id || !validDeptIds.has(u.department_id)) return false
+          const d = orgDepartments.find((x) => x.id === u.department_id)
+          return Boolean(d && d.path.startsWith(dept.path))
+        })
+        .map((u) => u.id)
+    const toggleSelectDept = (dept: OrgDept) => {
+      const ids = deptSubtreeUserIds(dept)
+      if (ids.length === 0) return
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        const allIn = ids.every((id) => next.has(id))
+        for (const id of ids) {
+          if (allIn) next.delete(id)
+          else next.add(id)
+        }
+        return next
+      })
+    }
+    const toggleSelectUnassigned = () => {
+      const ids = (usersByDept.get(-1) ?? []).map((u) => u.id)
+      if (ids.length === 0) return
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        const allIn = ids.every((id) => next.has(id))
+        for (const id of ids) {
+          if (allIn) next.delete(id)
+          else next.add(id)
+        }
+        return next
+      })
+    }
     const rows: ReactNode[] = []
     const renderDeptGroup = (dept: OrgDept, depth: number) => {
       if (!activeDeptIds.has(dept.id)) return
@@ -1733,22 +1767,34 @@ export function UsersPage() {
       rows.push(
         <TableRow key={`dept-${dept.id}`} className='bg-muted/40 hover:bg-muted/50'>
           <TableCell colSpan={colCount} className='py-1' style={{ paddingLeft: 8 + depth * 18 }}>
-            <button
-              type='button'
-              onClick={() => toggleTableDept(dept.id)}
-              className='flex items-center gap-1.5 text-xs font-medium'
-            >
-              {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
-              <Building2 className='size-3.5' />
-              <span>{dept.name}</span>
-              <span className='text-muted-foreground font-normal'>({countDeptUsers(dept)})</span>
-              {dept.manager_user_id ? (
-                <span className='text-primary/90 ml-1 inline-flex items-center gap-1 text-[11px] font-normal'>
-                  <UserCog className='size-3' />
-                  管理员：{dept.manager_name || dept.manager_username || `#${dept.manager_user_id}`}
-                </span>
-              ) : null}
-            </button>
+            <div className='flex flex-wrap items-center gap-2'>
+              <button
+                type='button'
+                onClick={() => toggleTableDept(dept.id)}
+                className='flex items-center gap-1.5 text-xs font-medium'
+              >
+                {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
+                <Building2 className='size-3.5' />
+                <span>{dept.name}</span>
+                <span className='text-muted-foreground font-normal'>({countDeptUsers(dept)})</span>
+                {dept.manager_user_id ? (
+                  <span className='text-primary/90 ml-1 inline-flex items-center gap-1 text-[11px] font-normal'>
+                    <UserCog className='size-3' />
+                    管理员：{dept.manager_name || dept.manager_username || `#${dept.manager_user_id}`}
+                  </span>
+                ) : null}
+              </button>
+              {deptSubtreeUserIds(dept).length > 0 && (
+                <label className='text-muted-foreground inline-flex cursor-pointer items-center gap-1 text-[11px] font-normal'>
+                  <input
+                    type='checkbox'
+                    checked={deptSubtreeUserIds(dept).every((id) => selectedIds.has(id))}
+                    onChange={() => toggleSelectDept(dept)}
+                  />
+                  全选
+                </label>
+              )}
+            </div>
           </TableCell>
         </TableRow>
       )
@@ -1764,16 +1810,28 @@ export function UsersPage() {
       rows.push(
         <TableRow key='dept-unassigned' className='bg-muted/40 hover:bg-muted/50'>
           <TableCell colSpan={colCount} className='py-1 pl-2'>
-            <button
-              type='button'
-              onClick={() => toggleTableDept(-1)}
-              className='flex items-center gap-1.5 text-xs font-medium'
-            >
-              {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
-              <Building2 className='size-3.5' />
-              <span>未分配部门</span>
-              <span className='text-muted-foreground font-normal'>({unassigned.length})</span>
-            </button>
+            <div className='flex flex-wrap items-center gap-2'>
+              <button
+                type='button'
+                onClick={() => toggleTableDept(-1)}
+                className='flex items-center gap-1.5 text-xs font-medium'
+              >
+                {collapsed ? <ChevronRight className='size-3.5' /> : <ChevronDown className='size-3.5' />}
+                <Building2 className='size-3.5' />
+                <span>未分配部门</span>
+                <span className='text-muted-foreground font-normal'>({unassigned.length})</span>
+              </button>
+              {unassigned.length > 0 && (
+                <label className='text-muted-foreground inline-flex cursor-pointer items-center gap-1 text-[11px] font-normal'>
+                  <input
+                    type='checkbox'
+                    checked={unassigned.every((u) => selectedIds.has(u.id))}
+                    onChange={toggleSelectUnassigned}
+                  />
+                  全选
+                </label>
+              )}
+            </div>
           </TableCell>
         </TableRow>
       )
